@@ -69,7 +69,7 @@ public partial class AppDbContext
         catch (PostgresException pgEx)
         {
             var failVal = pgEx.AsFailure();
-            if (failVal != default)
+            if (failVal == default)
                 throw;
             return failVal;
         }

@@ -11,12 +11,14 @@ internal enum Failure
     /// cannot create entry because it would cause a conflict or cannot fetch entry because interleaved update detected
     Conflict,
     /// cannot create entry because a column failed length constraints
-    TooLong
+    TooLong,
+    /// cannot find matching handler
+    NoHandler,
 }
 
 internal static class FailureExtensions
 {
-    // Due to https://github.com/dotnet/roslyn/issues/81180 , extension(Failure) { internal ... } doesn't work in 
+    // Due to https://github.com/dotnet/roslyn/issues/81180 , extension(Failure) { internal ... } doesn't work in
     // .NET < 10.0.200, which affects unit tests
     ///<summary>
     /// Converts a Failure code to a status-code-only IResult.
@@ -26,10 +28,11 @@ internal static class FailureExtensions
     ///     <item>a <see cref="NotFound"/> for NotFound</item>
     ///     <item>a <see cref="ForbidHttpResult"/> for NotPermitted</item>
     ///     <item>a <see cref="BadRequest"/> for conflict or length result</item>
+    ///     <item>a 503 status result for a missing storage handler</item>
     /// </list>
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">when Failure value is unhandled</exception>
-    internal static IResult AsResult(this Failure f) 
+    internal static IResult AsResult(this Failure f)
         => f switch
         {
             Failure.NotFound =>
@@ -38,11 +41,13 @@ internal static class FailureExtensions
                 TypedResults.Forbid(),
             Failure.Conflict =>
                 TypedResults.Conflict(),
-            Failure.TooLong => 
+            Failure.TooLong =>
                 // a Results.UnprocessableEntity would also do here since it's a validation failure
                 TypedResults.BadRequest(),
+            Failure.NoHandler =>
+                TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable),
             _ => throw new ArgumentOutOfRangeException(nameof(f), f, null)
-        }; 
+        };
 }
 
 internal static class FailureOpenapiHelpers
@@ -55,13 +60,18 @@ internal static class FailureOpenapiHelpers
         /// <param name="badRequest">
         /// whether the endpoint can produce <see cref="Failure.TooLong"/>. Read paths cannot.
         /// </param>
-        internal RouteHandlerBuilder AnnotateProducesFailure(bool badRequest = true)
+        /// <param name="noHandler">
+        /// whether the endpoint performs storage work and can therefore produce <see cref="Failure.NoHandler"/>.
+        /// </param>
+        internal RouteHandlerBuilder AnnotateProducesFailure(bool badRequest = true, bool noHandler = false)
         {
             builder = builder.Produces(StatusCodes.Status404NotFound)
                 .Produces(StatusCodes.Status403Forbidden)
                 .Produces(StatusCodes.Status409Conflict);
             if (badRequest)
                 builder = builder.Produces(StatusCodes.Status400BadRequest);
+            if (noHandler)
+                builder = builder.Produces(StatusCodes.Status503ServiceUnavailable);
             return builder;
         }
     }

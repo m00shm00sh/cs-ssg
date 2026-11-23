@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using AppDbContext = CsSsg.Src.Db.AppDbContext;
 using CsSsg.Src.Media;
 using Entry = CsSsg.Src.Media.Entry;
-using MObject = CsSsg.Src.Media.Object;
 using CsSsg.Src.Post;
 using MC = CsSsg.Src.Post.IManageCommand;
 using CsSsg.Src.User;
@@ -81,7 +80,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     {
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileAsync("/media", name, file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -94,7 +93,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -108,7 +107,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("", stream);
+        var file = new TestMedia("", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -122,7 +121,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("", stream);
+        var file = new TestMedia("", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, "", file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -136,7 +135,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -165,7 +164,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -201,7 +200,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -229,7 +228,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -261,7 +260,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -296,7 +295,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -304,7 +303,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Attempt to publicly update");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.ApiPutFileAsync($"/media/{slugName}", file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -316,7 +315,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -324,7 +323,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Update media");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.ApiPutFileWithBearerAsync($"/media/{slugName}", token, file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -336,7 +335,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -344,7 +343,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Update media");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("", stream2);
+        file = new TestMedia("", stream2);
         response = await _client.ApiPutFileWithBearerAsync($"/media/{slugName}", token, file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("content-type", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -357,7 +356,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -365,7 +364,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Update media");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.ApiPutFileWithBearerAsync($"/media/{slugName}", token, file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         stream2.Seekable = true;
@@ -391,7 +390,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -399,7 +398,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Update media");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.ApiPutFileWithBearerAsync($"/media/{slugName}", token, file, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
@@ -429,7 +428,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                 case 1:
                     _logger.LogInformation("Create media");
                     var stream = new RepeatingByteStream(1, 1);
-                    var file = new MObject("a/a", stream);
+                    var file = new TestMedia("a/a", stream);
                     var name = $"smiley{_nextFileId}.a";
                     var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file);
                     response.EnsureSuccessStatusCode();
@@ -442,7 +441,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                     _logger.LogInformation("Update media");
                     var slug = nameRef.AssertedValue(string.IsNullOrEmpty, invert: true);
                     var stream2 = new RepeatingByteStream(2, 2);
-                    var file2 = new MObject("a/a", stream2);
+                    var file2 = new TestMedia("a/a", stream2);
                     response = await _client.ApiPutFileWithBearerAsync($"/media/{slug}", token, file2);
                     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                     return file2;
@@ -494,7 +493,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -517,7 +516,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -535,7 +534,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -564,7 +563,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -584,7 +583,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -604,7 +603,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -628,7 +627,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -663,7 +662,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -685,7 +684,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -707,7 +706,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -733,7 +732,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -769,7 +768,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         {
             _logger.LogInformation("Create media");
             await using var stream = new RepeatingByteStream(1, 1);
-            var file = new MObject("a/a", stream);
+            var file = new TestMedia("a/a", stream);
             var name = $"smiley{_nextFileId}.a";
             var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file);
             response.EnsureSuccessStatusCode();
@@ -809,7 +808,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -829,7 +828,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -849,7 +848,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -868,7 +867,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token1, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -900,7 +899,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -918,7 +917,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -936,7 +935,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -989,7 +988,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
             {
                 logger.LogInformation("Create media");
                 await using var stream = new RepeatingByteStream(1, 1);
-                var file = new MObject("a/a", stream);
+                var file = new TestMedia("a/a", stream);
                 var name = $"smiley{_nextFileId}.a";
                 var response = await client.ApiPostFileWithBearerAsync("/media", bearer, name, file);
                 response.EnsureSuccessStatusCode();
@@ -1009,7 +1008,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                 {
                     logger.LogInformation("Update media");
                     await using var stream2 = new RepeatingByteStream(2, 2);
-                    var file = new MObject("a/a", stream2);
+                    var file = new TestMedia("a/a", stream2);
                     var response = await client.ApiPutFileWithBearerAsync($"/media/{slug}", bearer, file);
                     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                     return new Src.Media.Revision

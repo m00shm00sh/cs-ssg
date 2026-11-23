@@ -10,7 +10,7 @@ namespace CsSsg.ConsoleLoader.Worker;
 internal class MediaWorker(ILoggerFactory loggerFactory) : IEntryWorker
 {
 
-    private record FileData(MObject Content, string Filename);
+    private record FileData(FileStream Content, string Filename);
     
     public async Task<Either<FileWorker.ErrorResult, IEntryWorker.BoxedObject>> PrepareEntryFromFileAsync(
         string file, CancellationToken token)
@@ -22,9 +22,13 @@ internal class MediaWorker(ILoggerFactory loggerFactory) : IEntryWorker
         var cType = MimeTypesMap.GetMimeType(filename);
         
         if (cType is null)
+        {
+            stream.Dispose();
             return new FileWorker.ErrorResult($"could not infer type for {filename}");
+        }
         
-        return new IEntryWorker.BoxedObject(new FileData(new MObject(cType, stream), filename));
+        var metadata = new MObject(cType, ":inline:", stream.Length);
+        return new IEntryWorker.BoxedObject(new FileData(new FileStream(metadata, stream), filename));
     }
 
     public Task<FileWorker.FileResult> TryUpdateAsync(object entry, Client client, CancellationToken token)

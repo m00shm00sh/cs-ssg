@@ -577,21 +577,12 @@ internal static class RepositoryExtensions
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
         public Task<Option<Failure>> DeleteContentAsync(Guid userId, string slug, ConcurrencyToken cToken,
             CancellationToken token)
-            => ctx.DoDeleteContentAsync(ctx.Posts, userId, slug, cToken, token);
-        
-        internal Task<Option<Failure>> DoDeleteContentAsync<TTable>(DbSet<TTable> table, Guid userId,
-            string slug, ConcurrencyToken cToken, CancellationToken token)
-            where TTable : class, IIdTable, IHasPermissionsVersion, IHasAuthorAndSlug
-        {
-            var tableName = table.EntityType.GetTableName() 
-                ?? throw new InvalidOperationException($"Table {table.EntityType} has no table name");
-
-            return ctx.ExecuteFailableTransactionAsync(async _ =>
+        => ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 // fetch the row and optimistic concurrency tokens only; we will use raw sql for the delete because
                 // EF's change tracker doesn't like the weak circular reference and this will avoid an unnecessary
                 // UPDATE whose only role is to set a FK ID to NULL to kill a dependency
-                var row = await table
+                var row = await ctx.Posts
                     .AsNoTracking()
                     .Where(p => p.Slug == slug)
                     .ForUpdate()
@@ -603,16 +594,12 @@ internal static class RepositoryExtensions
                 if (row.PVer != cToken.Value)
                     throw new FailureException(Failure.Conflict);
 
-                // postgres does not allow us to parameterize the table to delete from so we have to use raw sql here
-            #pragma warning disable EF1002
-                await ctx.Database.ExecuteSqlRawAsync($"DELETE FROM {tableName} WHERE id='{row.Id}'", token);
-            #pragma warning restore EF1002
+                await ctx.Database.ExecuteSqlAsync($"DELETE FROM posts WHERE id={row.Id}", token);
             }, token);
-        }
     }
-    
+
     internal static async Task<bool> DoCreateSlugInsideTransactionAsync<TTable>(
-        DbSet<TTable> table, Guid authorId, TTable toInsert, 
+        DbSet<TTable> table, Guid authorId, TTable toInsert,
         Func<TTable, CancellationToken, bool, Task<Option<Failure>>> attemptInsert, Action<TTable> conflictRenamer,
         CancellationToken token)
         where TTable : class, IHasAuthorAndSlug

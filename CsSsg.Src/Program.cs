@@ -55,6 +55,15 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         "DB_URL", "ConnectionStrings:DbUrl"),
         PostgresSupportExtensions.OptionsBuilder)
         .ApplyOptions());
+builder.Services.AddScoped<StorageConnections>(sp =>
+    new StorageConnections(sp.GetRequiredService<AppDbContext>()));
+builder.Services.AddOptions<MediaBlobGcOptions>()
+    .Bind(builder.Configuration.GetSection("MediaBlobGc"))
+    .Validate(o => o.Interval > TimeSpan.Zero, "MediaBlobGc:Interval must be positive")
+    .Validate(o => o.GracePeriod > TimeSpan.Zero, "MediaBlobGc:GracePeriod must be positive")
+    .Validate(o => o.BatchSize > 0, "MediaBlobGc:BatchSize must be positive");
+flags.Gate(Features.DbMediaStorage, () =>
+    builder.Services.AddHostedService<MediaBlobGarbageCollector>());
 envGate.Gate(EnvironmentFeature.Dev, () =>
 {
     builder.Logging.AddConsole();
@@ -76,6 +85,6 @@ flags.Gate(Features.HtmlApi, () =>
 app.UseExceptionHandler(_ => { });
 app.AddStaticRoutes("s");
 app.AddBlogRoutes(flags, API_PREFIX);
-app.AddMediaRoutes(flags, API_PREFIX);
+app.AddMediaRoutes(flags, app.Services.GetRequiredService<ILoggerFactory>(), API_PREFIX);
 app.AddUserRoutes(flags, envGate, API_PREFIX);
 app.Run();

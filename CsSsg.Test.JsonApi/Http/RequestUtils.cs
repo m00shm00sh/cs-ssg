@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
-using MObject = CsSsg.Src.Media.Object;
+using CsSsg.Test.StreamSupport;
 
 namespace CsSsg.Test.JsonApi.Http;
 
@@ -104,12 +104,12 @@ internal static class RequestUtils
             return client.SendAsync(request, token);
         }
 
-        public Task<HttpResponseMessage> ApiPostFileAsync(string requestUri, string filename, MObject data,
+        public Task<HttpResponseMessage> ApiPostFileAsync(string requestUri, string filename, TestMedia data,
             CancellationToken token = default)
             => ApiPostFileWithBearerAsync(client, requestUri, null, filename, data, token);
 
         public Task<HttpResponseMessage> ApiPostFileWithBearerAsync(string requestUri, string? bearer,
-            string filename, MObject data, CancellationToken token = default)
+            string filename, TestMedia data, CancellationToken token = default)
         {
             var request = requestUri.AsApiPostRequest();
             if (bearer != null)
@@ -123,11 +123,11 @@ internal static class RequestUtils
             return client.SendAsync(request, token);
         }
         
-        public Task<HttpResponseMessage> ApiPutFileAsync(string requestUri, MObject data, 
+        public Task<HttpResponseMessage> ApiPutFileAsync(string requestUri, TestMedia data,
             CancellationToken token = default)
             => ApiPutFileWithBearerAsync(client, requestUri, null, data, token);
         
-        public Task<HttpResponseMessage> ApiPutFileWithBearerAsync(string requestUri, string? bearer, MObject data,
+        public Task<HttpResponseMessage> ApiPutFileWithBearerAsync(string requestUri, string? bearer, TestMedia data,
             CancellationToken token = default)
         {
             var request = requestUri.AsApiPutRequest();

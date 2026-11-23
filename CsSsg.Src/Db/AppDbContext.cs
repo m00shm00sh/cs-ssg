@@ -54,11 +54,13 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ContentType)
                 .HasMaxLength(255)
                 .HasColumnName("content_type");
-            entity.Ignore(e => e.Contents);
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("created_at");
+            entity.Property(e => e.Location)
+                .HasMaxLength(255)
+                .HasColumnName("location");
             entity.Property(e => e.MediaId).HasColumnName("media_id");
             entity.Property(e => e.RevisionNumber)
                 .HasDefaultValue("1")

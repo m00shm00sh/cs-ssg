@@ -21,6 +21,19 @@ internal interface IFeatureGater
         if (Query(flag))
             func();
     }
+
+    /// <summary>
+    /// Call some conditional function based on whether a feature is enabled.
+    /// </summary>
+    /// <param name="flag">The feature flag</param>
+    /// <param name="func">The function to conditionally call</param>
+    /// <param name="fallback">fallback value if disabled</param>
+    public TR Gate<TR>(string flag, Func<TR> func, TR fallback = default)
+    {
+        if (Query(flag))
+            return func();
+        return fallback;
+    }
 }
 
 /// <summary>

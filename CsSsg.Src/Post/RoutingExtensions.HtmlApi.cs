@@ -381,7 +381,9 @@ internal static partial class RoutingExtensions
     private static PostLayout _makeHeader(bool isLoggedIn)
         => new PostLayout(
             NewPostLink: isLoggedIn ? LinkForName(NEW_SLUG[1..]) : null,
-            MediaHomeLink: isLoggedIn ? Media.RoutingExtensions.MEDIA_PREFIX + Media.RoutingExtensions.LIST_SUFFIX: null,
+            MediaHomeLink: isLoggedIn
+                ? Media.RoutingExtensionsImpl.MEDIA_PREFIX + Media.RoutingExtensionsImpl.LIST_SUFFIX
+                : null,
             UserLink: isLoggedIn ? User.RoutingExtensions.USER_PREFIX : User.RoutingExtensions.LOGIN_ENDPOINT
         );
 }

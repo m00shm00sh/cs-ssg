@@ -26,6 +26,27 @@ internal static class StreamSupport
                 return false;
             }
         }
+
+        /// <summary>
+        /// If the stream cannot seek, buffer it so it can be drained and have a usable Length property.
+        /// If the buffering goes past a configured limit, returns null.
+        /// </summary>
+        /// <param name="sizeLimit">read limit to fail after</param>
+        /// <param name="token">cancellation token</param>
+        /// <returns>a new Stream buffering the current one, or null</returns>
+        internal async Task<Stream?> BufferIfNotSeekableAsync(long sizeLimit, CancellationToken token)
+        {
+            if (stream.CanSeek)
+            {
+                return stream.Length <= sizeLimit ? stream : null;
+            }
+
+            var newStream = stream.ConstructBufferingReadStream();
+            if (await newStream.TryDrainThenRewindAsync(sizeLimit, token))
+                return newStream;
+            await newStream.DisposeAsync();
+            return null;
+        }
     }
 }
 

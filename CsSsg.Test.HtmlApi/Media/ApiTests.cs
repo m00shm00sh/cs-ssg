@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using AppDbContext = CsSsg.Src.Db.AppDbContext;
-using MObject = CsSsg.Src.Media.Object;
 using CsSsg.Src.Post;
 using Request = CsSsg.Src.User.Request;
 
@@ -92,7 +91,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -111,7 +110,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -134,7 +133,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -171,7 +170,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -205,7 +204,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -247,7 +246,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -280,7 +279,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -318,7 +317,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -360,7 +359,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -385,7 +384,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -399,7 +398,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Attempt to publicly commit update without csrf");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.PostProtectedMultipartFormAsync(
             $"/media/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
             new Dictionary<string, IMultipartEntry>
@@ -417,7 +416,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -431,7 +430,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Update");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.PostProtectedMultipartFormAsync(
             $"/media/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
             new Dictionary<string, IMultipartEntry>
@@ -448,7 +447,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -464,7 +463,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Update");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.PostProtectedMultipartFormAsync(
             $"/media/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
             new Dictionary<string, IMultipartEntry>
@@ -499,7 +498,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                 case 1:
                     _logger.LogInformation("Create media");
                     var stream = new RepeatingByteStream(1, 1);
-                    var file = new MObject("a/a", stream);
+                    var file = new TestMedia("a/a", stream);
                     var response = await _client.PostProtectedMultipartFormAsync(
                         "/media/-new", "name=submitButton".AsFormSubmitSelector(),
                         new Dictionary<string, IMultipartEntry>
@@ -519,7 +518,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                     _logger.LogInformation("Update");
                     slug = slugRef.AssertedValue(string.IsNullOrEmpty, invert: true);
                     var stream2 = new RepeatingByteStream(2, 2);
-                    var file2 = new MObject("a/a", stream2);
+                    var file2 = new TestMedia("a/a", stream2);
                     response = await _client.PostProtectedMultipartFormAsync(
                         $"/media/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
                         new Dictionary<string, IMultipartEntry>
@@ -573,7 +572,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -589,7 +588,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Update");
         await using var stream2 = new RepeatingByteStream(2, 2);
-        file = new MObject("a/a", stream2);
+        file = new TestMedia("a/a", stream2);
         response = await _client.PostProtectedMultipartFormAsync(
             $"/media/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
             new Dictionary<string, IMultipartEntry>
@@ -621,7 +620,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -652,7 +651,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -692,7 +691,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -726,7 +725,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -758,7 +757,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -792,7 +791,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -832,7 +831,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -862,7 +861,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -890,7 +889,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -924,7 +923,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -967,7 +966,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var entries = await AsyncEnumerable.Range(0, 2).Select(async (i, _, _) =>
         {
             await using var stream = new RepeatingByteStream(1, 1);
-            var file = new MObject("a/a", stream);
+            var file = new TestMedia("a/a", stream);
             var name = $"smiley{_nextFileId}.a";
             var response = await _client.PostProtectedMultipartFormAsync(
                 "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1017,7 +1016,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1050,7 +1049,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1083,7 +1082,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1113,7 +1112,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1155,7 +1154,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1185,7 +1184,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1212,7 +1211,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1242,7 +1241,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
-        var file = new MObject("a/a", stream);
+        var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
         var response = await _client.PostProtectedMultipartFormAsync(
             "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1307,7 +1306,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
             {
                 logger.LogInformation("Create media");
                 await using var stream = new RepeatingByteStream(1, 1);
-                var file = new MObject("a/a", stream);
+                var file = new TestMedia("a/a", stream);
                 var name = $"smiley{_nextFileId}.a";
                 var response = await client.PostProtectedMultipartFormAsync(
                     "/media/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1335,7 +1334,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                 {
                     logger.LogInformation("Update");
                     await using var stream2 = new RepeatingByteStream(2, 2);
-                    var file = new MObject("a/a", stream2);
+                    var file = new TestMedia("a/a", stream2);
                     var response = await client.PostProtectedMultipartFormAsync(
                         $"/media/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
                         new Dictionary<string, IMultipartEntry>

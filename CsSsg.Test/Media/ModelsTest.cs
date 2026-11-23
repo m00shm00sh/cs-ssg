@@ -1,5 +1,4 @@
 using CsSsg.Src.Media;
-using CsSsg.Test.StreamSupport;
 using MObject = CsSsg.Src.Media.Object;
 
 namespace CsSsg.Test.Media;
@@ -16,12 +15,15 @@ public class ModelsTest
     }
 
     [Fact]
-    public void VerifyMObject_StreamChecks()
+    public void VerifyMObject_StoresMetadata()
     {
-        Assert.Throws<InvalidOperationException>(() =>
-            new MObject("a", new DummyStream(false, false, false))
-        );
-        var _ = new MObject("a", new DummyStream(true, false, false));
+        var lastModified = DateTimeOffset.UtcNow;
+        var obj = new MObject("a/a", "dbmediastorage:abc", 42, lastModified);
+
+        Assert.Equal("a/a", obj.ContentType);
+        Assert.Equal("dbmediastorage:abc", obj.ContentLocation);
+        Assert.Equal(42, obj.Size);
+        Assert.Equal(lastModified, obj.LastModified);
     }
 #endregion
 }

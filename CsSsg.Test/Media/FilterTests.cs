@@ -9,7 +9,7 @@ using CsSsg.Src.Filters;
 using CsSsg.Src.Media;
 using static CsSsg.Src.Media.FilterConfigurationExtensions;
 using MObject = CsSsg.Src.Media.Object;
-using static CsSsg.Src.Media.RoutingExtensions;
+using static CsSsg.Src.Media.RoutingExtensionsImpl;
 using static CsSsg.Src.Post.IManageCommand;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 using CsSsg.Src.User;
@@ -36,12 +36,19 @@ public class FilterTests : IClassFixture<PostgresFixture>
     private static int _userCounter;
     private static int _fileCounter;
 
+    /// <summary>
+    /// Media routing with database-backed storage enabled.
+    /// </summary>
+    private RoutingExtensionsImpl MediaRouting { get; }
+
     public FilterTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
     {
         _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
         fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
         _contextFactory = () => new AppDbContext(fixture.DbContextOptionsBuilder.Options);
         _logger = _loggerFactory.CreateLogger<ApiTests>();
+
+        MediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory).Shared;
     }
 
     private static int _nextUserId => Interlocked.Increment(ref _userCounter);
@@ -76,10 +83,10 @@ public class FilterTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var cType = "xxx/aaa";
-        var file = new MObject(cType, stream);
+        var file = new MObject(cType, ":inline:", stream.DeclaredLength);
         var name = $"smiley{_nextFileId}.png";
-        var result = await DoSubmitMediaCreationAsync(name, file, uc,
-            dbContext, _cache, rLogger, token);
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, uc,
+            new StorageConnections(dbContext), _cache, rLogger, token);
         var slug = result.RequireSuccess(_logger, "create-media");
 
 
@@ -113,16 +120,16 @@ public class FilterTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var cType = "xxx/aaa";
-        var file = new MObject(cType, stream);
+        var file = new MObject(cType, ":inline:", stream.DeclaredLength);
         var name = $"smiley{_nextFileId}.png";
-        var result = await DoSubmitMediaCreationAsync(name, file, user,
-            dbContext, _cache, rLogger, token);
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+            new StorageConnections(dbContext), _cache, rLogger, token);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var tagsCommand = new SetTags(new PostTags(visibility: PostVisibility.Unlisted));
-        var manageResult = await DoSubmitChangeTagsForNameAsync(slug, uid, tagsCommand, cToken,
+        var manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, tagsCommand, cToken,
             dbContext, _cache, rLogger, token);
         manageResult.Match(
             failCode => Assert.Fail($"chperm failed: {failCode}"),

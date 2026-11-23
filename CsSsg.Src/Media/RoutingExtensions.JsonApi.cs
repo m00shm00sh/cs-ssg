@@ -16,90 +16,87 @@ using CsSsg.Src.SharedTypes;
 namespace CsSsg.Src.Media;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal static partial class RoutingExtensions
+internal partial class RoutingExtensionsImpl
 {
     private const string STATS_SUFFIX = "/stats";
     private const string RENAME_SUFFIX = "/rename";
     private const string TAGS_SUFFIX = "/tags";
     private const string CHANGE_AUTHOR_SUFFIX = "/chauthor";
-    
-    extension(WebApplication app)
+
+    internal void AddMediaJsonRoutes(WebApplication app, string apiPrefix)
     {
-        private void AddMediaJsonRoutes(string apiPrefix)
-        {
-            var apiGroup = app.MapGroup(apiPrefix);
+        var apiGroup = app.MapGroup(apiPrefix);
 
-            apiGroup.MapGet(MEDIA_PREFIX, ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
-                    entries => entries.ToList()))
-                .UseJwtBearerAuthentication()
-                .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapGet(MEDIA_PREFIX, ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
+                entries => entries.ToList()))
+            .UseJwtBearerAuthentication()
+            .Produces(StatusCodes.Status401Unauthorized);
 
-            apiGroup.MapGet(MEDIA_PREFIX + NAME_SLUG, InvokeDoGetMediaAsync)
-                .UseJwtBearerAuthentication()
-                .AllowAnonymous()
-                .AddContentAccessPermissionsFilter()
-                .AddIfModifiedSinceFilter()
-                .Produces<Stream>(StatusCodes.Status200OK, contentType: MediaTypeNames.Application.Octet)
-                .Produces(StatusCodes.Status304NotModified)
-                .AnnotateProducesFailure(badRequest: false);
+        apiGroup.MapGet(MEDIA_PREFIX + NAME_SLUG, InvokeDoGetMediaAsync)
+            .UseJwtBearerAuthentication()
+            .AllowAnonymous()
+            .AddContentAccessPermissionsFilter()
+            .AddIfModifiedSinceFilter()
+            .Produces<Stream>(StatusCodes.Status200OK, contentType: MediaTypeNames.Application.Octet)
+            .Produces(StatusCodes.Status304NotModified)
+            .AnnotateProducesFailure(badRequest: false, noHandler: true);
 
-            apiGroup.MapPut(MEDIA_PREFIX + NAME_SLUG, SubmitMediaEditForNameAsync)
-                .UseJwtBearerAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWritePermissionsFilter()
-                .Produces(StatusCodes.Status204NoContent)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapPut(MEDIA_PREFIX + NAME_SLUG, SubmitMediaEditForNameAsync)
+            .UseJwtBearerAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWritePermissionsFilter()
+            .Produces(StatusCodes.Status204NoContent)
+            .AnnotateProducesFailure(noHandler: true)
+            .Produces(StatusCodes.Status401Unauthorized);
 
-            apiGroup.MapPost(MEDIA_PREFIX, SubmitMediaCreationAsync)
-                .UseJwtBearerAuthentication()
-                .AddWritePermissionsFilter()
-                .Produces<string>(StatusCodes.Status201Created)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapPost(MEDIA_PREFIX, SubmitMediaCreationAsync)
+            .UseJwtBearerAuthentication()
+            .AddWritePermissionsFilter()
+            .Produces<string>(StatusCodes.Status201Created)
+            .AnnotateProducesFailure(noHandler: true)
+            .Produces(StatusCodes.Status401Unauthorized);
 
-            apiGroup.MapGet(MEDIA_PREFIX + NAME_SLUG + STATS_SUFFIX, GetStatsForNameAsync)
-                .UseJwtBearerAuthentication()
-                .AllowAnonymous()
-                .AddContentAccessPermissionsFilter()
-                .AnnotateProducesFailure(badRequest: false);
-            
-            apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + RENAME_SUFFIX, RenameMediaEntryAsync)
-                .UseJwtBearerAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter()
-                .Produces(StatusCodes.Status204NoContent)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
-            
-            apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + TAGS_SUFFIX, ChangeTagsForNameAsync)
-                .UseJwtBearerAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter()
-                .Produces(StatusCodes.Status204NoContent)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
-            
-            apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + CHANGE_AUTHOR_SUFFIX, ChangeAuthorForNameAsync)
-                .UseJwtBearerAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter()
-                .Produces(StatusCodes.Status204NoContent)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
-            
-            apiGroup.MapDelete(MEDIA_PREFIX + NAME_SLUG, DeleteMediaEntryAsync)
-                .UseJwtBearerAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter()
-                .Produces(StatusCodes.Status204NoContent)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
-        }
+        apiGroup.MapGet(MEDIA_PREFIX + NAME_SLUG + STATS_SUFFIX, GetStatsForNameAsync)
+            .UseJwtBearerAuthentication()
+            .AllowAnonymous()
+            .AddContentAccessPermissionsFilter()
+            .AnnotateProducesFailure(badRequest: false);
+
+        apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + RENAME_SUFFIX, RenameMediaEntryAsync)
+            .UseJwtBearerAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter()
+            .Produces(StatusCodes.Status204NoContent)
+            .AnnotateProducesFailure()
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + TAGS_SUFFIX, ChangeTagsForNameAsync)
+            .UseJwtBearerAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter()
+            .Produces(StatusCodes.Status204NoContent)
+            .AnnotateProducesFailure()
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + CHANGE_AUTHOR_SUFFIX, ChangeAuthorForNameAsync)
+            .UseJwtBearerAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter()
+            .Produces(StatusCodes.Status204NoContent)
+            .AnnotateProducesFailure()
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        apiGroup.MapDelete(MEDIA_PREFIX + NAME_SLUG, DeleteMediaEntryAsync)
+            .UseJwtBearerAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter()
+            .Produces(StatusCodes.Status204NoContent)
+            .AnnotateProducesFailure(noHandler: true)
+            .Produces(StatusCodes.Status401Unauthorized);
     }
 
-    private static async Task<IResult> SubmitMediaEditForNameAsync(string name, HttpContext ctx, HttpRequest req,
-        ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, ILogger<Routing> logger,
+    private async Task<IResult> SubmitMediaEditForNameAsync(string name, HttpContext ctx, HttpRequest req,
+        ClaimsPrincipal auth, StorageConnections conns, IFusionCache cache, ILogger<Routing> logger,
         CancellationToken token)
     {
         var cToken = ctx.RequireConcurrencyToken();
@@ -107,15 +104,15 @@ internal static partial class RoutingExtensions
         var cType = req.ContentType;
         if (cType is null)
             return Results.BadRequest("missing content-type header");
-        var contents = new Object(cType, req.Body);
-        var result = await DoSubmitMediaEditForNameAsync(name, auth, contents, isPublic, cToken, repo, cache,
-            logger, token);
+        var contents = new Object(cType, ":inline:", -1);
+        var result = await DoSubmitMediaEditForNameAsync(name, auth, contents, req.Body, isPublic, cToken, conns,
+            cache, logger, token);
         return result.Match(FailureExtensions.AsResult,
             Results.NoContent);
     }
 
-    private static async Task<IResult> SubmitMediaCreationAsync(HttpContext ctx, HttpRequest req, ClaimsPrincipal auth,
-        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult> SubmitMediaCreationAsync(HttpContext ctx, HttpRequest req, ClaimsPrincipal auth,
+        StorageConnections conns, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
     {
         auth.RequireUid();
         var filename = req.GetFilenameFromContentDisposition();
@@ -124,8 +121,9 @@ internal static partial class RoutingExtensions
         var cType = req.ContentType;
         if (cType is null)
             return Results.BadRequest("missing content-type header");
-        var contents = new Object(cType, req.Body);
-        var result = await DoSubmitMediaCreationAsync(filename, contents, auth, repo, cache, logger, token);
+        var contents = new Object(cType, ":inline:", -1);
+        var result = await DoSubmitMediaCreationAsync(filename, contents, req.Body, auth, conns, cache,
+            logger, token);
         return result.Match(insertedName => Results.Created((string?)null, insertedName),
             FailureExtensions.AsResult);
     }
@@ -159,7 +157,7 @@ internal static partial class RoutingExtensions
             FailureExtensions.AsResult);
     }
 
-    private static async Task<IResult> ChangeTagsForNameAsync(
+    private async Task<IResult> ChangeTagsForNameAsync(
         string name, IManageCommand.SetTags tagsCommand, ClaimsPrincipal auth, HttpContext ctx,
         AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
     {
@@ -169,10 +167,10 @@ internal static partial class RoutingExtensions
             repo, cache, logger, token);
         return result.Match(FailureExtensions.AsResult,
             Results.NoContent);
-    } 
-    
+    }
+
     private static async Task<IResult> ChangeAuthorForNameAsync(
-        string name, IManageCommand.SetAuthor authorCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, 
+        string name, IManageCommand.SetAuthor authorCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
     {
         var uid = auth.RequireUid();
@@ -182,27 +180,31 @@ internal static partial class RoutingExtensions
             repo, cache, logger, token);
         return result.Match(_ => Results.NoContent(),
             FailureExtensions.AsResult);
-    } 
-    
-    private static async Task<IResult> DeleteMediaEntryAsync(
-        string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache, 
+    }
+
+    private async Task<IResult> DeleteMediaEntryAsync(
+        string name, ClaimsPrincipal auth, HttpContext ctx, StorageConnections conns, IFusionCache cache,
         ILogger<Routing> logger, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
-        return await DoDeleteMediumAsync(name, isPublic, uid, cToken, repo, cache, logger, token)
+        return await DoDeleteMediumAsync(name, isPublic, uid, cToken, conns, cache, logger, token)
             .Match(FailureExtensions.AsResult,
                 Results.NoContent);
     }
 
+}
+
+file static class RoutingExtensionsJsonHelpers
+{
     extension(HttpRequest req)
     {
-        private string? GetFilenameFromContentDisposition()
+        internal string? GetFilenameFromContentDisposition()
         {
             var disposition = req.GetTypedHeaders().ContentDisposition;
-            var filenameSegment = 
-                disposition?.FileNameStar.TakeIf(s => s.HasValue) 
+            var filenameSegment =
+                disposition?.FileNameStar.TakeIf(s => s.HasValue)
                 ?? disposition?.FileName.TakeIf(s => s.HasValue);
             return filenameSegment?.Let(HeaderUtilities.RemoveQuotes).ToString();
         }
