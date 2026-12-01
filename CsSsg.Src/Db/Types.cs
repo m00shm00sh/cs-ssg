@@ -13,3 +13,9 @@ public enum TagHistoryItemType
     Add,
     Del
 }
+
+public enum InflightBlobState
+{
+    PendingWrite,
+    PendingDelete
+}

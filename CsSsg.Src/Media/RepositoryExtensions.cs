@@ -23,6 +23,16 @@ namespace CsSsg.Src.Media;
 
 internal static class RepositoryExtensions
 {
+    private const int REFERENCED_LOCATION_CHUNK_SIZE = 1000;
+
+    /// <summary>
+    /// The lifecycle columns are <c>timestamp without time zone</c>, so the DateTime kind must be stripped
+    /// before Npgsql will write them. Values are produced from <see cref="DateTime.UtcNow"/>, so this
+    /// preserves the UTC wall clock.
+    /// </summary>
+    private static DateTime AsUnspecified(DateTime value)
+        => value.Kind == DateTimeKind.Unspecified ? value : DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+
     extension(AppDbContext ctx)
     {
         /// <summary>
@@ -289,6 +299,10 @@ internal static class RepositoryExtensions
                 toInsert.LatestContentRevisionId = revision.Id;
                 toInsert.LatestRevisionAuthorId = userId;
                 await ctx.SaveChangesAsync(token);
+
+                // the metadata commit and journal completion are one transaction, so a crash cannot leave a
+                // committed save looking like an abandoned write
+                await ctx.RemoveInflightBlobsAsync([revision.Location], token);
             },
             async ct => await ctx.Media.AsNoTracking()
                 .AnyAsync(m => m.Id == toInsert.Id, ct),
@@ -372,6 +386,9 @@ internal static class RepositoryExtensions
                 row.LatestRevisionAuthorId = userId;
                 row.NumberOfRevisions += 1;
                 await ctx.SaveChangesAsync(token);
+
+                // clear the in-flight marker in the same transaction as the revision it confirms
+                await ctx.RemoveInflightBlobsAsync([revision.Location], token);
             },
             async ct => mediaId != default && await ctx.Media.AsNoTracking()
                 .AnyAsync(m => m.Id == mediaId && m.LatestContentRevisionId == revision.Id, ct),
@@ -474,10 +491,214 @@ internal static class RepositoryExtensions
                 preflight(locations).IfSome(f => throw new FailureException(f));
 
                 await ctx.Database.ExecuteSqlAsync($"DELETE FROM media WHERE id={row.Id}", token);
+
+                // record the blobs that still need deleting in the same transaction that removed their
+                // references; a crash between here and the handler delete leaves rows the collector retries
+                await ctx.RegisterInflightDeletesAsync(locations, token);
             }, token);
             if (failure.IsNone && locations is null)
                 throw new InvalidOperationException("no failure was detected but no locations were found");
             return failure.ToEither(locations).Swap();
+        }
+
+        /// <summary>
+        /// Records a blob operation in the transient in-flight journal.
+        /// </summary>
+        /// <param name="location">blob location returned by the storage handler's naming scheme</param>
+        /// <param name="state">whether the operation is a write or a delete</param>
+        /// <param name="startedAt">optional backdated start time; defaults to the database clock</param>
+        /// <param name="token">async cancellation token</param>
+        internal async Task RegisterInflightBlobAsync(string location, InflightBlobState state, DateTime? startedAt,
+            CancellationToken token)
+        {
+            const string query =
+                """
+                    INSERT INTO inflight_blobs (location, state, started_at)
+                    VALUES (@location, @state, COALESCE(@started_at, now()))
+                    ON CONFLICT (location) DO NOTHING
+                """;
+            var pgConn = await ctx.GetPostgresConnectionAsync(token);
+            await using var cmd = new NpgsqlCommand(query, pgConn);
+            cmd.Parameters.AddWithValue("location", location);
+            cmd.Parameters.AddWithValue("state", state);
+            object startedAtValue = startedAt is { } ts
+                ? AsUnspecified(ts)
+                : DBNull.Value;
+            cmd.Parameters.AddWithValue("started_at", NpgsqlDbType.Timestamp, startedAtValue);
+            await cmd.ExecuteNonQueryAsync(token);
+        }
+
+        /// <summary>
+        /// Records a blob write before the blob is stored.
+        /// </summary>
+        /// <remarks>
+        /// The row is removed when the metadata commit succeeds. If the save is abandoned before that, the
+        /// collector sees the row after the grace period and deletes the orphaned blob.
+        /// </remarks>
+        internal Task RegisterInflightWriteAsync(string location, CancellationToken token)
+            => ctx.RegisterInflightBlobAsync(location, InflightBlobState.PendingWrite, null, token);
+
+        /// <summary>
+        /// Tries to record a blob write, converting database errors into failures.
+        /// </summary>
+        /// <returns><see cref="Failure"/> when the journal write failed, otherwise <c>null</c></returns>
+        internal async Task<Failure?> TryRegisterInflightWriteAsync(string location, CancellationToken token)
+        {
+            try
+            {
+                await ctx.RegisterInflightWriteAsync(location, token);
+                return null;
+            }
+            catch (NpgsqlException e)
+            {
+                var failure = e.AsFailure();
+                if (failure != default)
+                    return failure;
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Records metadata deletes that still need their blobs removed.
+        /// </summary>
+        /// <remarks>Call inside the metadata delete transaction so the rows commit or roll back with it.</remarks>
+        /// <param name="locations">blob locations from the deleted revisions</param>
+        /// <param name="token">async cancellation token</param>
+        internal async Task RegisterInflightDeletesAsync(IEnumerable<string> locations, CancellationToken token)
+        {
+            var distinct = locations.Distinct(StringComparer.Ordinal).ToArray();
+            if (distinct.Length == 0)
+                return;
+            const string query =
+                """
+                    INSERT INTO inflight_blobs (location, state)
+                    SELECT l, @state
+                    FROM unnest(@locations) AS l
+                    ON CONFLICT (location) DO NOTHING
+                """;
+            var pgConn = await ctx.GetPostgresConnectionAsync(token);
+            await using var cmd = new NpgsqlCommand(query, pgConn);
+            cmd.Parameters.AddWithValue("locations", NpgsqlDbType.Array | NpgsqlDbType.Text, distinct);
+            cmd.Parameters.AddWithValue("state", InflightBlobState.PendingDelete);
+            await cmd.ExecuteNonQueryAsync(token);
+        }
+
+        /// <summary>
+        /// Removes journal rows whose operation has completed.
+        /// </summary>
+        /// <param name="locations">blob locations to forget</param>
+        /// <param name="token">async cancellation token</param>
+        internal async Task RemoveInflightBlobsAsync(IEnumerable<string> locations, CancellationToken token)
+        {
+            var distinct = locations.Distinct(StringComparer.Ordinal).ToArray();
+            if (distinct.Length == 0)
+                return;
+            const string query = "DELETE FROM inflight_blobs WHERE location = ANY(@locations)";
+            var pgConn = await ctx.GetPostgresConnectionAsync(token);
+            await using var cmd = new NpgsqlCommand(query, pgConn);
+            cmd.Parameters.AddWithValue("locations", NpgsqlDbType.Array | NpgsqlDbType.Text, distinct);
+            await cmd.ExecuteNonQueryAsync(token);
+        }
+
+        /// <summary>
+        /// Removes journal rows for handler deletes that succeeded or found the blob already gone.
+        /// </summary>
+        /// <param name="results">handler delete results</param>
+        /// <param name="token">async cancellation token</param>
+        internal Task RemoveCompletedInflightBlobsAsync(IEnumerable<(string Location, Failure Failure)> results,
+            CancellationToken token)
+        {
+            var completed = results
+                .Where(r => r.Failure == default || r.Failure == Failure.NotFound)
+                .Select(r => r.Location)
+                .ToArray();
+            return ctx.RemoveInflightBlobsAsync(completed, token);
+        }
+
+        /// <summary>
+        /// Lists a page of journal rows older than <paramref name="cutoff"/> using a keyset cursor.
+        /// </summary>
+        /// <param name="cutoff">only rows started before this instant are eligible</param>
+        /// <param name="afterStartedAt">cursor start time from the previous page</param>
+        /// <param name="afterLocation">cursor location from the previous page; empty for the first page</param>
+        /// <param name="limit">maximum rows to return</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>rows ordered by start time and location</returns>
+        internal async Task<IReadOnlyList<InflightBlobRow>> ListStaleInflightBlobsAsync(DateTime cutoff,
+            DateTime afterStartedAt, string afterLocation, int limit, CancellationToken token)
+        {
+            if (limit <= 0)
+                throw new ArgumentOutOfRangeException(nameof(limit));
+
+            // started_at is timestamp without time zone, so Npgsql rejects Kind=Utc parameters
+            var normalizedCutoff = AsUnspecified(cutoff);
+            var query = ctx.InflightBlobs
+                .AsNoTracking()
+                .Where(b => b.StartedAt < normalizedCutoff);
+
+            if (afterLocation.Length != 0)
+            {
+                var normalizedCursor = AsUnspecified(afterStartedAt);
+                // keyset predicate equivalent to (started_at, location) > (cursor, location)
+                query = query.Where(b => b.StartedAt > normalizedCursor
+                    || (b.StartedAt == normalizedCursor
+                        && string.Compare(b.Location, afterLocation) > 0));
+            }
+
+            return await query
+                .OrderBy(b => b.StartedAt)
+                .ThenBy(b => b.Location)
+                .Take(limit)
+                .Select(b => new InflightBlobRow(b.StartedAt, b.Location))
+                .ToListAsync(token);
+        }
+
+        /// <summary>
+        /// Returns which of the supplied locations are still referenced by media revisions.
+        /// </summary>
+        /// <remarks>
+        /// Only the caller's candidate set is queried, in bounded chunks, so the cleaner does not need to load
+        /// every referenced location or issue a storage-specific anti-join.
+        /// </remarks>
+        /// <param name="locations">candidate blob locations</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>the subset of <paramref name="locations"/> that revisions still reference</returns>
+        internal async Task<System.Collections.Generic.HashSet<string>> ListReferencedLocationsAsync(
+            IReadOnlyCollection<string> locations, CancellationToken token)
+        {
+            var referenced = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            foreach (var chunk in locations.Chunk(REFERENCED_LOCATION_CHUNK_SIZE))
+            {
+                var found = await ctx.MediaRevisions
+                    .AsNoTracking()
+                    .Where(r => chunk.Contains(r.Location))
+                    .Select(r => r.Location)
+                    .Distinct()
+                    .ToListAsync(token);
+                referenced.UnionWith(found);
+            }
+            return referenced;
+        }
+
+        /// <summary>
+        /// Lists the ids of the stored media blobs.
+        /// </summary>
+        /// <param name="createdBefore">when supplied, only blobs created before this instant are listed</param>
+        /// <param name="token">async cancellation token</param>
+        internal async IAsyncEnumerable<Guid> ListAllMediaBlobsAsync(DateTime? createdBefore,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            var query = ctx.MediaBlobs.AsNoTracking();
+            if (createdBefore is { } cutoff)
+            {
+                // created_at is timestamp without time zone, so Npgsql rejects a Kind=Utc parameter
+                var normalizedCutoff = AsUnspecified(cutoff);
+                query = query.Where(b => b.CreatedAt < normalizedCutoff);
+            }
+
+            // project before streaming so the unmapped contents column is never selected
+            await foreach (var id in query.Select(b => b.Id).AsAsyncEnumerable().WithCancellation(token))
+                yield return id;
         }
     }
 
@@ -520,24 +741,32 @@ internal static class RepositoryExtensions
         }
 
         /// <summary>
-        /// Inserts media blob (with cancellation).
+        /// Inserts media blob under a caller-supplied name (with cancellation).
         /// <remarks>It does not insert or update the media or revision metadata row itself.</remarks>
         /// </summary>
+        /// <param name="id">the blob save name</param>
         /// <param name="data">data stream</param>
         /// <param name="token">async cancellation token</param>
-        /// <returns><see cref="Either"/> <see cref="Failure"/>, if any occurred or inserted <see cref="Guid"/></returns>
-        internal async Task<Either<Failure, Guid>> InsertMediaBlobAsync(Stream data, CancellationToken token)
+        /// <returns>
+        /// <see cref="Either"/> <see cref="Failure.Conflict"/> when <paramref name="id"/> already exists,
+        /// another <see cref="Failure"/> if one occurred, or the inserted <see cref="Guid"/>
+        /// </returns>
+        internal async Task<Either<Failure, Guid>> InsertMediaBlobAsync(Guid id, Stream data,
+            CancellationToken token)
         {
             if (!data.CanSeek || data.Position != 0)
                 throw new ArgumentException("stream must be seekable and rewound", nameof(data));
             const string query =
                 """
-                    INSERT INTO media_blobs (contents)
-                    VALUES (@contents)
+                    INSERT INTO media_blobs (id, contents)
+                    VALUES (@id, @contents)
+                    ON CONFLICT (id) DO NOTHING
                     RETURNING id
                 """;
             await using var cmd = new NpgsqlCommand(query, pgConn);
+            cmd.Parameters.AddWithValue("id", id);
             cmd.Parameters.AddWithValue("contents", NpgsqlDbType.Bytea, data);
+            // no returned row means the id was already taken, i.e. the insert would have overwritten it
             return await PgExecAsync(async static Task<Either<Failure, Guid>>(cmd, ct)
                 => await cmd.ExecuteScalarAsync(ct) is Guid result ? result : Failure.Conflict,
                 cmd, token);
@@ -571,83 +800,6 @@ internal static class RepositoryExtensions
             return idsArray.Select(id =>
                 (id, matchedIds.Contains(id) ? default : Failure.NotFound)
             );
-        }
-
-        internal async IAsyncEnumerable<Guid> ListAllMediaBlobsAsync([EnumeratorCancellation] CancellationToken token)
-        {
-            const string query = "SELECT id FROM media_blobs";
-            await using var cmd = new NpgsqlCommand(query, pgConn);
-            await using var reader = await cmd.ExecuteReaderAsync(token);
-            while (await reader.ReadAsync(token))
-                yield return reader.GetGuid(reader.GetOrdinal("id"));
-        }
-
-        /// <summary>
-        /// Lists blobs older than <paramref name="cutoff"/> that no media revision references.
-        /// </summary>
-        /// <param name="cutoff">only blobs created before this instant are eligible</param>
-        /// <param name="limit">maximum number of ids to return</param>
-        /// <param name="token">async cancellation token</param>
-        /// <returns>orphaned blob ids, oldest first</returns>
-        internal async Task<IReadOnlyList<Guid>> ListOrphanedMediaBlobIdsAsync(DateTime cutoff, int limit,
-            CancellationToken token)
-        {
-            const string query =
-                """
-                    SELECT b.id
-                    FROM media_blobs b
-                    WHERE b.created_at < @cutoff
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM media_revisions r
-                          WHERE r.location = @prefix || b.id::text)
-                    ORDER BY b.created_at
-                    LIMIT @limit
-                """;
-            await using var cmd = new NpgsqlCommand(query, pgConn);
-            cmd.Parameters.AddWithValue("cutoff", cutoff);
-            cmd.Parameters.AddWithValue("prefix", $"{Resolver.DbStorageHandler.Prefix}:");
-            cmd.Parameters.AddWithValue("limit", limit);
-            await using var reader = await cmd.ExecuteReaderAsync(token);
-            var ids = new List<Guid>();
-            while (await reader.ReadAsync(token))
-                ids.Add(reader.GetGuid(reader.GetOrdinal("id")));
-            return ids;
-        }
-
-        /// <summary>
-        /// Deletes orphaned blobs, re-checking the orphan condition so a blob referenced after the listing is not removed.
-        /// </summary>
-        /// <param name="ids">candidate blob ids</param>
-        /// <param name="cutoff">only blobs created before this instant are eligible</param>
-        /// <param name="token">async cancellation token</param>
-        /// <returns>ids that were actually deleted</returns>
-        internal async Task<IReadOnlyList<Guid>> DeleteOrphanedMediaBlobsAsync(IReadOnlyCollection<Guid> ids,
-            DateTime cutoff, CancellationToken token)
-        {
-            if (ids.Count == 0)
-                return [];
-
-            const string query =
-                """
-                    DELETE FROM media_blobs b
-                    WHERE b.id = ANY(@ids)
-                      AND b.created_at < @cutoff
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM media_revisions r
-                          WHERE r.location = @prefix || b.id::text)
-                    RETURNING b.id
-                """;
-            await using var cmd = new NpgsqlCommand(query, pgConn);
-            cmd.Parameters.AddWithValue("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, ids.ToArray());
-            cmd.Parameters.AddWithValue("cutoff", cutoff);
-            cmd.Parameters.AddWithValue("prefix", $"{Resolver.DbStorageHandler.Prefix}:");
-            await using var reader = await cmd.ExecuteReaderAsync(token);
-            var deleted = new List<Guid>();
-            while (await reader.ReadAsync(token))
-                deleted.Add(reader.GetGuid(reader.GetOrdinal("id")));
-            return deleted;
         }
     }
 

@@ -57,13 +57,17 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         .ApplyOptions());
 builder.Services.AddScoped<StorageConnections>(sp =>
     new StorageConnections(sp.GetRequiredService<AppDbContext>()));
+builder.Services.AddSingleton<Features>(flags);
+builder.Services.AddSingleton(sp =>
+    new Resolver(sp.GetRequiredService<Features>(), sp.GetRequiredService<ILogger<Resolver>>()));
 builder.Services.AddOptions<MediaBlobGcOptions>()
     .Bind(builder.Configuration.GetSection("MediaBlobGc"))
     .Validate(o => o.Interval > TimeSpan.Zero, "MediaBlobGc:Interval must be positive")
     .Validate(o => o.GracePeriod > TimeSpan.Zero, "MediaBlobGc:GracePeriod must be positive")
     .Validate(o => o.BatchSize > 0, "MediaBlobGc:BatchSize must be positive");
-flags.Gate(Features.DbMediaStorage, () =>
-    builder.Services.AddHostedService<MediaBlobGarbageCollector>());
+// The cleaner is storage-handler agnostic, so it must not be gated on any particular storage backend. It
+// exits immediately when the resolver has no handlers, so registering it unconditionally is safe.
+builder.Services.AddHostedService<MediaBlobGarbageCollector>();
 envGate.Gate(EnvironmentFeature.Dev, () =>
 {
     builder.Logging.AddConsole();

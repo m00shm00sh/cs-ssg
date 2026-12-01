@@ -298,10 +298,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
 
     #region Fetch media tests
 
-    [Fact(Skip = "Not implemented")]
-    public void TestFetchEntry_FailsForMissing()
+    [Fact]
+    public async Task TestFetchEntry_FailsForMissing()
     {
-        Assert.Fail("race condition not implemented because we would have to go down to repo layer");
+        await using var dbContext = _contextFactory();
+        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var token = CancellationToken.None;
+        var entry = await MediaRouting.DoGetMediaForNameAsync(IMPOSSIBLE_SLUG, cToken,
+            new StorageConnections(dbContext), _cache, token);
+        entry.IfRight(_ => Assert.Fail("got content but shouldn't've"));
     }
 
     #endregion
@@ -394,7 +399,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         Assert.Equal(expResults, streamResults);
 
     }
-    
+
     [Fact]
     public async Task TestCreateMedia_ThenUpdateIt_EnforcesSizeLimit()
     {
@@ -842,7 +847,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         manageResult.RequireFailure(_logger, "chtag", Failure.NotFound);
     }
 
-    
+
     [Fact]
     public async Task TestCreatePost_ThenSetTags_ThenFilterByExtraTags()
     {
@@ -996,7 +1001,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     #endregion
 
     #region Mixed revision types
-    
+
     [MemberData(nameof(PostApi.RevisionSequencePermutations), MemberType = typeof(PostApi))]
     [Theory]
     public async Task TestCreatePost_ThenPerformMixedOperationsToGetPolymorphicRevisionHistory(
@@ -1027,7 +1032,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             } as PostApi.IRevisionMakerUserSession;
             return (email, userSession);
         }
-        
+
         async Task<IRevision> MakeMediaRevision(PostApi.RevisionMakerSession sess, PostApi.RevisionType revT,
             int revIdx, CancellationToken token)
         {
@@ -1080,7 +1085,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
                     cTokenRef.Value = cTokenRef.Value.Next();
                     return new TagRevision
                     {
-                        AuthorHandle = userEmail, 
+                        AuthorHandle = userEmail,
                         Number = revIdx + 1
                     };
             }
@@ -1101,15 +1106,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             return page.Match(meta => meta.Revisions, f => throw new InvalidOperationException($"manage failed: {f}"));
         }
 
-        static bool CompareTypeAndBaseMetadataEquality(IRevision x, IRevision y) 
+        static bool CompareTypeAndBaseMetadataEquality(IRevision x, IRevision y)
             => x.Number.Equals(y.Number)
                && x.AuthorHandle.Equals(y.AuthorHandle)
                && x.GetType() == y.GetType();
     }
-    
-    
+
+
     #endregion
-    
+
     #region Delete post tests
 
     [Fact]
@@ -1136,7 +1141,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             .Where(p => p.Slug == slug)
             .Select(p => p.Id)
             .SingleAsync(token);
-        
+
         _logger.LogInformation("Delete media");
         var manageResult = await MediaRouting.DoDeleteMediumAsync(slug, false, uid, cToken, new StorageConnections(dbContext), _cache, rLogger, token);
         manageResult.RequireSuccess(_logger, "delete");

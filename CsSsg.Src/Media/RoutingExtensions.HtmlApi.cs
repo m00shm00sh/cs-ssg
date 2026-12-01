@@ -242,7 +242,7 @@ internal partial class RoutingExtensionsImpl
                     () => Results.Redirect(MEDIA_PREFIX));
         }, ex => Results.BadRequest(ex.Message));
     }
-    
+
     private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
         string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
         IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)

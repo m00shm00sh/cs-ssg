@@ -15,6 +15,7 @@ using CsSsg.Src.Post;
 using static CsSsg.Src.Post.RepositoryExtensions;
 using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
+using CsSsg.Src.User;
 
 namespace CsSsg.Src.Media;
 
@@ -205,6 +206,8 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
                     var delF = result.First().Item2;
                     if (delF != default)
                         RoutingLogging.LogSubmit_OperationFailed(logger, "deleteFile", delF);
+                    // retire the journal row when the compensating delete finished; failures stay for the collector
+                    await repo.RemoveCompletedInflightBlobsAsync(result, token);
                     return f;
             }
 
@@ -294,6 +297,8 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
                     var delF = result.First().Item2;
                     if (delF != default)
                         RoutingLogging.LogSubmit_OperationFailed(logger, "deleteFile", delF);
+                    // retire the journal row when the compensating delete finished; failures stay for the collector
+                    await repo.RemoveCompletedInflightBlobsAsync(result, token);
                     return f;
             }
 
@@ -494,7 +499,7 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
             case Failure f:
                 return f;
             case IEnumerable<string> toDelete:
-                var storageDeleteResult = await resolver.DeleteBlobsAsync(conns, toDelete, token);
+                var storageDeleteResult = (await resolver.DeleteBlobsAsync(conns, toDelete, token)).ToList();
 
                 foreach (var (s, f) in storageDeleteResult)
                 {
@@ -502,6 +507,8 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
                     if (f != default && f != Failure.NotFound)
                         RoutingLogging.LogSubmit_OperationFailedForUri(logger, "deleteFile", f, s);
                 }
+                // retire rows whose delete succeeded or found nothing; transient failures remain for the collector
+                await repo.RemoveCompletedInflightBlobsAsync(storageDeleteResult, token);
                 break;
         }
         RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger,
