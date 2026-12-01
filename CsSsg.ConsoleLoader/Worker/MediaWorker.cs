@@ -10,28 +10,39 @@ namespace CsSsg.ConsoleLoader.Worker;
 internal class MediaWorker(ILoggerFactory loggerFactory) : IEntryWorker
 {
 
-    private record FileData(FileStream Content, string Filename);
+    private sealed record FileData(FileStream Content, string Filename) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Content.DisposeAsync();
+    }
     
-    public async Task<Either<FileWorker.ErrorResult, IEntryWorker.BoxedObject>> PrepareEntryFromFileAsync(
+    public async Task<Either<FileWorker.ErrorResult, IAsyncDisposable>> PrepareEntryFromFileAsync(
         string file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 
         var stream = File.OpenRead(file);
-        var filename = Path.GetFileName(file);
-        var cType = MimeTypesMap.GetMimeType(filename);
-        
-        if (cType is null)
+        var ownershipTransferred = false;
+        try
         {
-            stream.Dispose();
-            return new FileWorker.ErrorResult($"could not infer type for {filename}");
+            var filename = Path.GetFileName(file);
+            var cType = MimeTypesMap.GetMimeType(filename);
+
+            if (cType is null)
+                return new FileWorker.ErrorResult($"could not infer type for {filename}");
+
+            var metadata = new MObject(cType, ":inline:", stream.Length);
+            IAsyncDisposable entry = new FileData(new FileStream(metadata, stream), filename);
+            ownershipTransferred = true;
+            return Either<FileWorker.ErrorResult, IAsyncDisposable>.Right(entry);
         }
-        
-        var metadata = new MObject(cType, ":inline:", stream.Length);
-        return new IEntryWorker.BoxedObject(new FileData(new FileStream(metadata, stream), filename));
+        finally
+        {
+            if (!ownershipTransferred)
+                await stream.DisposeAsync();
+        }
     }
 
-    public Task<FileWorker.FileResult> TryUpdateAsync(object entry, Client client, CancellationToken token)
+    public Task<FileWorker.FileResult> TryUpdateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
         => FileWorker.TryRequest(async () =>
         {
             var data = (FileData)entry;
@@ -40,7 +51,7 @@ internal class MediaWorker(ILoggerFactory loggerFactory) : IEntryWorker
             return slugName;
         });
 
-    public Task<FileWorker.FileResult> TryCreateAsync(object entry, Client client, CancellationToken token)
+    public Task<FileWorker.FileResult> TryCreateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
         => FileWorker.TryRequest(async () =>
         {
             var data = (FileData)entry;

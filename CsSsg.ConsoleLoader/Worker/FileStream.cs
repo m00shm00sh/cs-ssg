@@ -10,4 +10,7 @@ namespace CsSsg.ConsoleLoader.Worker;
 /// <see cref="Client"/> need to pass the pair around while keeping the file request methods'
 /// argument counts unchanged.
 /// </remarks>
-internal sealed record FileStream(MObject File, Stream Data);
+internal sealed record FileStream(MObject File, Stream Data) : IAsyncDisposable
+{
+    public ValueTask DisposeAsync() => Data.DisposeAsync();
+}

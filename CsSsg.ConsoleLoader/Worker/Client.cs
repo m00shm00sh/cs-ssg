@@ -167,6 +167,10 @@ internal partial class Client(ILoggerFactory loggerFactory, Request user, string
     private static Func<HttpContent> _fileContentFactory(FileStream file, string? filename)
         => () =>
         {
+            // the same stream backs every attempt: the 401 retry and the PUT->POST fallback both rebuild the
+            // content, so rewind it or the retry uploads an empty body
+            if (file.Data.CanSeek)
+                file.Data.Position = 0;
             var content = new StreamContent(file.Data);
             if (!string.IsNullOrWhiteSpace(file.File.ContentType))
                 content.Headers.ContentType = new MediaTypeHeaderValue(file.File.ContentType);
