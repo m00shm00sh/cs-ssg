@@ -47,7 +47,7 @@ internal static class RepositoryExtensions
             bool resolveAuthor = true, bool expandRevisions = false)
         {
             IReadOnlyList<IRevision> emptyRevisions = [];
-            
+
             IQueryable<Medium> query = ctx.Media.AsNoTracking()
                 .Where(m => m.Slug == slug)
                 .Include(p => p.Tags)
@@ -56,16 +56,16 @@ internal static class RepositoryExtensions
                 query = query.Include(p => p.Author);
             if (expandRevisions)
                 query = query
-                    .Include(m => m.ContentRevisions)
+                        .Include(m => m.ContentRevisions)
                         .ThenInclude(r => r.Author)
-                    .Include(m => m.TagHistories)
+                        .Include(m => m.TagHistories)
                         .ThenInclude(h => h.Items)
-                    .Include(m => m.TagHistories)
+                        .Include(m => m.TagHistories)
                         .ThenInclude(h => h.Author)
                     ;
-                    
+
             var row = await query.Select(m => new
-                { 
+                {
                     m.AuthorId,
                     AuthorHandle = resolveAuthor ? m.Author.Email : null!,
                     ContentType = m.LatestContentRevision != null ? m.LatestContentRevision.ContentType : null!,
@@ -110,7 +110,7 @@ internal static class RepositoryExtensions
 
             if (row.ContentType == null || row.Size == null)
                 throw new InvalidOperationException($"latest revision is null for slug {slug}");
-            
+
             var entry = new Entry
             {
                 ContentType = row.ContentType,
@@ -120,7 +120,7 @@ internal static class RepositoryExtensions
                 Size = row.Size.Value,
                 Tags = row.Tags,
                 LastModified = row.UpdatedAt,
-                Revisions = row.ContentRevisions.SortedMerge(OrderByDirection.Descending, 
+                Revisions = row.ContentRevisions.SortedMerge(OrderByDirection.Descending,
                     RevisionExtensions.Comparer, row.TagRevisions)
             };
             return (entry, row.ConcurrencyToken);
@@ -140,6 +140,7 @@ internal static class RepositoryExtensions
                 .SingleOrDefaultAsync(cancellationToken: token);
             return row != default ? (DateTimeOffset)row.ToUniversalTime() : Option<DateTimeOffset>.None;
         }
+
         /// <summary>
         /// Lists the content entries owned by the given user.
         /// </summary>
@@ -156,12 +157,12 @@ internal static class RepositoryExtensions
                 return [];
 
             var query = ctx.Media.AsNoTracking()
-                .Include(m => m.Tags)
-                .Include(m => m.Author)
+                    .Include(m => m.Tags)
+                    .Include(m => m.Author)
                 as IQueryable<Medium>;
             if (filterTags.Count > 0)
                 query = query.Where(m => m.Tags.Count(t => filterTags.Contains(t.Tag)) > 0);
-            
+
             query = query
                 .Where(m => m.UpdatedAt < beforeOrAt)
                 .Where(m => m.AuthorId == userId)
@@ -169,7 +170,7 @@ internal static class RepositoryExtensions
                 .Include(m => m.LatestContentRevision)
                 .OrderByDescending(e => e.UpdatedAt)
                 .Take(limit);
-            
+
             var result = await query.Select(m => new Entry
                 {
                     Slug = m.Slug,
@@ -207,11 +208,11 @@ internal static class RepositoryExtensions
             var query = ctx.Media.AsNoTracking()
                 .Where(m => m.Slug == slug)
                 .Include(p => p.ContentRevisions);
-                
+
             var row = await query.Select(m => new
                 {
                     Revision = m.ContentRevisions
-                        .Where(r => 
+                        .Where(r =>
                             revision > 0
                                 ? r.RevisionNumber == revision
                                 : r.Id == m.LatestContentRevisionId

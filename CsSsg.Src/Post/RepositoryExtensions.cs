@@ -34,18 +34,18 @@ internal static class RepositoryExtensions
     {
         // we need the charade of alternate constructor for it to set the field default value as desired
         public ConcurrencyToken()
-        : this(1) 
+        : this(1)
         {}
-        
+
         internal ConcurrencyToken Next()
             => new(Value + 1);
     }
-    
+
     internal record PostPermissions(Guid AuthorId, IReadOnlyCollection<string> Tags, ConcurrencyToken ConcurrencyToken);
-    
+
     extension(AppDbContext ctx)
     {
-        
+
         /// <summary>
         /// Gets permissions (author and tags) for a slug given user id.
         /// </summary>
@@ -131,7 +131,7 @@ internal static class RepositoryExtensions
         /// <param name="limit">(pagination) maximum number of posts</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a List of <see cref="Entry"/> </returns>
-        public async Task<List<Entry>> GetAvailableContentAsync(ClaimsPrincipal? user, ListingFilter flags, 
+        public async Task<List<Entry>> GetAvailableContentAsync(ClaimsPrincipal? user, ListingFilter flags,
             ICollection<string> filterTags, DateTimeOffset beforeOrAt, int limit, CancellationToken token)
         {
             if (!user.TryGetUidAndSave(out var userId))
@@ -168,7 +168,7 @@ internal static class RepositoryExtensions
                         .Intersect(tagsTable
                             .Where(t => filterTags.Contains(t.Tag))
                             .Select(t => t.PostId));
-                
+
                 if (userOnly)
                     postsQuery = postsTable
                         .Where(p =>
@@ -194,7 +194,7 @@ internal static class RepositoryExtensions
                     .Where(t => filterTags.Contains(t.Tag))
                     .Select(t => t.PostId);
                 postsQuery = postsTable
-                    .Where(p => 
+                    .Where(p =>
                         (p.AuthorId == userId || findPostsByUserTagQuery.Contains(p.Id))
                         && findPostsByFilterTagQuery.Contains(p.Id)
                     );
@@ -208,7 +208,7 @@ internal static class RepositoryExtensions
                 .Where(p => p.UpdatedAt < beforeOrAt)
                 .OrderByDescending(e => e.UpdatedAt)
                 .Take(limit);
-            
+
             var query = postsQuery
                 .Select(p => new Entry
                 {
@@ -265,13 +265,13 @@ internal static class RepositoryExtensions
             var query = ctx.Posts.AsNoTracking()
                 .Where(p => p.Slug == slug)
                 .Include(p => p.ContentRevisions);
-            
-            var row = await query.Select(p => 
+
+            var row = await query.Select(p =>
                 new
                 {
                     Revision = p.ContentRevisions
                         // projection unfilters the include so have to filter here
-                        .Where(r => 
+                        .Where(r =>
                             revision > 0
                                 ? r.RevisionNumber == revision
                                 : r.Id == p.LatestContentRevisionId)
@@ -320,7 +320,7 @@ internal static class RepositoryExtensions
                 return validity.Value;
 
             var didResolveDuplicate = false;
-            
+
             var insertResult = await ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 didResolveDuplicate = await DoCreateSlugInsideTransactionAsync(ctx.Posts, userId, toInsert,
@@ -356,7 +356,7 @@ internal static class RepositoryExtensions
                     rowMeta.State = EntityState.Detached;
                 return result;
             }
-            
+
             // we need a second query to establish the latest revision id without dropping from EF to SQL
             post.LatestContentRevision = post.ContentRevisions.Last();
             await ctx.TryToCommitChangesAsync(token);
@@ -417,11 +417,11 @@ internal static class RepositoryExtensions
         /// </returns>
         public Task<Either<Failure, string>> UpdateSlugAsync(Guid userId, string oldSlug, string newSlug,
             ConcurrencyToken cToken, CancellationToken token)
-            =>  ctx.DoUpdateSlugAsync(ctx.Posts, userId, oldSlug, newSlug, 
+            =>  ctx.DoUpdateSlugAsync(ctx.Posts, userId, oldSlug, newSlug,
                     RepositoryExtensionsHelpers.AddV7UuidToSlugForConflictResolution, cToken, token);
-        
+
         internal async Task<Either<Failure, string>> DoUpdateSlugAsync<TTable>(
-            DbSet<TTable> table, Guid userId, string oldSlug, string newSlug, Action<TTable> conflictRenamer, 
+            DbSet<TTable> table, Guid userId, string oldSlug, string newSlug, Action<TTable> conflictRenamer,
             ConcurrencyToken cToken, CancellationToken token)
             where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion
         {
@@ -454,7 +454,7 @@ internal static class RepositoryExtensions
             IManageCommand.PostTags tags, ConcurrencyToken cToken, CancellationToken token)
             => ctx.DoUpdateTagsAsync<Db.Post, PostTag, PostTagHistory, PostTagHistoryItem, PostRevision>(
                 ctx.Posts, userId, slug, tags, cToken, token);
-        
+
         // TODO: differential tagging as parameter
         internal async Task<Option<Failure>> DoUpdateTagsAsync<TTable, TTag, TTagHistory, TTagHistoryItem, TRevision>(
             DbSet<TTable> table, Guid userId, string slug, IManageCommand.PostTags newTagsP,
@@ -478,7 +478,7 @@ internal static class RepositoryExtensions
                 return Failure.NotFound;
             if (row.PVer !=  cToken.Value)
                 return Failure.Conflict;
-            
+
             // copy to list to clean up logic (we must still call Remove on the navigation object)
             var tags = row.Tags.ToList();
 
@@ -510,16 +510,16 @@ internal static class RepositoryExtensions
                 AuthorId = userId,
                 RevisionNumber = row.NumberOfRevisions + 1
             });
-            
+
             row.NumberOfRevisions += 1;
-            
+
             // metadata update increases revision counter so mark last-updated-by
             row.LatestRevisionAuthorId = userId;
-            
+
             var updateResult = await ctx.TryToCommitChangesAsync(token);
             return updateResult;
         }
-        
+
         /// <summary>
         ///     Modifies the author of a post.
         ///     Will fail if slug not found or row state doesn't indicate successful permissions check.
@@ -537,9 +537,9 @@ internal static class RepositoryExtensions
         public Task<Either<Failure, Guid>> UpdateAuthorAsync(Guid userId, string slug,
             string newUserEmail, ConcurrencyToken cToken, CancellationToken token)
             => ctx.DoUpdateAuthorAsync(ctx.Posts, userId, slug, newUserEmail, cToken, token);
-        
+
         internal async Task<Either<Failure, Guid>> DoUpdateAuthorAsync<TTable>(
-            DbSet<TTable> table, Guid userId, string slug, string newUserEmail, ConcurrencyToken cToken, 
+            DbSet<TTable> table, Guid userId, string slug, string newUserEmail, ConcurrencyToken cToken,
             CancellationToken token)
             where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion
         {
@@ -548,7 +548,7 @@ internal static class RepositoryExtensions
                 return Failure.NotFound;
             if (row.PVer !=  cToken.Value)
                 return Failure.Conflict;
-            
+
             var newUserId = Guid.Empty;
             var findUserResult = await ctx.FindUserByEmailAsync(newUserEmail, token);
             var failCode = default(Failure);
@@ -558,14 +558,14 @@ internal static class RepositoryExtensions
             );
             if (newUserId == Guid.Empty)
                 return failCode;
-            
+
             row.AuthorId = newUserId;
             // change of author changes the permissions state so update the permissions version counter here too
             row.PVer = cToken.Value + 1;
             var updateResult = await ctx.TryToCommitChangesAsync(token);
             return updateResult.ToEither(newUserId).Swap();
         }
-        
+
         /// <summary>
         ///     Deletes a post by slug.
         ///     Will fail if slug not found or row state doesn't indicate successful permissions check.
@@ -620,7 +620,7 @@ internal static class RepositoryExtensions
             insertResult.IfSome(f => throw new FailureException(f));
             return false;
         }
-            
+
         conflictRenamer(toInsert);
         insertResult = await attemptInsert(toInsert, token, /* rollBackOnFailure */ false);
         insertResult.IfSome(failCode =>
@@ -655,9 +655,9 @@ internal static class RepositoryExtensionsSharedHelpers
         var otherTags = tags.Except([RepositoryExtensions.TAG_PUBLIC, RepositoryExtensions.TAG_UNLISTED]);
         return new IManageCommand.PostTags(visibility, otherTags);
     }
-    
+
     extension(IManageCommand.PostTags pTags)
-    { 
+    {
         internal List<string> LowerToStringList()
         {
             var l = new List<string>();
@@ -712,7 +712,7 @@ file static class RepositoryExtensionsHelpers
             return null;
         }
     }
-    
+
     internal static void AddV7UuidToSlugForConflictResolution(Db.Post post)
     {
         var uuid = Guid.CreateVersion7();
@@ -721,7 +721,7 @@ file static class RepositoryExtensionsHelpers
         // NOTE: this is a short string; no point in complexity of spans to remove just one alloc
         post.Slug = post.Slug[..Math.Min(POST_SLUG_MAXLEN - uuidStr.Length, post.Slug.Length)] + uuidStr;
     }
-    
+
     private const int POST_SLUG_MAXLEN = 250;
     private const int POST_DISPLAYTITLE_MAXLEN = 250;
 }

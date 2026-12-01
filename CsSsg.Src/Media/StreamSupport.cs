@@ -7,7 +7,7 @@ internal static class StreamSupport
 {
     // Microsoft.Aspnet.Http::DefaultBufferThreshold
     private const int ASPNET_DEFAULT_BUFFER_THRESHOLD = 1024 * 30;
-    
+
     extension(Stream stream)
     {
         internal Stream ConstructBufferingReadStream()
@@ -63,7 +63,7 @@ internal class StreamWrappingDataReader(Stream inner, DbDataReader reader) : Str
 {
     // the choice of methods/properties to delegate is taken from FileBufferingReadStream's choice
     // of overriden methods/properties. *All disposal-related safety is delegated to the underlying stream.*
-    
+
     public override bool CanRead => inner.CanRead;
 
     public override bool CanSeek => inner.CanSeek;
@@ -71,7 +71,7 @@ internal class StreamWrappingDataReader(Stream inner, DbDataReader reader) : Str
     public override bool CanWrite => false;
 
     public override long Length => inner.Length;
-    
+
     public override long Position
     {
         get => inner.Position;
@@ -104,9 +104,9 @@ internal class StreamWrappingDataReader(Stream inner, DbDataReader reader) : Str
 
     public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
     => inner.CopyToAsync(destination, bufferSize, cancellationToken);
-    
+
     // these two methods is where all the fun happens
-    
+
     protected override void Dispose(bool disposing)
     {
         inner.Dispose();
@@ -118,5 +118,5 @@ internal class StreamWrappingDataReader(Stream inner, DbDataReader reader) : Str
         await inner.DisposeAsync();
         await reader.DisposeAsync();
     }
-    
+
 }

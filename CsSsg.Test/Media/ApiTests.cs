@@ -50,8 +50,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
             new StorageConnections(dbContext), _cache, rLogger, token);
         var slug = result.RequireSuccess(_logger, "create-media");
-        
-        
+
+
         var mediaId = await dbContext.Media
             .Where(m => m.Slug == slug)
             .Select(m => m.Id)
@@ -367,18 +367,18 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             new StorageConnections(dbContext), _cache, rLogger, token);
         updateResult.IfSome(failCode => Assert.Fail($"update failed: {failCode}"));
         var r2Data = (Revision: 2, CType:  cType2, Size: 2);
-        
+
         _logger.LogInformation("Fetch revision metadata");
         var meta = await DoGetManagePageForNameAndPermissionAsync(name, new PostTags(), cToken, dbContext, _cache, token);
         var stats = meta.RequireSuccess(_logger, "manage").Revisions
             .OfType<Revision>()
             .Select(r => (Revision: r.Number, CType: r.ContentType, Size: r.Size))
             .ToList();
-        
+
         var expData = new[]{r2Data, r1Data};
         Assert.Equal(expData, stats);
-        
-        
+
+
         _logger.LogInformation("Fetch revisions");
         var streamResults = await AsyncEnumerable.Range(1, 2).Select(async (r, _, _) =>
         {

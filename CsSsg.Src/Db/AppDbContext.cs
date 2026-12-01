@@ -231,7 +231,7 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("1")
                 .HasColumnType("integer")
                 .HasColumnName("num_revs");
-            entity.ToTable(t => 
+            entity.ToTable(t =>
                 t.HasCheckConstraint("media_num_revs_check", "num_revs > 0"));
             entity.Property(e => e.PVer)
                 .HasDefaultValue(1)
@@ -284,7 +284,7 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("1")
                 .HasColumnType("integer")
                 .HasColumnName("num_revs");
-            entity.ToTable(t => 
+            entity.ToTable(t =>
                 t.HasCheckConstraint("posts_num_revs_check", "num_revs > 0"));
             entity.Property(e => e.PVer)
                 .HasDefaultValue(1)
@@ -493,7 +493,7 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("now()")
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("created_at");
-            
+
             entity.Property(e => e.Namespace).HasColumnName("namespace");
             entity.Property(e => e.Tag)
                 .HasMaxLength(256)
