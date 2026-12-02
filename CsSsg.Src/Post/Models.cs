@@ -33,7 +33,7 @@ public static class RevisionExtensions
 
 public interface IHasRevisionList
 {
-    int RevisionCount { get; init; }    
+    int RevisionCount { get; init; }
 }
 
 public interface IHasRevisions
@@ -64,10 +64,13 @@ public readonly record struct TagRevision(
 // NOTE: Entry is always returned from the RepositoryExtensions so there is no need to validate lengths
 public readonly record struct Entry(
     string Slug, string? LatestTitle,
-    AccessLevel AccessLevel, string AuthorHandle, DateTimeOffset LastModified,
+    AccessLevel AccessLevel,
+    string AuthorHandle,
+    DateTimeOffset LastModified,
     int RevisionCount,
     IEnumerable<IRevision> Revisions,
-    Guid AuthorId, IReadOnlyCollection<string> Tags
+    Guid AuthorId,
+    IReadOnlyCollection<string> Tags
 ) : IHasTags, IHasRevisions, IHasRevisionList;
 
 /// <summary>
@@ -90,11 +93,11 @@ public static class EntryExtensions
         => tags.Contains(RepositoryExtensions.TAG_PUBLIC);
     public static bool HasUnlistedTag(IReadOnlyCollection<string> tags)
         => tags.Contains(RepositoryExtensions.TAG_UNLISTED);
-    
+
     extension<TEntry>(TEntry entry) where TEntry : IHasTags
     {
         public bool IsPublic() => HasPublicTag(entry.Tags);
-        
+
         public bool IsUnlisted() => HasUnlistedTag(entry.Tags);
     }
 }
@@ -105,13 +108,16 @@ public static class EntryExtensions
 /// <param name="Title">Post title</param>
 /// <param name="Body">Post body, as a Markdown string</param>
 /// <param name="LastModified">Post modify time (if available)</param>
-public readonly partial record struct Contents(string Title, string Body, 
-    [field:JsonIgnore] DateTimeOffset? LastModified = null)
+public readonly partial record struct Contents(
+    string Title,
+    string Body,
+    [field:JsonIgnore] DateTimeOffset? LastModified = null
+)
 {
     /// Computes slug (link) name for given title
     public static string ComputeSlugName(string title)
         => MatchOneOrMoreNonWords().Replace(title, "-").ToLower().Trim('-');
-    
+
     /// Computes slug (link) name from title
     public string ComputeSlugName() => ComputeSlugName(Title);
 
@@ -155,7 +161,7 @@ public interface IManageCommand
         Unlisted,
         Public
     }
-    
+
     /// <summary>
     ///     Post tags.
     /// </summary>
@@ -163,7 +169,7 @@ public interface IManageCommand
     {
         public PostTags() : this(PostVisibility.Tags) { }
         public PostTags(PostVisibility visibility) : this(visibility, []) { }
-        
+
         public override string ToString()
         {
             var b = new StringBuilder();
@@ -194,7 +200,7 @@ public interface IManageCommand
     /// </summary>
     /// <param name="NewAuthor">new author email</param>
     public record SetAuthor(string NewAuthor) : IManageCommand;
-    
+
     /// <summary>
     /// Delete post command (this is essentially a tag-only type).
     /// </summary>
@@ -209,7 +215,7 @@ public interface IManageCommand
         Delete = 4,
         Tags = 5,
     }
-    
+
     // An all-optional DTO for [FromForm] fails for ASP.NET Minimal (https://github.com/dotnet/aspnetcore/issues/56234)
     // so do the form parsing dance ourselves.
     internal static Either<ArgumentException, IManageCommand> FromForm(IFormCollection form, FormFrom formId)
@@ -221,7 +227,7 @@ public interface IManageCommand
                 if (string.IsNullOrWhiteSpace(newName))
                     return new ArgumentException("missing or invalid parameter: newname");
                 return new Rename(newName);
-        
+
             case FormFrom.Tags:
                 var visibility = (string?)form["visibility"] switch
                 {
@@ -235,7 +241,7 @@ public interface IManageCommand
                     Tags = ((string?)form["tags"])
                            ?.Split(" ")
                            .Select(Contents.ComputeSlugName)
-                           .Where(s => !forbidTags.Contains(s)) 
+                           .Where(s => !forbidTags.Contains(s))
                         ?? []
                 };
                 return new SetTags(newTags);
@@ -250,7 +256,7 @@ public interface IManageCommand
                 if (!confirmDelete)
                     return new ArgumentException("missing or invalid parameter: delete confirmation");
                 return new Delete();
-            default: 
+            default:
                 UnexpectedEnumValueException.VerifyOrThrow(formId);
                 throw new ArgumentOutOfRangeException(nameof(formId), $"unhandled form id {formId}");
         }
