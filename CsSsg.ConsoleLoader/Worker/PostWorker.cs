@@ -7,7 +7,7 @@ namespace CsSsg.ConsoleLoader.Worker;
 
 internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
     
-    public async Task<Either<FileWorker.ErrorResult, IEntryWorker.BoxedObject>> PrepareEntryFromFileAsync(
+    public async Task<Either<FileWorker.ErrorResult, IAsyncDisposable>> PrepareEntryFromFileAsync(
         string file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -31,22 +31,23 @@ internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
             Title = h1,
             Body = contents
         };
-        return new IEntryWorker.BoxedObject(request);
+        IAsyncDisposable entry = new PostEntry(request);
+        return Either<FileWorker.ErrorResult, IAsyncDisposable>.Right(entry);
     }
 
-    public Task<FileWorker.FileResult> TryUpdateAsync(object entry, Client client, CancellationToken token)
+    public Task<FileWorker.FileResult> TryUpdateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
         => FileWorker.TryRequest(async () =>
         {
-            var contents = (Contents)entry;
+            var contents = ((PostEntry)entry).Contents;
             var slugName = contents.ComputeSlugName();
             await client.PutJsonNoResponseAsync($"/api/v1/blog/{slugName}", contents, token);
             return slugName;
         });
 
-    public Task<FileWorker.FileResult> TryCreateAsync(object entry, Client client, CancellationToken token)
+    public Task<FileWorker.FileResult> TryCreateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
         => FileWorker.TryRequest(async () =>
         {
-            var contents = (Contents)entry;
+            var contents = ((PostEntry)entry).Contents;
 
             var result = await client.PostJsonAsync<Contents, string>("/api/v1/blog", contents, token);
             return result!;
@@ -54,4 +55,12 @@ internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
     
     public string TagsLink(string slug)
         => $"/api/v1/blog/{slug}/tags";
+
+    /// <summary>
+    /// Wraps post contents so every prepared entry shares the same dispose contract as media entries.
+    /// </summary>
+    private readonly record struct PostEntry(Contents Contents) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 }

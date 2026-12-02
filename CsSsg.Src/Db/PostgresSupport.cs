@@ -45,6 +45,7 @@ internal static class PostgresSupportExtensions
     {
         b.MapEnum<RoleNamespace>("role_namespace");
         b.MapEnum<TagHistoryItemType>("tag_history_item_type");
+        b.MapEnum<InflightBlobState>("inflight_blob_state");
     }
 
     internal static DbContextOptionsBuilder ApplyOptions(this DbContextOptionsBuilder b)

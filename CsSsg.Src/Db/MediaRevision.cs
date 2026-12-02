@@ -8,8 +8,6 @@ public class MediaRevision : IRevision
 
     public DateTime UpdatedAt { get; set; }
 
-    public Stream Contents { get; set; } = null!;
-
     public int ContentLength { get; set; }
 
     public string ContentType { get; set; } = null!;
@@ -17,8 +15,10 @@ public class MediaRevision : IRevision
     public Guid? AuthorId { get; set; }
 
     public Guid MediaId { get; set; }
-    
+
     public int RevisionNumber { get; set; }
+
+    public string Location { get; set; } = null!;
 
     public virtual User? Author { get; set; }
 

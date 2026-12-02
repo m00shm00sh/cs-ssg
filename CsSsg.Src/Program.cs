@@ -17,7 +17,7 @@ const string API_PREFIX = "/api/v1";
 
 // solves flakey System.IO.IOException:
 // The configured user limit (128) on the number of inotify instances has been reached, or the per-process limit
-// on the number of open file descriptors has been reached. 
+// on the number of open file descriptors has been reached.
 Environment.SetEnvironmentVariable("DOTNET_hostBuilder:reloadConfigOnChange", "false");
 
 var builder = WebApplication.CreateSlimBuilder(args);
@@ -55,6 +55,19 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         "DB_URL", "ConnectionStrings:DbUrl"),
         PostgresSupportExtensions.OptionsBuilder)
         .ApplyOptions());
+builder.Services.AddScoped<StorageConnections>(sp =>
+    new StorageConnections(sp.GetRequiredService<AppDbContext>()));
+builder.Services.AddSingleton<Features>(flags);
+builder.Services.AddSingleton(sp =>
+    new Resolver(sp.GetRequiredService<Features>(), sp.GetRequiredService<ILogger<Resolver>>()));
+builder.Services.AddOptions<MediaBlobGcOptions>()
+    .Bind(builder.Configuration.GetSection("MediaBlobGc"))
+    .Validate(o => o.Interval > TimeSpan.Zero, "MediaBlobGc:Interval must be positive")
+    .Validate(o => o.GracePeriod > TimeSpan.Zero, "MediaBlobGc:GracePeriod must be positive")
+    .Validate(o => o.BatchSize > 0, "MediaBlobGc:BatchSize must be positive");
+// The cleaner is storage-handler agnostic, so it must not be gated on any particular storage backend. It
+// exits immediately when the resolver has no handlers, so registering it unconditionally is safe.
+builder.Services.AddHostedService<MediaBlobGarbageCollector>();
 envGate.Gate(EnvironmentFeature.Dev, () =>
 {
     builder.Logging.AddConsole();
@@ -76,6 +89,6 @@ flags.Gate(Features.HtmlApi, () =>
 app.UseExceptionHandler(_ => { });
 app.AddStaticRoutes("s");
 app.AddBlogRoutes(flags, API_PREFIX);
-app.AddMediaRoutes(flags, API_PREFIX);
+app.AddMediaRoutes(flags, app.Services.GetRequiredService<ILoggerFactory>(), API_PREFIX);
 app.AddUserRoutes(flags, envGate, API_PREFIX);
 app.Run();

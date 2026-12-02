@@ -46,35 +46,45 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
             ErrorResult => false
         };
     }
-    
+
     private async Task<FileResult> _doHandleFileAsync(string file, DateTime lastWriteUtc, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        
-        var entryResult = await worker.PrepareEntryFromFileAsync(file, token);
-        if (entryResult.IsLeft)
-            return (ErrorResult)entryResult;
-        var entry = ((IEntryWorker.BoxedObject)entryResult).Obj;
 
-        var updateResult = await worker.TryUpdateAsync(entry, client, token);
-        string slug = updateResult.Line()[updateResult.Offset..];
-        if (updateResult is not SuccessResult)
+        var entryResult = await worker.PrepareEntryFromFileAsync(file, token);
+        IAsyncDisposable entry;
+        switch (entryResult.Case)
         {
-            var msg = updateResult.Line()[updateResult.Offset..];
-            if (!int.TryParse(msg[..3], out int httpCode) || !_retryUpdateAsInsertCodes.Contains(httpCode))
-                return updateResult;
-            var insertResult = await worker.TryCreateAsync(entry, client, token);
-            if (insertResult is ErrorResult)
-                return insertResult;
-            slug = insertResult.Line()[insertResult.Offset..];
+            case ErrorResult e: // L
+                return e;
+            case IAsyncDisposable o: // R
+                entry = o;
+                break;
+            default: // Bottom
+                throw new InvalidOperationException("unexpected Bottom state for entryResult");
         }
-            
-        var newPerms = new IManageCommand.SetTags(new IManageCommand.PostTags
+        await using (_ = entry)
         {
-            Visibility = IManageCommand.PostVisibility.Public
-        });
-        await client.PostJsonNoResponseAsync(worker.TagsLink(slug), newPerms, token);
-        return new SuccessResult(slug);
+            var updateResult = await worker.TryUpdateAsync(entry, client, token);
+            string slug = updateResult.Line()[updateResult.Offset..];
+            if (updateResult is not SuccessResult)
+            {
+                var msg = updateResult.Line()[updateResult.Offset..];
+                if (!int.TryParse(msg[..3], out int httpCode) || !_retryUpdateAsInsertCodes.Contains(httpCode))
+                    return updateResult;
+                var insertResult = await worker.TryCreateAsync(entry, client, token);
+                if (insertResult is ErrorResult)
+                    return insertResult;
+                slug = insertResult.Line()[insertResult.Offset..];
+            }
+
+            var newPerms = new IManageCommand.SetTags(new IManageCommand.PostTags
+            {
+                Visibility = IManageCommand.PostVisibility.Public
+            });
+            await client.PostJsonNoResponseAsync(worker.TagsLink(slug), newPerms, token);
+            return new SuccessResult(slug);
+        }
     }
 
     public static async Task<FileResult> TryRequest(Func<Task<string>> requestWorker)
@@ -95,7 +105,7 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
 
     [LoggerMessage(LogLevel.Information, "processing file: {fileName}; mtime={mTime}")]
     partial void LogProcessingFile(string fileName, DateTime mTime);
-    
+
     [LoggerMessage(LogLevel.Information, "{file}: {result}")]
     partial void LogFileResult(string file, FileResult result);
 

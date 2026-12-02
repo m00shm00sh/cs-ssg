@@ -9,9 +9,13 @@ public partial class AppDbContext : DbContext
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
     public virtual DbSet<Medium> Media { get; set; }
-    
+
+    public virtual DbSet<MediaBlob> MediaBlobs { get; set; }
+
+    public virtual DbSet<InflightBlob> InflightBlobs { get; set; }
+
     public virtual DbSet<MediaTag> MediaTags { get; set; }
-    
+
     public virtual DbSet<MediaRevision> MediaRevisions { get; set; }
 
     public virtual DbSet<MediaTagHistory> MediaTagHistories { get; set; }
@@ -31,12 +35,13 @@ public partial class AppDbContext : DbContext
     public virtual DbSet<User> Users { get; set; }
 
     public virtual DbSet<UserRole> UserRoles { get; set; }
-    
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder
             .HasPostgresEnum("role_namespace", ["search", "view", "edit", "special"])
-            .HasPostgresEnum("tag_history_item_type", ["add", "del"]);
+            .HasPostgresEnum("tag_history_item_type", ["add", "del"])
+            .HasPostgresEnum("inflight_blob_state", ["pending_write", "pending_delete"]);
 
         modelBuilder.Entity<MediaRevision>(entity =>
         {
@@ -54,11 +59,13 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ContentType)
                 .HasMaxLength(255)
                 .HasColumnName("content_type");
-            entity.Ignore(e => e.Contents);
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("created_at");
+            entity.Property(e => e.Location)
+                .HasMaxLength(255)
+                .HasColumnName("location");
             entity.Property(e => e.MediaId).HasColumnName("media_id");
             entity.Property(e => e.RevisionNumber)
                 .HasDefaultValue("1")
@@ -77,6 +84,39 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.Media).WithMany(p => p.ContentRevisions)
                 .HasForeignKey(d => d.MediaId)
                 .HasConstraintName("media_revisions_media_id_fkey");
+        });
+
+        modelBuilder.Entity<MediaBlob>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("media_blobs_pkey");
+
+            entity.ToTable("media_blobs");
+
+            entity.HasIndex(e => e.CreatedAt, "media_blobs_created_at");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<InflightBlob>(entity =>
+        {
+            entity.HasKey(e => e.Location).HasName("inflight_blobs_pkey");
+
+            entity.ToTable("inflight_blobs");
+
+            entity.HasIndex(e => new { e.StartedAt, e.Location }, "inflight_blobs_started_at_location");
+
+            entity.Property(e => e.Location)
+                .HasMaxLength(255)
+                .HasColumnName("location");
+            entity.Property(e => e.State).HasColumnName("state");
+            entity.Property(e => e.StartedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("started_at");
         });
 
         modelBuilder.Entity<MediaTag>(entity =>
@@ -191,7 +231,7 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("1")
                 .HasColumnType("integer")
                 .HasColumnName("num_revs");
-            entity.ToTable(t => 
+            entity.ToTable(t =>
                 t.HasCheckConstraint("media_num_revs_check", "num_revs > 0"));
             entity.Property(e => e.PVer)
                 .HasDefaultValue(1)
@@ -244,7 +284,7 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("1")
                 .HasColumnType("integer")
                 .HasColumnName("num_revs");
-            entity.ToTable(t => 
+            entity.ToTable(t =>
                 t.HasCheckConstraint("posts_num_revs_check", "num_revs > 0"));
             entity.Property(e => e.PVer)
                 .HasDefaultValue(1)
@@ -453,7 +493,7 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("now()")
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("created_at");
-            
+
             entity.Property(e => e.Namespace).HasColumnName("namespace");
             entity.Property(e => e.Tag)
                 .HasMaxLength(256)

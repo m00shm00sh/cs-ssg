@@ -21,9 +21,9 @@ using CsSsg.Src.Slices.ViewModels.Post;
 namespace CsSsg.Src.Media;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal static partial class RoutingExtensions
+internal partial class RoutingExtensionsImpl
 {
-    private static readonly IManageCommand.PostVisibility[] ForbiddenVisibilities = 
+    private static readonly IManageCommand.PostVisibility[] ForbiddenVisibilities =
         [IManageCommand.PostVisibility.Public];
     internal const string LIST_SUFFIX = "/-list";
     private const string EDIT_SUFFIX = "/edit";
@@ -33,85 +33,82 @@ internal static partial class RoutingExtensions
     private const string SUBMIT_TAGS_SUFFIX = "/tags";
     private const string SUBMIT_AUTHOR_SUFFIX = "/author";
     private const string SUBMIT_DELETE_SUFFIX = "/delete";
-    
+
     private static string LinkForName(string? name)
         => $"{MEDIA_PREFIX}/{name}";
     private static string ActionLinkForName(string? name, string action = EDIT_SUFFIX)
         => LinkForName(name) + action;
     private static string ManageLinkForName(string name)
         => LinkForName(name) + MANAGE_SUFFIX;
-    
-    extension(WebApplication app)
+
+    private void AddMediaHtmlRoutes(WebApplication app)
     {
-        private void AddMediaHtmlRoutes()
-        {
-            app.MapGet(MEDIA_PREFIX,
-                ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
-                        listing =>
-                        {
-                            var listingViewModel = new MediaListing(_makeHeader(),
-                                listing.Select(e =>
-                                    new MediaListingEntry(e.Slug, LinkForName(e.Slug), e.ContentType, e.Size,
-                                        e.AuthorHandle, StringListToTags(e.Tags), e.LastModified,
-                                        e.RevisionCount,
-                                        ManageLinkForName(e.Slug).TakeIf(_ => e.AccessLevel.IsWrite)
-                                    )),
-                                ToNewPage: MEDIA_PREFIX);
+        app.MapGet(MEDIA_PREFIX,
+            ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
+                    listing =>
+                    {
+                        var listingViewModel = new MediaListing(_makeHeader(),
+                            listing.Select(e =>
+                                new MediaListingEntry(e.Slug, LinkForName(e.Slug), e.ContentType, e.Size,
+                                    e.AuthorHandle, StringListToTags(e.Tags), e.LastModified,
+                                    e.RevisionCount,
+                                    ManageLinkForName(e.Slug).TakeIf(_ => e.AccessLevel.IsWrite)
+                                )),
+                            ToNewPage: MEDIA_PREFIX);
 
-                            return TypedResults.RazorSlice<MediaListingView, MediaListing>(listingViewModel);
-                        }
-                    ))
-                .UseCookieAuthentication();
+                        return TypedResults.RazorSlice<MediaListingView, MediaListing>(listingViewModel);
+                    }
+                ))
+            .UseCookieAuthentication();
 
-            app.MapGet(MEDIA_PREFIX + NAME_SLUG, InvokeDoGetMediaAsync)
-                .UseCookieAuthentication()
-                .AllowAnonymous()
-                .AddContentAccessPermissionsFilter()
-                .AddIfModifiedSinceFilter();
+        app.MapGet(MEDIA_PREFIX + NAME_SLUG, InvokeDoGetMediaAsync)
+            .UseCookieAuthentication()
+            .AllowAnonymous()
+            .AddContentAccessPermissionsFilter()
+            .AddIfModifiedSinceFilter();
 
-            app.MapGet(MEDIA_PREFIX + NAME_SLUG + EDIT_SUFFIX, GetMediaUpdaterForName)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWritePermissionsFilter();
+        app.MapGet(MEDIA_PREFIX + NAME_SLUG + EDIT_SUFFIX, GetMediaUpdaterForName)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWritePermissionsFilter();
 
-            app.MapPost(MEDIA_PREFIX + NAME_SLUG, SubmitMediaUpdateFormForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWritePermissionsFilter();
+        app.MapPost(MEDIA_PREFIX + NAME_SLUG, SubmitMediaUpdateFormForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWritePermissionsFilter();
 
-            app.MapGet(MEDIA_PREFIX + NEW_SLUG, GetMediaCreator)
-                .UseCookieAuthentication()
-                .AddWritePermissionsFilter();
-                
-            app.MapPost(MEDIA_PREFIX, SubmitMediaCreationFormAsync)
-                .UseCookieAuthentication()
-                .AddWritePermissionsFilter();
+        app.MapGet(MEDIA_PREFIX + NEW_SLUG, GetMediaCreator)
+            .UseCookieAuthentication()
+            .AddWritePermissionsFilter();
 
-            app.MapGet(MEDIA_PREFIX + NAME_SLUG + MANAGE_SUFFIX, GetManagePageForNameAsync)
-                .UseCookieAuthentication()
-                .AllowAnonymous()
-                .AddContentAccessPermissionsFilter();
-            
-            app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_RENAME_SUFFIX, SubmitRenameForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
-            
-            app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_TAGS_SUFFIX, SubmitChangeTagsForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
-            
-            app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_AUTHOR_SUFFIX, SubmitChangeAuthorForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
-            
-            app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_DELETE_SUFFIX, SubmitDeleteForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
-        }
+        app.MapPost(MEDIA_PREFIX, SubmitMediaCreationFormAsync)
+            .UseCookieAuthentication()
+            .AddWritePermissionsFilter();
+
+        app.MapGet(MEDIA_PREFIX + NAME_SLUG + MANAGE_SUFFIX, GetManagePageForNameAsync)
+            .UseCookieAuthentication()
+            .AllowAnonymous()
+            .AddContentAccessPermissionsFilter();
+
+        app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_RENAME_SUFFIX, SubmitRenameForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
+
+        app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_TAGS_SUFFIX, SubmitChangeTagsForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
+
+        app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_AUTHOR_SUFFIX, SubmitChangeAuthorForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
+
+        app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_DELETE_SUFFIX, SubmitDeleteForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
     }
 
     private static Results<NotFound, RazorSlice<Upload>> GetMediaUpdaterForName(
@@ -121,12 +118,12 @@ internal static partial class RoutingExtensions
         var aft = af.GetAndStoreTokens(ctx);
         return RenderUploadPage(name, aft);
     }
-    
+
     // When nameSlug is null, then we are rendering the edit for the create page.
     private static Results<NotFound, RazorSlice<Upload>> RenderUploadPage(string? nameSlug, AntiforgeryTokenSet aft)
     {
         var isCreatePage = nameSlug is null;
-        
+
         var toSubmitPage = LinkForName("");
         if (!isCreatePage)
             toSubmitPage = LinkForName(nameSlug);
@@ -135,15 +132,16 @@ internal static partial class RoutingExtensions
             new Upload(_makeHeader(), aft, toSubmitPage, nameSlug));
     }
 
-    private static async Task<IResult> SubmitMediaUpdateFormForNameAsync(
-        string name, [FromForm] IFormFile upload, HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo,
+    private async Task<IResult> SubmitMediaUpdateFormForNameAsync(
+        string name, [FromForm] IFormFile upload, HttpContext ctx, ClaimsPrincipal auth, StorageConnections conns,
         IFusionCache cache, IAntiforgery af, ILogger<Routing> logger, CancellationToken token)
     {
         var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
         var cToken = ctx.RequireConcurrencyToken();
-        
-        var result = await DoSubmitMediaEditForNameAsync(name, auth, upload.ToObject(), isPublic, 
-            cToken, repo, cache, logger, token);
+
+        var(uObject, uStream) = upload.ToObject();
+        var result = await DoSubmitMediaEditForNameAsync(name, auth, uObject, uStream, isPublic,
+            cToken, conns, cache, logger, token);
         return result.Match(
             FailureExtensions.AsResult,
             () => Results.Redirect(LinkForName(name)));
@@ -157,14 +155,15 @@ internal static partial class RoutingExtensions
         var page = RenderUploadPage(null, aft);
         return (RazorSlice<Upload>)page.Result;
     }
-    
-    private static async Task<IResult> SubmitMediaCreationFormAsync(
-        [FromForm] IFormFile upload, ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache,
+
+    private async Task<IResult> SubmitMediaCreationFormAsync(
+        [FromForm] IFormFile upload, ClaimsPrincipal auth, StorageConnections conns, IFusionCache cache,
         IAntiforgery af, ILogger<Routing> logger, CancellationToken token)
     {
         auth.RequireUid();
-        var result = await DoSubmitMediaCreationAsync(upload.FileName, upload.ToObject(), auth,
-            repo, cache, logger, token);
+        var (uObject, uStream) = upload.ToObject();
+        var result = await DoSubmitMediaCreationAsync(upload.FileName, uObject, uStream, auth,
+            conns, cache, logger, token);
         return result.Match(insertedName => Results.Redirect(LinkForName(insertedName)),
             FailureExtensions.AsResult);
     }
@@ -191,7 +190,7 @@ internal static partial class RoutingExtensions
             s => s,
             _ => throw new InvalidOperationException("unexpected: left state"));
         var hasWritePermission = ctx.TryGetAccessLevel()?.IsWrite ?? false;
-        
+
         var editActions = hasWritePermission ? new ManageEntry.EditMetadataActionLinks(aft,
                 InitialVisibility: perms.Visibility,
                 RenameActionLink: ActionLinkForName(name, SUBMIT_RENAME_SUFFIX),
@@ -227,7 +226,7 @@ internal static partial class RoutingExtensions
         }, ex => Results.BadRequest(ex.Message));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeTagsForNameAsync(
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeTagsForNameAsync(
         string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
         IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
     {
@@ -243,7 +242,7 @@ internal static partial class RoutingExtensions
                     () => Results.Redirect(MEDIA_PREFIX));
         }, ex => Results.BadRequest(ex.Message));
     }
-    
+
     private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
         string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
         IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
@@ -262,8 +261,8 @@ internal static partial class RoutingExtensions
         }, ex => Results.BadRequest(ex.Message));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitDeleteForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitDeleteForNameAsync(
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, StorageConnections conns, IFusionCache cache,
         IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
     {
         var uid = auth.RequireUid();
@@ -273,7 +272,7 @@ internal static partial class RoutingExtensions
         return await formParseResult.MatchAsync(async mc =>
         {
             var _ = (IManageCommand.Delete)mc; // type check and discard
-            return (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, repo, cache, logger, token))
+            return (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, conns, cache, logger, token))
                 .Match(FailureExtensions.AsResult,
                     () => Results.Redirect(MEDIA_PREFIX));
         }, ex => Results.BadRequest(ex.Message));
@@ -285,10 +284,14 @@ internal static partial class RoutingExtensions
             MediaHomeLink: MEDIA_PREFIX + LIST_SUFFIX,
             UserLink: User.RoutingExtensions.USER_PREFIX
         );
+}
 
+file static class RoutingExtensionsHtmlHelpers
+{
     extension(IFormFile file)
     {
-        private Object ToObject()
-        => new Object(file.ContentType, file.OpenReadStream());
+        internal (Object, Stream) ToObject()
+            => (new Object(file.ContentType, ":inline:", -1), file.OpenReadStream());
     }
+
 }

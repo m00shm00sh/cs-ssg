@@ -4,7 +4,7 @@ using HtmlAgilityPack;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 
-using MObject = CsSsg.Src.Media.Object;
+using CsSsg.Test.StreamSupport;
 
 namespace CsSsg.Test.HtmlApi.Http;
 
@@ -89,10 +89,10 @@ internal static class RequestUtils
             => form.Add(new StringContent(Value), key);
     }
 
-    internal record MultipartFile(string Filename, MObject Object) : IMultipartEntry
+    internal record MultipartFile(string Filename, TestMedia Media) : IMultipartEntry
     {
         public void AppendToMultipartForm(MultipartFormDataContent form, string key)
-            => form.Add(new StreamContent(Object.ContentStream).WithContentType(Object.ContentType), key, Filename);
+            => form.Add(new StreamContent(Media.ContentStream).WithContentType(Media.ContentType), key, Filename);
     }
     
     private delegate Task<HttpResponseMessage> FormPoster<TFormItem>(HttpClient client, string postUri,

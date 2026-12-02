@@ -25,7 +25,7 @@ internal class WebAppFactory(ITestOutputHelper outputHelper, PostgresFixture dbF
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DbUrl"] = dbFixture.ConnectionString,
-                ["Features"] = Features.HtmlApi
+                ["Features"] = string.Join(",", Features.HtmlApi, Features.DbMediaStorage)
             });
         });
         builder.ConfigureServices(services =>

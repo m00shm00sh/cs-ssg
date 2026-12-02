@@ -58,6 +58,11 @@ public class RepeatingByteStream(byte b, long length) : Stream
 
     public override long Length => Seekable ? length : throw new NotSupportedException("stream is not seekable");
 
+    /// <summary>
+    /// The simulated stream length, regardless of whether the stream is currently seekable.
+    /// </summary>
+    public long DeclaredLength => length;
+
     public override long Position
     {
         get => Seekable ? _position : throw new NotSupportedException("stream is not seekable");

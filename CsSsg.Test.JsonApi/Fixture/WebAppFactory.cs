@@ -25,7 +25,7 @@ internal class WebAppFactory(ITestOutputHelper outputHelper, PostgresFixture dbF
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DbUrl"] = dbFixture.ConnectionString,
-                ["Features"] = Features.JsonApi,
+                ["Features"] = string.Join(",", Features.JsonApi, Features.DbMediaStorage),
                 ["Jwt:Issuer"] = "csssg-v1-jsonapitest",
                 ["Jwt:Secret"]  = Convert.ToBase64String(randomBytes)
             });
