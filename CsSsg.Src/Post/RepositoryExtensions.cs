@@ -460,11 +460,11 @@ internal static class RepositoryExtensions
             DbSet<TTable> table, Guid userId, string slug, IManageCommand.PostTags newTagsP,
             ConcurrencyToken cToken, CancellationToken token)
             where TTable : class, IHasAuthorAndSlug, IHasTag<TTag>, IHasTagHistory<TTagHistory, TTagHistoryItem>,
-                IHasRevision<TRevision>
+                IHasRevisionWithAuthor<TRevision>
             where TTag : ITag, new()
             where TTagHistory : ITagHistory<TTagHistoryItem>, new()
             where TTagHistoryItem : ITagHistoryItem, new()
-            where TRevision : Db.IRevision
+            where TRevision : Db.IRevisionWithAuthor
         {
             IEnumerable<string> groups = newTagsP.LowerToStringList();
 

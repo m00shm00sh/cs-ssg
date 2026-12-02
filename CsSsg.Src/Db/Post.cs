@@ -1,7 +1,7 @@
 ﻿namespace CsSsg.Src.Db;
 
 public class Post
-    : IIdTable, IHasAuthorAndSlug, IHasTag<PostTag>, IUsesRowVersion, IHasRevision<PostRevision>,
+    : IIdTable, IHasAuthorAndSlug, IHasTag<PostTag>, IUsesRowVersion, IHasRevisionWithAuthor<PostRevision>,
         IHasTagHistory<PostTagHistory, PostTagHistoryItem>
 {
     public Guid Id { get; set; }
@@ -19,11 +19,11 @@ public class Post
     public Guid? LatestContentRevisionId { get; set; }
 
     public Guid? LatestRevisionAuthorId { get; set; }
-    
+
     public int NumberOfRevisions { get; set; }
-    
+
     public uint RowVersion { get; set; }
-    
+
     public virtual User Author { get; set; } = null!;
 
     public virtual PostRevision? LatestContentRevision { get; set; }
@@ -35,4 +35,6 @@ public class Post
     public virtual ICollection<PostTagHistory> TagHistories { get; set; } = new List<PostTagHistory>();
 
     public virtual ICollection<PostTag> Tags { get; set; } = new List<PostTag>();
+
+    public virtual ICollection<PostComment> Comments { get; set; } = new List<PostComment>();
 }

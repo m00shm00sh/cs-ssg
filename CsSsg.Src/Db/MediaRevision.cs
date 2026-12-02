@@ -1,6 +1,6 @@
 ﻿namespace CsSsg.Src.Db;
 
-public class MediaRevision : IRevision
+public class MediaRevision : IRevisionWithAuthor
 {
     public Guid Id { get; set; }
 
