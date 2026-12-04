@@ -94,13 +94,13 @@ internal static partial class RoutingExtensions
         }
     }
 
-    private static async Task<Results<Ok<Contents>, NotFound, Conflict>>
+    private static async Task<Results<Ok<PostContents>, NotFound, Conflict>>
     GetBlogEntryContentsForNameAsync(string name, HttpContext ctx, AppDbContext repo, IFusionCache cache,
         CancellationToken token, int revision = 0)
     {
         var cToken = ctx.RequireConcurrencyToken();
         var contents = await FetchMarkdownAsync(name, cToken, repo, cache, token, revision);
-        return contents.Match<Results<Ok<Contents>, NotFound, Conflict>>(
+        return contents.Match<Results<Ok<PostContents>, NotFound, Conflict>>(
             content =>
             {
                 ctx.SetModifiedSinceValue(content.LastModified);

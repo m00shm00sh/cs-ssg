@@ -18,11 +18,20 @@ public interface IHasTags
 [JsonDerivedType(typeof(Revision), typeDiscriminator: "post_revision")]
 [JsonDerivedType(typeof(Media.Revision), typeDiscriminator: "media_revision")]
 [JsonDerivedType(typeof(TagRevision), typeDiscriminator: "tag_revision")]
+[JsonDerivedType(typeof(CommentRevision), typeDiscriminator: "comment_revision")]
 public interface IRevision
 {
     int Number { get; init; }
-    string AuthorHandle { get; init; }
     DateTimeOffset Created { get; init; }
+}
+
+[JsonPolymorphic]
+[JsonDerivedType(typeof(Revision), typeDiscriminator: "post_revision")]
+[JsonDerivedType(typeof(Media.Revision), typeDiscriminator: "media_revision")]
+[JsonDerivedType(typeof(TagRevision), typeDiscriminator: "tag_revision")]
+public interface IRevisionWithAuthor : IRevision
+{
+    string AuthorHandle { get; init; }
 }
 
 public static class RevisionExtensions
@@ -41,13 +50,18 @@ public interface IHasRevisions
     IEnumerable<IRevision> Revisions { get; init; }
 }
 
+public interface IHasRevisionsWithAuthor
+{
+    IEnumerable<IRevisionWithAuthor> Revisions { get; init; }
+}
+
 public readonly record struct TagRevision(
     int Number,
     string AuthorHandle,
     DateTimeOffset Created,
     IReadOnlyCollection<string> Deleted,
     IReadOnlyCollection<string> Added
-) : IRevision;
+) : IRevisionWithAuthor;
 
 /// <summary>
 /// A listing entry representing a Post that can be accessed.
@@ -61,6 +75,7 @@ public readonly record struct TagRevision(
 /// <param name="Revisions">Content/metadata revisions list</param>
 /// <param name="AuthorId">Author id (for permissions)</param>
 /// <param name="Tags">Access tags</param>
+/// <param name="CommentCount">Comment count</param>
 // NOTE: Entry is always returned from the RepositoryExtensions so there is no need to validate lengths
 public readonly record struct Entry(
     string Slug, string? LatestTitle,
@@ -68,10 +83,11 @@ public readonly record struct Entry(
     string AuthorHandle,
     DateTimeOffset LastModified,
     int RevisionCount,
-    IEnumerable<IRevision> Revisions,
+    IEnumerable<IRevisionWithAuthor> Revisions,
     Guid AuthorId,
-    IReadOnlyCollection<string> Tags
-) : IHasTags, IHasRevisions, IHasRevisionList;
+    IReadOnlyCollection<string> Tags,
+    int CommentCount
+) : IHasTags, IHasRevisionsWithAuthor, IHasRevisionList;
 
 /// <summary>
 /// A revision entry representing a revision of a Post.
@@ -85,7 +101,7 @@ public readonly record struct Revision(
     int Number,
     string Title, int ContentLength, string AuthorHandle,
     DateTimeOffset Created
-) : IRevision;
+) : IRevisionWithAuthor;
 
 public static class EntryExtensions
 {
@@ -103,12 +119,12 @@ public static class EntryExtensions
 }
 
 /// <summary>
-/// Post contents
+/// Post contents.
 /// </summary>
 /// <param name="Title">Post title</param>
 /// <param name="Body">Post body, as a Markdown string</param>
 /// <param name="LastModified">Post modify time (if available)</param>
-public readonly partial record struct Contents(
+public partial record Contents(
     string Title,
     string Body,
     [field:JsonIgnore] DateTimeOffset? LastModified = null
@@ -125,12 +141,69 @@ public readonly partial record struct Contents(
     private static partial Regex MatchOneOrMoreNonWords();
 }
 
+/// <summary>
+/// Post contents with comments.
+/// </summary>
+/// <see cref="Post"/>
+/// <param name="Title">Post title</param>
+/// <param name="Body">Post body, as a Markdown string</param>
+/// <param name="Comments"></param>
+/// <param name="LastModified">Post modify time (if available)</param>
+public record PostContents(
+    string Title,
+    string Body,
+    CommentTree Comments,
+    DateTimeOffset? LastModified = null
+) : Contents(Title, Body, LastModified)
+{
+    public PostContents(string Title, string Body, DateTimeOffset? LastModified)
+        : this(Title, Body, CommentTree.Empty, LastModified)
+    {}
+}
+
 // ReSharper disable InconsistentNaming (this is a dto for form binding only)
 internal readonly record struct EditorFormContents(string title, string contents)
 {
     public static implicit operator Contents(EditorFormContents efc)
         => new(efc.title, efc.contents);
 }
+
+public record CommentRequest(
+    Guid PostId,
+    Guid? InReplyToId,
+    Guid AuthorId,
+    string Contents
+);
+public record CommentEditRequest(
+    Guid CommentId,
+    string Contents
+);
+public record Comment(
+    Guid Id,
+    Guid PostId,
+    Guid? InReplyToId,
+    string AuthorHandle,
+    string LatestContents,
+    DateTimeOffset LastModified,
+    Guid AuthorId,
+    int RevisionCount,
+    IEnumerable<IRevision> Revisions
+) : CommentRequest(PostId, InReplyToId, AuthorId, LatestContents), IHasRevisions, IHasRevisionList
+{
+    public IReadOnlyCollection<Comment> Replies { get; init; } = [];
+}
+
+public sealed record CommentTree(IReadOnlyCollection<Comment> Roots)
+{
+    public static readonly CommentTree Empty = new([]);
+}
+
+public readonly record struct CommentRevision(
+    Guid Id,
+    int Number,
+    DateTimeOffset Created,
+    string Contents
+) : IRevision;
 
 /// <summary>
 /// Base interface for post management commands.
@@ -262,5 +335,5 @@ public interface IManageCommand
         }
     }
 
-    public record struct Stats(PostTags Tags, IEnumerable<IRevision> Revisions);
+    public record struct Stats(PostTags Tags, IEnumerable<IRevisionWithAuthor> Revisions);
 }

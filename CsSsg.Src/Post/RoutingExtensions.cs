@@ -77,10 +77,10 @@ internal static partial class RoutingExtensions
     /// <param name="token">async cancellation token</param>
     /// <param name="revision">optional revision number</param>
     /// <returns>the rendered contents, otherwise the <see cref="Failure"/> that prevented the fetch</returns>
-    public static async Task<Either<Failure, Contents>> DoGetRenderedBlogEntryForNameAsync(string name,
+    public static async Task<Either<Failure, PostContents>> DoGetRenderedBlogEntryForNameAsync(string name,
         ConcurrencyToken cToken, AppDbContext repo, IFusionCache cache, CancellationToken token, int revision = 0)
     {
-        var entry = await cache.GetOrSetAsync<Either<Failure, Contents>>(
+        var entry = await cache.GetOrSetAsync<Either<Failure, PostContents>>(
             CacheHelpers.HtmlBodyKey(name, revision), async (ctx, _) =>
         {
             var contents = await FetchMarkdownAsync(name, cToken, repo, cache, token, revision);
@@ -422,11 +422,11 @@ internal static partial class RoutingExtensions
     /// <param name="cache">shared cache</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>an enumerable of revisions</returns>
-    public static async Task<Either<Failure, IEnumerable<IRevision>>> DoGetRevisionsForContentAsync(
+    public static async Task<Either<Failure, IEnumerable<IRevisionWithAuthor>>> DoGetRevisionsForContentAsync(
         string name, ConcurrencyToken cToken,
         AppDbContext repo, IFusionCache cache, CancellationToken token)
     {
-        var repos = await cache.GetOrSetAsync<Either<Failure, IEnumerable<IRevision>>>(
+        var repos = await cache.GetOrSetAsync<Either<Failure, IEnumerable<IRevisionWithAuthor>>>(
             CacheHelpers.RevisionsKey(name), async (ctx, _) =>
             {
                 var result = await repo.GetRevisionsForContentAsync(name, cToken, token);
@@ -435,8 +435,14 @@ internal static partial class RoutingExtensions
                 return result;
             },
             token: token);
-        return repos;   
+        return repos;
     }
+
+    // TODO: create comment
+    // TODO: update comment
+    // TODO: get revisions for comment
+    // TODO: redact comment
+    // TODO: delete comment
 
     /// <summary>
     /// Fetches markdown contents for slug (at revision).
@@ -448,13 +454,13 @@ internal static partial class RoutingExtensions
     /// <param name="token">async cancellation token</param>
     /// <param name="revision">optional revision number</param>
     /// <returns>the contents, or the <see cref="Failure"/> that prevented the fetch</returns>
-    public static Task<Either<Failure, Contents>> FetchMarkdownAsync(string? name, ConcurrencyToken cToken,
+    public static Task<Either<Failure, PostContents>> FetchMarkdownAsync(string? name, ConcurrencyToken cToken,
         AppDbContext repo, IFusionCache cache, CancellationToken token, int revision = 0)
     {
         if (name is null)
-            return Task.FromResult<Either<Failure, Contents>>(Failure.NotFound);
+            return Task.FromResult<Either<Failure, PostContents>>(Failure.NotFound);
 
-        return cache.GetOrSetAsync<Either<Failure, Contents>>(
+        return cache.GetOrSetAsync<Either<Failure, PostContents>>(
             CacheHelpers.MarkdownContentsKey(name, revision), async (ctx, _) =>
         {
             var contents = await repo.GetContentAsync(name, cToken, token, revision);

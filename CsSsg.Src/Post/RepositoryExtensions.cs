@@ -70,7 +70,7 @@ internal static class RepositoryExtensions
         /// <param name="cToken">permissions concurrency token</param>
         /// <param name="token">async cancellation token</param>
         /// <returns></returns>
-        public async Task<Either<Failure, IEnumerable<IRevision>>> GetRevisionsForContentAsync(
+        public async Task<Either<Failure, IEnumerable<IRevisionWithAuthor>>> GetRevisionsForContentAsync(
             string slug, ConcurrencyToken cToken, CancellationToken token)
         {
             var meta = await ctx.Posts.AsNoTracking()
@@ -91,7 +91,7 @@ internal static class RepositoryExtensions
                             ContentLength = r.Contents.Length,
                             AuthorHandle = r.Author != null ? r.Author.Email : null!,
                             Created = r.CreatedAt
-                        } as IRevision),
+                        } as IRevisionWithAuthor),
                     TagRevisions = p.TagHistories
                         .OrderByDescending(r => r.RevisionNumber)
                         .Select(h => new TagRevision
@@ -107,7 +107,7 @@ internal static class RepositoryExtensions
                                 .ToList(),
                             AuthorHandle = h.Author != null ? h.Author.Email : null!,
                             Created = h.CreatedAt
-                        } as IRevision),
+                        } as IRevisionWithAuthor),
                     p.PVer
                 })
                 .SingleOrDefaultAsync(token);
@@ -116,9 +116,9 @@ internal static class RepositoryExtensions
             if (meta.PVer != cToken.Value)
                 return Failure.Conflict;
             var revisions = meta.ContentRevisions.SortedMerge(OrderByDirection.Descending,
-                RevisionExtensions.Comparer, meta.TagRevisions);
+                RevisionExtensions.Comparer, meta.TagRevisions).Cast<IRevisionWithAuthor>();
             // we don't have this verbose nonsense if we eagerize it to list instead of returning enumerable
-            return Either<Failure, IEnumerable<IRevision>>.Right(revisions);
+            return Either<Failure, IEnumerable<IRevisionWithAuthor>>.Right(revisions);
         }
 
         /// <summary>
@@ -147,7 +147,7 @@ internal static class RepositoryExtensions
             if (userId == Guid.Empty && userOnly)
                 return [];
 
-            IReadOnlyList<IRevision> emptyRevisions = [];
+            IReadOnlyList<IRevisionWithAuthor> emptyRevisions = [];
 
             var searchGroups = user.GetRoles(RoleNamespace.Search).ToList();
             var writeGroups = user.GetRoles(RoleNamespace.Edit).ToList();
@@ -205,6 +205,7 @@ internal static class RepositoryExtensions
                 .Include(p => p.Tags)
                 .Include(p => p.LatestContentRevision)
                 .Include(p => p.ContentRevisions)
+                .Include(p => p.Comments)
                 .Where(p => p.UpdatedAt < beforeOrAt)
                 .OrderByDescending(e => e.UpdatedAt)
                 .Take(limit);
@@ -224,6 +225,7 @@ internal static class RepositoryExtensions
                         RevisionCount = p.NumberOfRevisions,
                         Revisions = emptyRevisions,
                         LastModified = p.UpdatedAt,
+                        CommentCount = p.Comments.Count,
                 });
             var result = await query.ToListAsync(token);
             foreach (var entry in result)
@@ -256,8 +258,8 @@ internal static class RepositoryExtensions
         /// <param name="cToken">concurrent change detection token</param>
         /// <param name="token">async cancellation token</param>
         /// <param name="revision">optional revision number</param>
-        /// <returns>the result of fetching, <see cref="Either"/> <see cref="Failure"/> or <see cref="Contents"/></returns>
-        public async Task<Either<Failure, Contents>> GetContentAsync(string slug, ConcurrencyToken cToken,
+        /// <returns>the result of fetching, <see cref="Either"/> <see cref="Failure"/> or <see cref="PostContents"/></returns>
+        public async Task<Either<Failure, PostContents>> GetContentAsync(string slug, ConcurrencyToken cToken,
             CancellationToken token, int revision = 0)
         {
             if (revision < 0)
@@ -282,7 +284,20 @@ internal static class RepositoryExtensions
                             Contents = r.Contents,
                             ModifyTime = r.UpdatedAt,
                         }).FirstOrDefault(),
-                    CToken = p.PVer
+                    CToken = p.PVer,
+                    Comments = p.Comments.Select(c => new
+                    {
+                        c.Id,
+                        c.PostId,
+                        c.InReplyToId,
+                        c.AuthorId,
+                        AuthorHandle = c.Author.Email,
+                        LatestContents = c.LatestContentRevision != null
+                            ? c.LatestContentRevision.Contents
+                            : null,
+                        c.UpdatedAt,
+                        RevisionCount = c.NumberOfRevisions,
+                    }).ToList()
                 })
                 .SingleOrDefaultAsync(token);
             if (row is null)
@@ -291,7 +306,6 @@ internal static class RepositoryExtensions
                 return Failure.Conflict;
 
             var data = row.Revision;
-
             if (data == null)
             {
                 if (revision > 0)
@@ -299,7 +313,59 @@ internal static class RepositoryExtensions
                 throw new InvalidOperationException($"for slug {slug} we have a null LatestRevision");
             }
 
-            return new Contents(data.Title, data.Contents, data.ModifyTime);
+            var comments = row.Comments.Select(c =>
+                new Comment(
+                    Id: c.Id,
+                    PostId: c.PostId,
+                    InReplyToId: c.InReplyToId,
+                    AuthorId: c.AuthorId,
+                    AuthorHandle: c.AuthorHandle,
+                    LatestContents: c.LatestContents
+                                     ?? throw RepositoryExtensionsHelpers.UnexpectedNullCommentLatestRevision(c.Id),
+                    LastModified: c.UpdatedAt,
+                    RevisionCount: c.RevisionCount,
+                    Revisions: []
+                )).ToList();
+
+            return new PostContents(data.Title, data.Contents, comments.ToCommentTree(), data.ModifyTime);
+        }
+
+        /// <summary>
+        ///     Fetches the comment history.
+        /// </summary>
+        /// <param name="id">comment id</param>
+        /// <param name="cToken">permissions concurrency token</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>
+        ///     the comment's history, ordered newest first,
+        ///     <see cref="Either"/> <see cref="Failure"/> or <see cref="IAsyncEnumerable{T}"/> of <see cref="CommentRevision"/>
+        /// </returns>
+        /// <remarks>
+        ///     The enumeration uses the current context. Finish enumeration before starting any other EF query
+        ///     to avoid concurrent DbContext usage exception.
+        /// </remarks>
+        public async Task<Either<Failure, IAsyncEnumerable<CommentRevision>>> GetHistoryForCommentAsync(Guid id,
+            ConcurrencyToken cToken, CancellationToken token)
+        {
+            var postPVer = await RepositoryExtensionsHelpers.GetPostPVerForCommentAsync(ctx, id, token);
+            if (postPVer is null)
+                return Failure.NotFound;
+            if (postPVer != cToken.Value)
+                return Failure.Conflict;
+
+            var revisions = ctx.PostCommentRevisions.AsNoTracking()
+                .Where(pcr => pcr.CommentId == id)
+                .OrderByDescending(pcr => pcr.RevisionNumber)
+                .Select(pcr => new CommentRevision
+                {
+                    Id = pcr.Id,
+                    Number = pcr.RevisionNumber,
+                    Created = pcr.CreatedAt,
+                    Contents = pcr.Contents,
+                })
+                .AsAsyncEnumerable();
+
+            return Either<Failure, IAsyncEnumerable<CommentRevision>>.Right(revisions);
         }
 
         /// <summary>
@@ -330,6 +396,71 @@ internal static class RepositoryExtensions
 
             return insertResult.ToEither(new InsertResult(toInsert.Slug, didResolveDuplicate)).Swap();
         }
+
+        public async Task<Either<Failure, Guid>> CreateCommentAsync(Guid userId, CommentRequest commentRequest,
+            ConcurrencyToken cToken, CancellationToken token)
+        {
+            var toInsert = commentRequest.ToDbRow();
+            var insertResult = await ctx.ExecuteFailableTransactionAsync(async _ =>
+            {
+                var postRow = await ctx.Posts
+                    .Where(p => p.Id == commentRequest.PostId)
+                    .ForUpdate()
+                    .SingleOrDefaultAsync(token);
+                if (postRow is null)
+                    throw new FailureException(Failure.NotFound);
+                if (postRow.PVer != cToken.Value)
+                    throw new FailureException(Failure.Conflict);
+
+                ctx.PostComments.Add(toInsert);
+                await ctx.TryToCommitChangesAsync(token);
+            }, token);
+            if (insertResult.Case is Failure f)
+                return f;
+            return toInsert.Id;
+        }
+
+        /// <summary>
+        ///     Updates the contents of a comment, creating a new revision.
+        ///     Will fail if the comment is not found.
+        /// </summary>
+        /// <param name="request">comment edit request (comment id and new contents)</param>
+        /// <param name="cToken">permissions concurrency token</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+        public Task<Option<Failure>> UpdateCommentAsync(CommentEditRequest request, ConcurrencyToken cToken,
+            CancellationToken token)
+            => ctx.ExecuteFailableTransactionAsync(async _ =>
+            {
+                var postRow = await ctx.Posts
+                    .Where(p => p.Comments.Any(c => c.Id == request.CommentId))
+                    .ForUpdate()
+                    .SingleOrDefaultAsync(token);
+                if (postRow is null)
+                    throw new FailureException(Failure.NotFound);
+                if (postRow.PVer != cToken.Value)
+                    throw new FailureException(Failure.Conflict);
+
+                var commentRow = await ctx.PostComments
+                    .Where(c => c.Id == request.CommentId)
+                    .ForUpdate()
+                    .SingleOrDefaultAsync(token);
+                if (commentRow is null)
+                    throw new FailureException(Failure.NotFound);
+
+                var revRow = new PostCommentRevision
+                {
+                    Contents = request.Contents,
+                    RevisionNumber = commentRow.NumberOfRevisions + 1
+                };
+
+                commentRow.ContentRevisions.Add(revRow);
+                await ctx.SaveChangesAsync(token);
+
+                commentRow.NumberOfRevisions += 1;
+                commentRow.LatestContentRevision = revRow;
+                await ctx.SaveChangesAsync(token);
+            }, token);
 
         /// <summary>
         /// Tries to insert a Post (with cancellation) and roll back the entity tracking on failure if desired.
@@ -697,6 +828,24 @@ file static class RepositoryExtensionsHelpers
             };
     }
 
+    extension(CommentRequest commentRequest)
+    {
+        internal PostComment ToDbRow()
+            => new()
+            {
+                AuthorId = commentRequest.AuthorId,
+                PostId = commentRequest.PostId,
+                InReplyToId = commentRequest.InReplyToId,
+                ContentRevisions =
+                [
+                    new PostCommentRevision
+                    {
+                        Contents = commentRequest.Contents,
+                    }
+                ]
+            };
+    }
+
 
     extension(Src.Db.Post post)
     {
@@ -724,4 +873,55 @@ file static class RepositoryExtensionsHelpers
 
     private const int POST_SLUG_MAXLEN = 250;
     private const int POST_DISPLAYTITLE_MAXLEN = 250;
+
+    internal static InvalidOperationException UnexpectedNullCommentLatestRevision(Guid id)
+        => new($"unexpected: comment {id} has unexpected null latest revision");
+
+    /// <summary>
+    /// Gets the permissions version of the post that owns a comment.
+    /// </summary>
+    /// <returns>the post's <c>PVer</c>, or <c>null</c> if the comment does not exist</returns>
+    internal static Task<int?> GetPostPVerForCommentAsync(AppDbContext ctx, Guid commentId, CancellationToken token)
+        => ctx.PostComments.AsNoTracking()
+            .Where(c => c.Id == commentId)
+            .Select(c => (int?)c.Post.PVer)
+            .SingleOrDefaultAsync(token);
+
+    extension(IEnumerable<Comment> comments)
+    {
+        /// <summary>
+        /// Builds a comment tree from a flat sequence, using <see cref="Comment.InReplyToId"/> as the parent link.
+        /// Comments whose parent is missing are treated as roots.
+        /// </summary>
+        internal CommentTree ToCommentTree()
+        {
+            var commentList = comments.ToList();
+            var byId = commentList.ToDictionary(c => c.Id);
+            var byParent = commentList
+                .Where(c => c.InReplyToId is not null)
+                .ToLookup(c => c.InReplyToId!.Value);
+
+            var roots = commentList
+                .Where(c => c.InReplyToId is not { } parentId || !byId.ContainsKey(parentId))
+                .Select(c => AttachReplies(c, byParent, []))
+                .ToList();
+
+            return new CommentTree(roots);
+
+            static Comment AttachReplies(Comment comment, ILookup<Guid, Comment> byParent,
+                System.Collections.Generic.HashSet<Guid> path)
+            {
+                // guard against malformed (cyclic) data
+                if (!path.Add(comment.Id))
+                    return comment with { Replies = [] };
+
+                var replies = byParent[comment.Id]
+                    .Select(reply => AttachReplies(reply, byParent, path))
+                    .ToList();
+                path.Remove(comment.Id);
+
+                return comment with { Replies = replies };
+            }
+        }
+    }
 }

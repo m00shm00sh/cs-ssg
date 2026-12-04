@@ -6,7 +6,7 @@ namespace CsSsg.Src.Slices.ViewModels.Media;
 public record MediaManageEntry(
     PostLayout Header, 
     string SlugName, string ContentType, long Size, 
-    IEnumerable<IRevision> Revisions,
+    IEnumerable<IRevisionWithAuthor> Revisions,
     ManageEntry.EditMetadataActionLinks? EditMetadata);
 
 public record MediaRevisionViewEntry(

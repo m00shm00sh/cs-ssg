@@ -7,6 +7,7 @@ using AppDbContext = CsSsg.Src.Db.AppDbContext;
 using CsSsg.Src.Media;
 using Entry = CsSsg.Src.Media.Entry;
 using CsSsg.Src.Post;
+using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using MC = CsSsg.Src.Post.IManageCommand;
 using CsSsg.Src.User;
 using Request = CsSsg.Src.User.Request;

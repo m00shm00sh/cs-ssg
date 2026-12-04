@@ -15,7 +15,7 @@ using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 using static CsSsg.Src.Post.IManageCommand;
-using IRevision = CsSsg.Src.Post.IRevision;
+using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.RoutingExtensions;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;

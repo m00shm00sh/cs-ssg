@@ -16,7 +16,7 @@ using static CsSsg.Src.Media.RepositoryExtensionsHelpers;
 using CsSsg.Src.Post;
 using static CsSsg.Src.Post.IManageCommand;
 using static CsSsg.Src.Post.RepositoryExtensions;
-using IRevision = CsSsg.Src.Post.IRevision;
+using IRevisionWithAuthor = CsSsg.Src.Post.IRevisionWithAuthor;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Media;
@@ -46,7 +46,7 @@ internal static class RepositoryExtensions
         public async Task<(Entry, ConcurrencyToken)?> GetMetadataForMediaAsync(string slug, CancellationToken token,
             bool resolveAuthor = true, bool expandRevisions = false)
         {
-            IReadOnlyList<IRevision> emptyRevisions = [];
+            IReadOnlyList<IRevisionWithAuthor> emptyRevisions = [];
 
             IQueryable<Medium> query = ctx.Media.AsNoTracking()
                 .Where(m => m.Slug == slug)
@@ -82,7 +82,7 @@ internal static class RepositoryExtensions
                                 Size = r.ContentLength,
                                 AuthorHandle = r.Author != null ? r.Author.Email : null!,
                                 Created = r.CreatedAt
-                            } as IRevision)
+                            } as IRevisionWithAuthor)
                         : emptyRevisions,
                     TagRevisions = expandRevisions
                         ? m.TagHistories
@@ -100,7 +100,7 @@ internal static class RepositoryExtensions
                                     .ToList(),
                                 AuthorHandle = h.Author != null ? h.Author.Email : null!,
                                 Created = h.CreatedAt
-                            } as IRevision)
+                            } as IRevisionWithAuthor)
                         : emptyRevisions,
                     ConcurrencyToken = new ConcurrencyToken(m.PVer)
                 })
@@ -121,7 +121,7 @@ internal static class RepositoryExtensions
                 Tags = row.Tags,
                 LastModified = row.UpdatedAt,
                 Revisions = row.ContentRevisions.SortedMerge(OrderByDirection.Descending,
-                    RevisionExtensions.Comparer, row.TagRevisions)
+                    RevisionExtensions.Comparer, row.TagRevisions).Cast<IRevisionWithAuthor>()
             };
             return (entry, row.ConcurrencyToken);
         }

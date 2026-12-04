@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 
 using AppDbContext = CsSsg.Src.Db.AppDbContext;
 using CsSsg.Src.Post;
+using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.IManageCommand;
 using CsSsg.Src.User;
 using Request = CsSsg.Src.User.Request;

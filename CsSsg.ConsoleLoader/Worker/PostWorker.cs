@@ -26,11 +26,10 @@ internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
         if (h1 is null)
             return new FileWorker.ErrorResult("could not infer title from first heading");
 
-        var request = new Contents
-        {
-            Title = h1,
-            Body = contents
-        };
+        var request = new Contents(
+            Title: h1,
+            Body: contents
+        );
         IAsyncDisposable entry = new PostEntry(request);
         return Either<FileWorker.ErrorResult, IAsyncDisposable>.Right(entry);
     }

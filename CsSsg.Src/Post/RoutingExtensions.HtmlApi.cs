@@ -199,13 +199,12 @@ internal static partial class RoutingExtensions
             return failure.Value == Failure.Conflict
                 ? TypedResults.Conflict()
                 : TypedResults.NotFound();
-        
+
         // edit page for create; compute name slug
         if (content is not null && isCreatePage)
-            nameSlug = content.Value.ComputeSlugName();
-        
-        Option<Contents> contentOption = content is null ? Option<Contents>.None : content.Value;
-        var htmlContents = contentOption.Map(c => c.RenderHtml()).ToNullable() ?? default;
+            nameSlug = content.ComputeSlugName();
+
+        var htmlContents = content?.RenderHtml();
         var toPreviewPage = LinkForName(NEW_SLUG[1..]);
         var toSubmitPage = LinkForName("");
         if (!isCreatePage)
@@ -216,10 +215,10 @@ internal static partial class RoutingExtensions
 
         return TypedResults.RazorSlice<BlogEntryEditView, BlogEntryEdit>(
             new BlogEntryEdit(_makeHeader(true), aft,
-                PreviewHtml: new HtmlString(htmlContents.Body),
-                EditContents: contentOption.ToNullable(),
-                ToPreviewPage: toPreviewPage, ToSubmitPage: toSubmitPage, 
-                CandidateSlugNameForNewPost: isCreatePage ? nameSlug: null, 
+                PreviewHtml: new HtmlString(htmlContents?.Body),
+                EditContents: content,
+                ToPreviewPage: toPreviewPage, ToSubmitPage: toSubmitPage,
+                CandidateSlugNameForNewPost: isCreatePage ? nameSlug: null,
                 IsNewPost: isCreatePage));
     }
 
