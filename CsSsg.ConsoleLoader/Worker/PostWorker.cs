@@ -6,7 +6,7 @@ using CsSsg.Src.Post;
 namespace CsSsg.ConsoleLoader.Worker;
 
 internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
-    
+
     public async Task<Either<FileWorker.ErrorResult, IAsyncDisposable>> PrepareEntryFromFileAsync(
         string file, CancellationToken token)
     {
@@ -51,7 +51,7 @@ internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
             var result = await client.PostJsonAsync<Contents, string>("/api/v1/blog", contents, token);
             return result!;
         });
-    
+
     public string TagsLink(string slug)
         => $"/api/v1/blog/{slug}/tags";
 

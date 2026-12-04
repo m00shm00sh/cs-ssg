@@ -118,14 +118,14 @@ internal static partial class RoutingExtensions
             return f;
         RoutingLogging.LogUpdater_CommitBySlugName(logger, name);
         await _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token);
-        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger, "updater", 
+        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger, "updater",
             name, uid, isPublic);
         await cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token);
         return Option<Failure>.None;
     }
-    
+
     /// <summary>
-    /// Creates a new post, resolving duplicate slug name if applicable. 
+    /// Creates a new post, resolving duplicate slug name if applicable.
     /// </summary>
     /// <param name="cEntry">new contents</param>
     /// <param name="uid">author id</param>
@@ -200,7 +200,7 @@ internal static partial class RoutingExtensions
         RoutingLogging.LogSubmitManage_RenameBySlug(logger, name, uid, newSlug);
         var renameResult = await repo.UpdateSlugAsync(uid, name, newSlug, cToken, token);
         RoutingLogging.LogSubmitManage_RenameResultByStatus(logger, renameResult);
-        
+
         if (renameResult.IsRight)
             // invalidate cache entries related to old name
             await Task.WhenAll(
@@ -230,7 +230,7 @@ internal static partial class RoutingExtensions
         RoutingLogging.LogSubmitManage_ChangeTagsBySlug(logger, name, uid, newTags);
         var changeTagsResult = await repo.UpdatePermissionsAsync(uid, name, newTags, cToken, token);
         RoutingLogging.LogSubmitManage_ChangeTagsResultByStatus(logger, changeTagsResult);
-        
+
         if (changeTagsResult.IsNone)
         {
             await Task.WhenAll(
@@ -249,7 +249,7 @@ internal static partial class RoutingExtensions
         }
         return changeTagsResult;
     }
-   
+
     /// <summary>
     /// Submits a change of author for a post.
     /// </summary>
@@ -294,7 +294,7 @@ internal static partial class RoutingExtensions
         }
         return changeAuthorResult;
     }
-    
+
     /// <summary>
     /// Submits a deletion request for a post.
     /// </summary>
@@ -320,12 +320,12 @@ internal static partial class RoutingExtensions
             RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger,
                 "manager:delete", name, uid, false);
             await Task.WhenAll(
-                await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache, 
+                await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache,
                     ContentAccessFilterConfig, "manager:delete", name, token)
                     .AsTask(),
                 cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token)
                     .AsTask(),
-                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache, 
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache,
                     ContentAccessFilterConfig, "manager:delete", token),
                 _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token, true)
             );
@@ -333,7 +333,7 @@ internal static partial class RoutingExtensions
         });
         return execDeleteResult;
     }
-    
+
     // the HtmlApi and JsonApi versions differ only in terms of output rendering and have the same logic in the middle
     // so wrap the unified path in a function and capture the output transformer
     // Query parameters accepted by the returned function:
@@ -365,7 +365,7 @@ internal static partial class RoutingExtensions
                 ? DateTime.UtcNow
                 : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
             xtags ??= [];
-        
+
             var flags = default(ListingFilter);
             // anon -> public
             if (uid == Guid.Empty)
@@ -390,9 +390,9 @@ internal static partial class RoutingExtensions
                 repo, cache, token, xtags);
             return renderer(listing, uid);
         };
-        
+
     /// <summary>
-    /// Lists the content entries available for the given user. 
+    /// Lists the content entries available for the given user.
     /// </summary>
     /// <param name="user">user identity (null for anonymous)</param>
     /// <param name="flags">fetch filter (see <see cref="ListingFilter"/>)</param>
@@ -411,14 +411,14 @@ internal static partial class RoutingExtensions
         xTags ??= [];
         for (var i = 0; i < xTags.Count; i++)
             xTags[i] = xTags[i].ToLower();
-        
+
         var listing = await cache.GetOrSetAsync(
             CacheHelpers.ListingKey(user.TryGetUid(), flags, beforeOrAtUtc, limit, xTags),
             _ => repo.GetAvailableContentAsync(user, flags, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(user.TryGetUid(), true), token: token);
         return listing;
     }
-   
+
     /// <summary>
     /// Lists the revision metadata for slug.
     /// </summary>
@@ -665,14 +665,14 @@ internal static partial class RoutingLogging
 {
     [LoggerMessage(LogLevel.Debug, "content cacher: set slug {name}")]
     internal static partial void LogContentCacher_SetForSlug(ILogger<Routing> logger, string name);
-    
+
     [LoggerMessage(LogLevel.Debug, "content cacher: clear slug {name}")]
     internal static partial void LogContentCacher_ClearForSlug(ILogger<Routing> logger, string name);
-    
+
     [LoggerMessage(LogLevel.Debug, "{context}: slug {name}: invalidate cache: uid={uid} public={isPublic}")]
-    internal static partial void LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(ILogger<Routing> logger, 
+    internal static partial void LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(ILogger<Routing> logger,
         string context, string name, Guid uid, bool isPublic);
-   
+
     [LoggerMessage(LogLevel.Information, "updater: commit slug {name}")]
     internal static partial void LogUpdater_CommitBySlugName(ILogger<Routing> logger, string name);
 
@@ -681,7 +681,7 @@ internal static partial class RoutingLogging
         string title, Guid uid);
 
     [LoggerMessage(LogLevel.Debug, "insert result: {insertStatus}")]
-    internal static partial void LogSubmitNew_InsertResultByStatus(ILogger<Routing> logger, 
+    internal static partial void LogSubmitNew_InsertResultByStatus(ILogger<Routing> logger,
         Either<Failure, InsertResult> insertStatus);
 
     [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: rename to {newName}")]
@@ -695,7 +695,7 @@ internal static partial class RoutingLogging
     [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: change tags to {newTags}")]
     internal static partial void LogSubmitManage_ChangeTagsBySlug(ILogger<Routing> logger,
         string name, Guid uid, IManageCommand.PostTags newTags);
-    
+
     [LoggerMessage(LogLevel.Debug, "change permission result: {status}")]
     internal static partial void LogSubmitManage_ChangeTagsResultByStatus(ILogger<Routing> logger,
         Option<Failure> status);

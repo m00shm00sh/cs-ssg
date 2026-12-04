@@ -47,12 +47,12 @@ internal static class RepositoryExtensions
             var validity = row.CheckValidity();
             if (validity is not null)
                 return validity.Value;
-            
+
             foreach (var (ns, tag) in DefaultRoles)
                 row.Tags.Add(new UserRole
                 {
                     Namespace = ns,
-                    Tag = tag 
+                    Tag = tag
                 });
             await ctx.Users.AddAsync(row, token);
             var result = await ctx.TryToCommitChangesAsync(token);
@@ -72,7 +72,7 @@ internal static class RepositoryExtensions
         public Task<Either<Failure, UserClaims>> LoginUserAsync(Request req, CancellationToken token)
             => ctx._doLoginUserAsync(req, token);
 
-        /// Finds user id by email alone. <b>This bypasses password checking and must be treated with care.</b> 
+        /// Finds user id by email alone. <b>This bypasses password checking and must be treated with care.</b>
         internal Task<Either<Failure, Guid>> FindUserByEmailAsync(string email, CancellationToken token)
             => ctx._doLoginUserAsync(new Request
                 {
@@ -226,7 +226,7 @@ file static class RepositoryExtensionsHelpers
             return null;
         }
     }
-    
+
     private const int USER_EMAIL_MAXLEN = 256;
     private const int USER_PASSV2_MAXLEN = 256;
 }

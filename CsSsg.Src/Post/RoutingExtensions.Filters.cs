@@ -8,9 +8,7 @@ internal static class FilterConfigurationExtensions
     internal static readonly ContentAccessPermissionFilterConfigurator ContentAccessFilterConfig = new("post",
         async (db, slug, token) =>
             await db.GetPermissionsForContentAsync(slug, token));
-    
-    
-    
+
     internal static readonly WritePermissionFilterConfigurator WriteFilterConfig = new("post",
         (db, user, token) =>
         {
@@ -29,7 +27,7 @@ internal static class FilterConfigurationExtensions
         async (db, slug, token) =>
             (await db.GetModifyTimeAsync(slug, token)).ToNullable()
     );
-    
+
     extension(RouteHandlerBuilder route)
     {
         internal RouteHandlerBuilder AddContentAccessPermissionsFilter()
@@ -38,14 +36,14 @@ internal static class FilterConfigurationExtensions
             route.AddEndpointFilter<ContentAccessPermissionFilter>();
             return route;
         }
-        
+
         internal RouteHandlerBuilder AddWritePermissionsFilter()
         {
             route.AddEndpointFilter(WriteFilterConfig);
             route.AddEndpointFilter<WritePermissionFilter>();
             return route;
         }
-        
+
         internal RouteHandlerBuilder AddWriteMetadataPermissionsFilter()
         {
             route.AddEndpointFilter(WriteMetadataFilterConfig);

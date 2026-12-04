@@ -29,7 +29,7 @@ internal static partial class RoutingExtensions
     // also used by Post.RoutingExtensions.JsonApi
     private const string RX_SLUG_WITH_OPT_UUID = @"^\w+(-\w+)*(\.[0-9a-f]{{32}})?$";
     [StringSyntax("Route")] private const string NAME_SLUG = $"/{{name:regex({RX_SLUG_WITH_OPT_UUID})}}";
-    
+
     private const string EDIT_SUFFIX = "/edit";
     internal const string NEW_SLUG = "/-new";
     private const string MANAGE_SUFFIX = "/manage";
@@ -37,23 +37,23 @@ internal static partial class RoutingExtensions
     private const string SUBMIT_TAGS_SUFFIX = "/perms";
     private const string SUBMIT_AUTHOR_SUFFIX = "/author";
     private const string SUBMIT_DELETE_SUFFIX = "/delete";
-    
+
     internal static string LinkForName(string? name)
         => $"{BLOG_PREFIX}/{name}";
     private static string ActionLinkForName(string? name, string action = EDIT_SUFFIX)
         => LinkForName(name) + action;
     private static string ManageLinkForName(string name)
         => LinkForName(name) + MANAGE_SUFFIX;
-    
+
     extension(WebApplication app)
     {
         private void AddBlogHtmlRoutes()
         {
-            app.MapGet(BLOG_PREFIX, 
+            app.MapGet(BLOG_PREFIX,
                 TryExtractUidFromOptionalClaimsThenInvokeGetAllAvailableBlogEntriesThenTransformResultAsync(
                         (listing, uid) =>
                         {
-                            var listingViewModel = new Listing(_makeHeader(uid.HasValue), 
+                            var listingViewModel = new Listing(_makeHeader(uid.HasValue),
                                 listing.Select(e =>
                                     new ListingEntry(e.LatestTitle, LinkForName(e.Slug),
                                         e.AuthorHandle, StringListToTags(e.Tags), e.LastModified,
@@ -61,7 +61,7 @@ internal static partial class RoutingExtensions
                                         ManageLinkForName(e.Slug).TakeIf(_ => e.AccessLevel == AccessLevel.FullControl)
                                     ))
                             );
-        
+
                             return TypedResults.RazorSlice<BlogListing, Listing>(listingViewModel);
                         })
                 )
@@ -92,7 +92,7 @@ internal static partial class RoutingExtensions
             app.MapGet(BLOG_PREFIX + NEW_SLUG, GetBlogEntryCreatorAsync)
                 .UseCookieAuthentication()
                 .AddWritePermissionsFilter();
-                
+
             app.MapPost(BLOG_PREFIX + NEW_SLUG, PostBlogEntryCreatorAsync)
                 .UseCookieAuthentication()
                 .AddWritePermissionsFilter();
@@ -105,22 +105,22 @@ internal static partial class RoutingExtensions
                 .UseCookieAuthentication()
                 .AllowAnonymous()
                 .AddContentAccessPermissionsFilter();
-            
+
             app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_RENAME_SUFFIX, SubmitRenameForNameAsync)
                 .UseCookieAuthentication()
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter();
-            
+
             app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_TAGS_SUFFIX, SubmitChangeTagsForNameAsync)
                 .UseCookieAuthentication()
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter();
-            
+
             app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_AUTHOR_SUFFIX, SubmitChangeAuthorForNameAsync)
                 .UseCookieAuthentication()
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter();
-            
+
             app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_DELETE_SUFFIX, SubmitDeleteForNameAsync)
                 .UseCookieAuthentication()
                 .AddContentAccessPermissionsFilter()
@@ -166,7 +166,7 @@ internal static partial class RoutingExtensions
         var aft = af.GetAndStoreTokens(ctx);
         return RenderEditPageAsync(name, cToken, null, repo, cache, aft, token);
     }
-    
+
     private static Task<Results<NotFound, Conflict, RazorSlice<BlogEntryEdit>>>
     PostBlogEntryEditorForNameAsync(string name, [FromForm] EditorFormContents contents, HttpContext ctx,
     ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, IAntiforgery af,
@@ -177,7 +177,7 @@ internal static partial class RoutingExtensions
         var aft = af.GetTokens(ctx);
         return RenderEditPageAsync(name, cToken, contents, repo, cache, aft, token);
     }
-    
+
     // unify the handling for both GET and POST:
     // if both formTitle and formContents are null then GET endpoint was matched and we fetch from cache;
     // if neither are null then POST was matched and use contents. The handler lambda is responsible for CSRF validation
@@ -247,7 +247,7 @@ internal static partial class RoutingExtensions
         var page = await RenderEditPageAsync(null, cToken, null, repo, cache, aft, token);
         return (RazorSlice<BlogEntryEdit>)page.Result;
     }
-    
+
     private static async Task<RazorSlice<BlogEntryEdit>>
     PostBlogEntryCreatorAsync([FromForm] EditorFormContents contents, HttpContext ctx, ClaimsPrincipal auth,
         AppDbContext repo, IFusionCache cache, IAntiforgery af, CancellationToken token)
@@ -292,7 +292,7 @@ internal static partial class RoutingExtensions
             _ => throw new InvalidOperationException("unexpected: left state"));
         var lastRevision = (Revision)stats.Revisions.First(r => r is Revision);
         var hasWritePermission = ctx.TryGetAccessLevel()?.IsWrite ?? false;
-        
+
         var editActions = hasWritePermission ? new ManageEntry.EditMetadataActionLinks(aft,
                 InitialVisibility: perms.Visibility,
                 RenameActionLink: ActionLinkForName(name, SUBMIT_RENAME_SUFFIX),
@@ -300,7 +300,7 @@ internal static partial class RoutingExtensions
                 AuthorActionLink: ActionLinkForName(name, SUBMIT_AUTHOR_SUFFIX),
                 DeleteActionLink: ActionLinkForName(name, SUBMIT_DELETE_SUFFIX))
             : null;
-        
+
         return TypedResults.RazorSlice<ManageEntryView, ManageEntry>(
             new ManageEntry(_makeHeader(true),
                 SlugName: name, Title: lastRevision.Title, Size: lastRevision.ContentLength,
@@ -341,7 +341,7 @@ internal static partial class RoutingExtensions
                     () => Results.Redirect(BLOG_PREFIX));
         }, ex => Results.BadRequest(ex.Message));
     }
-    
+
     private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
         string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
         IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
