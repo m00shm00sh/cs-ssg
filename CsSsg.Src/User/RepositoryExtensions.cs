@@ -18,18 +18,19 @@ internal static class RepositoryExtensions
 
     internal const string TAG_SPECIAL_CREATE_POST = "create-post";
     internal const string TAG_SPECIAL_CREATE_MEDIA = "create-media";
-    
+
     internal const string TAG_SPECIAL_BIG_UPLOAD = "big-upload/";
 
-    private static readonly IReadOnlyList<(RoleNamespace, string)> DefaultRoles =
+    private static readonly IReadOnlyList<Role> DefaultRoles =
     [
         (RoleNamespace.View, Post.RepositoryExtensions.TAG_PUBLIC),
         (RoleNamespace.View, Post.RepositoryExtensions.TAG_UNLISTED),
         (RoleNamespace.Search, Post.RepositoryExtensions.TAG_PUBLIC),
+        (RoleNamespace.EditComment, Post.RepositoryExtensions.TAG_PUBLIC),
         (RoleNamespace.Special, TAG_SPECIAL_CREATE_POST),
         (RoleNamespace.Special, TAG_SPECIAL_CREATE_MEDIA),
     ];
-    
+
     extension(AppDbContext ctx)
     {
         /// <summary>

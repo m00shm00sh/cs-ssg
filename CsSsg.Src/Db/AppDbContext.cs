@@ -43,7 +43,7 @@ public partial class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder
-            .HasPostgresEnum("role_namespace", ["search", "view", "edit", "special"])
+            .HasPostgresEnum("role_namespace", ["search", "view", "edit", "special", "edit_comment"])
             .HasPostgresEnum("tag_history_item_type", ["add", "del"])
             .HasPostgresEnum("inflight_blob_state", ["pending_write", "pending_delete"]);
 

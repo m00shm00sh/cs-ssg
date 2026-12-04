@@ -5,7 +5,8 @@ public enum RoleNamespace
     Search,
     View,
     Edit,
-    Special
+    Special,
+    EditComment
 }
 
 public enum TagHistoryItemType
