@@ -495,7 +495,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.InReplyTo).WithMany(p => p.Replies)
                 .HasForeignKey(d => d.InReplyToId)
-                .OnDelete(DeleteBehavior.Restrict)
+                .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("post_comments_in_reply_to_id_fkey");
 
             entity.HasOne(d => d.LatestContentRevision).WithMany(p => p.Comments)
@@ -532,6 +532,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.Comment).WithMany(p => p.ContentRevisions)
                 .HasForeignKey(d => d.CommentId)
+                .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("post_comment_revisions_comment_id_fkey");
         });
 

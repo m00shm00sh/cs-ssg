@@ -338,13 +338,9 @@ internal static class RepositoryExtensions
         /// <param name="token">async cancellation token</param>
         /// <returns>
         ///     the comment's history, ordered newest first,
-        ///     <see cref="Either"/> <see cref="Failure"/> or <see cref="IAsyncEnumerable{T}"/> of <see cref="CommentRevision"/>
+        ///     <see cref="Either"/> <see cref="Failure"/> or <see cref="IEnumerable{T}"/> of <see cref="CommentRevision"/>
         /// </returns>
-        /// <remarks>
-        ///     The enumeration uses the current context. Finish enumeration before starting any other EF query
-        ///     to avoid concurrent DbContext usage exception.
-        /// </remarks>
-        public async Task<Either<Failure, IAsyncEnumerable<CommentRevision>>> GetHistoryForCommentAsync(Guid id,
+        public async Task<Either<Failure, IEnumerable<CommentRevision>>> GetHistoryForCommentAsync(Guid id,
             ConcurrencyToken cToken, CancellationToken token)
         {
             var postPVer = await RepositoryExtensionsHelpers.GetPostPVerForCommentAsync(ctx, id, token);
@@ -353,7 +349,7 @@ internal static class RepositoryExtensions
             if (postPVer != cToken.Value)
                 return Failure.Conflict;
 
-            var revisions = ctx.PostCommentRevisions.AsNoTracking()
+            var revisions = await ctx.PostCommentRevisions.AsNoTracking()
                 .Where(pcr => pcr.CommentId == id)
                 .OrderByDescending(pcr => pcr.RevisionNumber)
                 .Select(pcr => new CommentRevision
@@ -363,9 +359,11 @@ internal static class RepositoryExtensions
                     Created = pcr.CreatedAt,
                     Contents = pcr.Contents,
                 })
-                .AsAsyncEnumerable();
+                .ToListAsync(token);
+            if (revisions.Count == 0)
+                return Failure.NotFound;
 
-            return Either<Failure, IAsyncEnumerable<CommentRevision>>.Right(revisions);
+            return Either<Failure, IEnumerable<CommentRevision>>.Right(revisions);
         }
 
         /// <summary>
@@ -400,7 +398,7 @@ internal static class RepositoryExtensions
         public async Task<Either<Failure, Guid>> CreateCommentAsync(Guid userId, CommentRequest commentRequest,
             ConcurrencyToken cToken, CancellationToken token)
         {
-            var toInsert = commentRequest.ToDbRow();
+            var toInsert = commentRequest.ToDbRow(userId);
             var insertResult = await ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 var postRow = await ctx.Posts
@@ -413,7 +411,13 @@ internal static class RepositoryExtensions
                     throw new FailureException(Failure.Conflict);
 
                 ctx.PostComments.Add(toInsert);
-                await ctx.TryToCommitChangesAsync(token);
+                if ((await ctx.TryToCommitChangesAsync(token)).ToNullable() is { } createFailure)
+                    throw new FailureException(createFailure);
+
+                // second phase: point the comment at its initial revision now that the id exists
+                toInsert.LatestContentRevision = toInsert.ContentRevisions.Last();
+                if ((await ctx.TryToCommitChangesAsync(token)).ToNullable() is { } linkFailure)
+                    throw new FailureException(linkFailure);
             }, token);
             if (insertResult.Case is Failure f)
                 return f;
@@ -460,6 +464,32 @@ internal static class RepositoryExtensions
                 commentRow.NumberOfRevisions += 1;
                 commentRow.LatestContentRevision = revRow;
                 await ctx.SaveChangesAsync(token);
+            }, token);
+
+        /// <summary>
+        ///     Deletes a comment and all comments that reply to it.
+        ///     Will fail if the comment is not found or the post's permissions changed.
+        /// </summary>
+        /// <param name="commentId">comment id</param>
+        /// <param name="cToken">permissions concurrency token</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+        public Task<Option<Failure>> DeleteCommentAsync(Guid commentId, ConcurrencyToken cToken,
+            CancellationToken token)
+            => ctx.ExecuteFailableTransactionAsync(async _ =>
+            {
+                var postRow = await ctx.Posts.AsNoTracking()
+                    .Where(p => p.Comments.Any(c => c.Id == commentId))
+                    .ForUpdate()
+                    .Select(p => new { p.PVer })
+                    .SingleOrDefaultAsync(token);
+                if (postRow is null)
+                    throw new FailureException(Failure.NotFound);
+                if (postRow.PVer != cToken.Value)
+                    throw new FailureException(Failure.Conflict);
+
+                // use a database-level delete so the reply chain and revisions cascade without EF tracking
+                await ctx.Database.ExecuteSqlAsync($"DELETE FROM post_comments WHERE id={commentId}", token);
             }, token);
 
         /// <summary>
@@ -830,10 +860,10 @@ file static class RepositoryExtensionsHelpers
 
     extension(CommentRequest commentRequest)
     {
-        internal PostComment ToDbRow()
+        internal PostComment ToDbRow(Guid authorId)
             => new()
             {
-                AuthorId = commentRequest.AuthorId,
+                AuthorId = authorId,
                 PostId = commentRequest.PostId,
                 InReplyToId = commentRequest.InReplyToId,
                 ContentRevisions =
