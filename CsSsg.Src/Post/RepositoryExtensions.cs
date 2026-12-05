@@ -29,6 +29,7 @@ internal static class RepositoryExtensions
     }
     internal const string TAG_PUBLIC = "public";
     internal const string TAG_UNLISTED = "unlisted";
+    internal const string REDACTED_COMMENT_CONTENTS = "[redacted]";
 
     internal readonly record struct ConcurrencyToken(int Value)
     {
@@ -297,6 +298,7 @@ internal static class RepositoryExtensions
                             : null,
                         c.UpdatedAt,
                         RevisionCount = c.NumberOfRevisions,
+                        c.IsRedacted,
                     }).ToList()
                 })
                 .SingleOrDefaultAsync(token);
@@ -325,9 +327,43 @@ internal static class RepositoryExtensions
                     LastModified: c.UpdatedAt,
                     RevisionCount: c.RevisionCount,
                     Revisions: []
-                )).ToList();
+                )
+                {
+                    IsRedacted = c.IsRedacted
+                }).ToList();
 
             return new PostContents(data.Title, data.Contents, comments.ToCommentTree(), data.ModifyTime);
+        }
+
+        /// <summary>
+        /// Checks whether the given request may read a comment's history. History is readable through post read
+        /// access unless the comment is redacted; in that case only a comment editor or the post
+        /// write/full-control override may read it.
+        /// </summary>
+        /// <param name="id">comment id</param>
+        /// <param name="accessContext">request's comment access context</param>
+        /// <param name="cToken">permissions concurrency token</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns><see cref="Option{T}.None"/> if readable, otherwise the failure to return</returns>
+        public async Task<Option<Failure>> CheckCommentHistoryAccessAsync(Guid id,
+            CommentsAccessContext accessContext, ConcurrencyToken cToken, CancellationToken token)
+        {
+            var row = await ctx.PostComments.AsNoTracking()
+                .Where(c => c.Id == id)
+                .Select(c => new
+                {
+                    PostPVer = c.Post.PVer,
+                    c.AuthorId,
+                    c.IsRedacted,
+                })
+                .SingleOrDefaultAsync(token);
+            if (row is null)
+                return Failure.NotFound;
+            if (row.PostPVer != cToken.Value)
+                return Failure.Conflict;
+            if (row.IsRedacted && !accessContext.CanReadHistory(row.AuthorId, true))
+                return Failure.NotPermitted;
+            return Option<Failure>.None;
         }
 
         /// <summary>
@@ -463,6 +499,9 @@ internal static class RepositoryExtensions
 
                 commentRow.NumberOfRevisions += 1;
                 commentRow.LatestContentRevision = revRow;
+                // redaction is one-way: a later edit (including by a post editor) does not clear the flag
+                commentRow.IsRedacted |= request.IsRedaction
+                                        || request.Contents == REDACTED_COMMENT_CONTENTS;
                 await ctx.SaveChangesAsync(token);
             }, token);
 

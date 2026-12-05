@@ -21,8 +21,6 @@ namespace CsSsg.Src.Post;
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static partial class RoutingExtensions
 {
-    private const string REDACTED_COMMENT_CONTENTS = "[redacted]";
-
     extension(WebApplication app)
     {
         public void AddBlogRoutes(Features featureFlags, string apiPrefix)
@@ -236,7 +234,9 @@ internal static partial class RoutingExtensions
             await Task.WhenAll(
                 ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache, ContentAccessFilterConfig,
                     "manager:chperm", name, token).AsTask(),
-                cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
+                cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                    "manager:chperm", name, token));
             if (newTags.Visibility != IManageCommand.PostVisibility.Public)
             {
                 await Task.WhenAll(
@@ -277,6 +277,9 @@ internal static partial class RoutingExtensions
         if (changeAuthorResult.IsRight)
         {
             var newAuthorId = (Guid)changeAuthorResult.Case;
+            // author changes affect comment access even on public posts (the new author gains full control)
+            await IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                "manager:chauthor", name, token);
             // we only need to invalidate the perms and listing caches if author changes for private post
             if (!isPublic)
             {
@@ -498,14 +501,21 @@ internal static partial class RoutingExtensions
     /// Fetches the revision history of a comment.
     /// </summary>
     /// <param name="commentId">comment id</param>
+    /// <param name="accessContext">request's per-comment access context</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="repo">request's database context</param>
     /// <param name="cache">shared cache</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>the comment's revisions, or the <see cref="Failure"/> that prevented the fetch</returns>
     public static async Task<Either<Failure, IEnumerable<CommentRevision>>> DoGetRevisionsForCommentAsync(
-        Guid commentId, ConcurrencyToken cToken, AppDbContext repo, IFusionCache cache, CancellationToken token)
+        Guid commentId, CommentsAccessContext accessContext, ConcurrencyToken cToken, AppDbContext repo,
+        IFusionCache cache, CancellationToken token)
     {
+        // redacted history is per-user, so gate before looking at the user-independent revision cache
+        var accessFailure = await repo.CheckCommentHistoryAccessAsync(commentId, accessContext, cToken, token);
+        if (accessFailure.ToNullable() is { } failure)
+            return failure;
+
         var result = await cache.GetOrSetAsync<Either<Failure, IEnumerable<CommentRevision>>>(
             CacheHelpers.CommentRevisionsKey(commentId), async (ctx, _) =>
             {
@@ -537,8 +547,8 @@ internal static partial class RoutingExtensions
     {
         RoutingLogging.LogSubmitComment_Redact(logger, name, uid, commentId);
         return DoSubmitCommentEditAsync(name, uid,
-            new CommentEditRequest(commentId, REDACTED_COMMENT_CONTENTS), isPublic, cToken, repo, cache, logger,
-            token);
+            new CommentEditRequest(commentId, REDACTED_COMMENT_CONTENTS, IsRedaction: true), isPublic, cToken,
+            repo, cache, logger, token);
     }
 
     /// <summary>
@@ -610,7 +620,9 @@ internal static partial class RoutingExtensions
         RoutingLogging.LogContentCacher_ClearForSlug(logger, name);
         await Task.WhenAll(
             cache.RemoveAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token).AsTask(),
-            cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
+            cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+            IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                "content:clear", name, token));
         if (!dup)
             await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache,
                 ContentAccessFilterConfig, "insert", name, token);
@@ -630,7 +642,9 @@ internal static partial class RoutingExtensions
         await Task.WhenAll(
             cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token).AsTask(),
             cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token).AsTask(),
-            cache.RemoveByTagAsync(CacheHelpers.CommentRevisionTags, token: token).AsTask());
+            cache.RemoveByTagAsync(CacheHelpers.CommentRevisionTags, token: token).AsTask(),
+            IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                "comment:change", name, token));
     }
 
     extension(Contents contents)

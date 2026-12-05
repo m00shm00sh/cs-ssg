@@ -470,6 +470,9 @@ public partial class AppDbContext : DbContext
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("created_at");
             entity.Property(e => e.InReplyToId).HasColumnName("in_reply_to_id");
+            entity.Property(e => e.IsRedacted)
+                .HasDefaultValue(false)
+                .HasColumnName("is_redacted");
             entity.Property(e => e.LatestContentRevisionId).HasColumnName("latest_revision_id");
             entity.Property(e => e.NumberOfRevisions)
                 .HasDefaultValueSql("1")

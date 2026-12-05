@@ -72,6 +72,7 @@ internal static partial class RoutingExtensions
                 .UseCookieAuthentication()
                 .AllowAnonymous()
                 .AddContentAccessPermissionsFilter()
+                .AddCommentsAccessPermissionsFilter()
                 .AddIfModifiedSinceFilter();
 
             app.MapGet(BLOG_PREFIX + NAME_SLUG + EDIT_SUFFIX, GetBlogEntryEditorForNameAsync)

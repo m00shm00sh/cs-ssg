@@ -176,7 +176,8 @@ public record CommentRequest(
 );
 public record CommentEditRequest(
     Guid CommentId,
-    string Contents
+    string Contents,
+    bool IsRedaction = false
 );
 public record Comment(
     Guid Id,
@@ -190,6 +191,13 @@ public record Comment(
     IEnumerable<IRevision> Revisions
 ) : CommentRequest(PostId, InReplyToId, AuthorId, LatestContents), IHasRevisions, IHasRevisionList
 {
+    /// <summary>
+    /// Whether the comment has been redacted. Redacted comments cannot be edited by anyone except a post
+    /// write/full-control holder.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRedacted { get; init; }
+
     public IReadOnlyCollection<Comment> Replies { get; init; } = [];
 }
 

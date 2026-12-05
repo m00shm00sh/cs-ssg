@@ -35,6 +35,7 @@ internal static partial class RoutingExtensions
                 .UseJwtBearerAuthentication()
                 .AllowAnonymous()
                 .AddContentAccessPermissionsFilter()
+                .AddCommentsAccessPermissionsFilter()
                 .AddIfModifiedSinceFilter()
                 .Produces(StatusCodes.Status304NotModified)
                 .AnnotateProducesFailure(badRequest: false);

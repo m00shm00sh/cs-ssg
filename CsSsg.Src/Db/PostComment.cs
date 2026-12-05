@@ -18,6 +18,8 @@ public class PostComment : IIdTable, IHasAuthor, IHasRevision<PostCommentRevisio
 
     public int NumberOfRevisions { get; set; }
 
+    public bool IsRedacted { get; set; }
+
     public virtual Post Post { get; set; } = null!;
 
     public virtual PostComment? InReplyTo { get; set; }

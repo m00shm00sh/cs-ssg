@@ -28,6 +28,9 @@ internal static class FilterConfigurationExtensions
             (await db.GetModifyTimeAsync(slug, token)).ToNullable()
     );
 
+    internal static readonly CommentsAccessPermissionFilterConfigurator CommentsAccessFilterConfig = new("post",
+        CommentsAccessPermissionsLevelExtensions.GetAccessContextAsync);
+
     extension(RouteHandlerBuilder route)
     {
         internal RouteHandlerBuilder AddContentAccessPermissionsFilter()
@@ -41,6 +44,13 @@ internal static class FilterConfigurationExtensions
         {
             route.AddEndpointFilter(WriteFilterConfig);
             route.AddEndpointFilter<WritePermissionFilter>();
+            return route;
+        }
+
+        internal RouteHandlerBuilder AddCommentsAccessPermissionsFilter()
+        {
+            route.AddEndpointFilter(CommentsAccessFilterConfig);
+            route.AddEndpointFilter<CommentsAccessPermissionFilter>();
             return route;
         }
 
