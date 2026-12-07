@@ -44,6 +44,14 @@ internal static class RepositoryExtensions
 
     internal record PostPermissions(Guid AuthorId, IReadOnlyCollection<string> Tags, ConcurrencyToken ConcurrencyToken);
 
+    /// <summary>
+    /// The comment fields needed to evaluate per-comment permissions.
+    /// </summary>
+    /// <param name="AuthorId">comment author id</param>
+    /// <param name="IsRedacted">whether the comment has been redacted</param>
+    /// <param name="LatestContents">latest raw (markdown) contents</param>
+    internal readonly record struct CommentAccessInfo(Guid AuthorId, bool IsRedacted, string LatestContents);
+
     extension(AppDbContext ctx)
     {
 
@@ -336,20 +344,54 @@ internal static class RepositoryExtensions
         }
 
         /// <summary>
+        /// Gets the fields needed to evaluate per-comment permissions. The comment must belong to the post
+        /// identified by <paramref name="name"/>.
+        /// </summary>
+        /// <param name="name">slug name of the post</param>
+        /// <param name="commentId">comment id</param>
+        /// <param name="cToken">permissions concurrency token</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>the comment's access info, or the <see cref="Failure"/> that prevented the fetch</returns>
+        public async Task<Either<Failure, CommentAccessInfo>> GetCommentAccessInfoAsync(string name, Guid commentId,
+            ConcurrencyToken cToken, CancellationToken token)
+        {
+            var row = await ctx.PostComments.AsNoTracking()
+                .Where(c => c.Id == commentId && c.Post.Slug == name)
+                .Select(c => new
+                {
+                    PostPVer = c.Post.PVer,
+                    c.AuthorId,
+                    c.IsRedacted,
+                    LatestContents = c.LatestContentRevision != null
+                        ? c.LatestContentRevision.Contents
+                        : null,
+                })
+                .SingleOrDefaultAsync(token);
+            if (row is null)
+                return Failure.NotFound;
+            if (row.PostPVer != cToken.Value)
+                return Failure.Conflict;
+            return new CommentAccessInfo(row.AuthorId, row.IsRedacted,
+                row.LatestContents
+                ?? throw RepositoryExtensionsHelpers.UnexpectedNullCommentLatestRevision(commentId));
+        }
+
+        /// <summary>
         /// Checks whether the given request may read a comment's history. History is readable through post read
         /// access unless the comment is redacted; in that case only a comment editor or the post
         /// write/full-control override may read it.
         /// </summary>
+        /// <param name="name">slug name of the post</param>
         /// <param name="id">comment id</param>
         /// <param name="accessContext">request's comment access context</param>
         /// <param name="cToken">permissions concurrency token</param>
         /// <param name="token">async cancellation token</param>
         /// <returns><see cref="Option{T}.None"/> if readable, otherwise the failure to return</returns>
-        public async Task<Option<Failure>> CheckCommentHistoryAccessAsync(Guid id,
+        public async Task<Option<Failure>> CheckCommentHistoryAccessAsync(string name, Guid id,
             CommentsAccessContext accessContext, ConcurrencyToken cToken, CancellationToken token)
         {
             var row = await ctx.PostComments.AsNoTracking()
-                .Where(c => c.Id == id)
+                .Where(c => c.Id == id && c.Post.Slug == name)
                 .Select(c => new
                 {
                     PostPVer = c.Post.PVer,
@@ -446,6 +488,17 @@ internal static class RepositoryExtensions
                 if (postRow.PVer != cToken.Value)
                     throw new FailureException(Failure.Conflict);
 
+                // a reply must target a comment on the same post
+                if (commentRequest.InReplyToId is { } parentCommentId)
+                {
+                    var parentPostId = await ctx.PostComments.AsNoTracking()
+                        .Where(c => c.Id == parentCommentId)
+                        .Select(c => (Guid?)c.PostId)
+                        .SingleOrDefaultAsync(token);
+                    if (parentPostId != commentRequest.PostId)
+                        throw new FailureException(Failure.NotFound);
+                }
+
                 ctx.PostComments.Add(toInsert);
                 if ((await ctx.TryToCommitChangesAsync(token)).ToNullable() is { } createFailure)
                     throw new FailureException(createFailure);
@@ -461,19 +514,43 @@ internal static class RepositoryExtensions
         }
 
         /// <summary>
-        ///     Updates the contents of a comment, creating a new revision.
-        ///     Will fail if the comment is not found.
+        /// Creates a comment on the post identified by slug.
         /// </summary>
+        /// <param name="name">slug name of the post</param>
+        /// <param name="userId">comment author id</param>
+        /// <param name="inReplyToId">parent comment id, or <c>null</c> for a root comment</param>
+        /// <param name="contents">comment markdown</param>
+        /// <param name="cToken">permissions concurrency token</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>the inserted comment id, or the <see cref="Failure"/> that prevented the insert</returns>
+        public async Task<Either<Failure, Guid>> CreateCommentAsync(string name, Guid userId, Guid? inReplyToId,
+            string contents, ConcurrencyToken cToken, CancellationToken token)
+        {
+            var postId = await ctx.Posts.AsNoTracking()
+                .Where(p => p.Slug == name)
+                .Select(p => (Guid?)p.Id)
+                .SingleOrDefaultAsync(token);
+            if (postId is null)
+                return Failure.NotFound;
+            return await ctx.CreateCommentAsync(userId,
+                new CommentRequest(postId.Value, inReplyToId, userId, contents), cToken, token);
+        }
+
+        /// <summary>
+        ///     Updates the contents of a comment, creating a new revision.
+        ///     Will fail if the comment is not found on the post identified by slug.
+        /// </summary>
+        /// <param name="name">slug name of the post</param>
         /// <param name="request">comment edit request (comment id and new contents)</param>
         /// <param name="cToken">permissions concurrency token</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        public Task<Option<Failure>> UpdateCommentAsync(CommentEditRequest request, ConcurrencyToken cToken,
-            CancellationToken token)
+        public Task<Option<Failure>> UpdateCommentAsync(string name, CommentEditRequest request,
+            ConcurrencyToken cToken, CancellationToken token)
             => ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 var postRow = await ctx.Posts
-                    .Where(p => p.Comments.Any(c => c.Id == request.CommentId))
+                    .Where(p => p.Slug == name && p.Comments.Any(c => c.Id == request.CommentId))
                     .ForUpdate()
                     .SingleOrDefaultAsync(token);
                 if (postRow is null)
@@ -507,18 +584,19 @@ internal static class RepositoryExtensions
 
         /// <summary>
         ///     Deletes a comment and all comments that reply to it.
-        ///     Will fail if the comment is not found or the post's permissions changed.
+        ///     Will fail if the comment is not found on the post identified by slug or the post's permissions changed.
         /// </summary>
+        /// <param name="name">slug name of the post</param>
         /// <param name="commentId">comment id</param>
         /// <param name="cToken">permissions concurrency token</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        public Task<Option<Failure>> DeleteCommentAsync(Guid commentId, ConcurrencyToken cToken,
+        public Task<Option<Failure>> DeleteCommentAsync(string name, Guid commentId, ConcurrencyToken cToken,
             CancellationToken token)
             => ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 var postRow = await ctx.Posts.AsNoTracking()
-                    .Where(p => p.Comments.Any(c => c.Id == commentId))
+                    .Where(p => p.Slug == name && p.Comments.Any(c => c.Id == commentId))
                     .ForUpdate()
                     .Select(p => new { p.PVer })
                     .SingleOrDefaultAsync(token);

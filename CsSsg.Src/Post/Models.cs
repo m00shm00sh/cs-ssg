@@ -149,6 +149,7 @@ public partial record Contents(
 /// <param name="Body">Post body, as a Markdown string</param>
 /// <param name="Comments"></param>
 /// <param name="LastModified">Post modify time (if available)</param>
+[method: JsonConstructor]
 public record PostContents(
     string Title,
     string Body,
@@ -179,6 +180,10 @@ public record CommentEditRequest(
     string Contents,
     bool IsRedaction = false
 );
+/// <summary>
+/// Contents-only request used by the comment create, reply, and edit endpoints.
+/// </summary>
+public record CommentContents(string Contents);
 public record Comment(
     Guid Id,
     Guid PostId,

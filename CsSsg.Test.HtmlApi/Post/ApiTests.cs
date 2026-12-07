@@ -2,20 +2,16 @@ using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using AppDbContext = CsSsg.Src.Db.AppDbContext;
 using CsSsg.Src.Post;
 using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
-using Request = CsSsg.Src.User.Request;
 
-using CsSsg.Test.Db;
 using LibApiTests = CsSsg.Test.Post.ApiTests;
 using CsSsg.Test.SharedTypes;
 
-using CsSsg.Test.HtmlApi.Fixture;
 using CsSsg.Test.HtmlApi.Html;
 using static CsSsg.Test.HtmlApi.Html.Matchers;
 using CsSsg.Test.HtmlApi.Http;
@@ -23,61 +19,8 @@ using static CsSsg.Test.HtmlApi.Http.RequestUtils;
 
 namespace CsSsg.Test.HtmlApi.Post;
 
-public class ApiTests : IClassFixture<PostgresFixture>
+public partial class ApiTests
 {
-    #region scaffolding
-
-    private readonly ILogger<ApiTests> _logger;
-    private readonly HttpClient _client;
-    private readonly PostgresFixture _dbFixture;
-
-    // this must be static for adequate sharing as xunit seems to be producing multiple instances
-    private static int _userCounter;
-    private static int _postCounter;
-
-    public ApiTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
-    {
-        _dbFixture = fixture;
-        var factory = new WebAppFactory(outputHelper, fixture);
-        _client = factory.CreateClient(new WebApplicationFactoryClientOptions()
-        {
-            AllowAutoRedirect = false,
-            HandleCookies = false
-        });
-        // the logger for the test function itself, not to be confused with the logger configured for asp.net up above
-        _logger = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper)).CreateLogger<ApiTests>();
-    }
-
-    private static int _nextUserId => Interlocked.Increment(ref _userCounter);
-    private static int _nextPostId => Interlocked.Increment(ref _postCounter);
-
-    private record struct LoggedInUser(Request Details, string SessionCookie);
-
-    private async Task<LoggedInUser> _nextSignedUpUserAsync(CancellationToken token)
-    {
-        var user = _nextDetails();
-        var response = await _client.PostProtectedFormAsync(
-            "/auth/login", "name=signupButton".AsFormSubmitSelector(),
-            new Dictionary<string, string>
-            {
-                ["email"] = user.Email,
-                ["password"] = user.Password,
-            }, token: token);
-        var sessionCookie = response.TryGetSessionCookie();
-        Assert.False(string.IsNullOrEmpty(sessionCookie));
-        return new LoggedInUser(user, sessionCookie);
-    }
-
-    private Request _nextDetails()
-    {
-        var next = _nextUserId;
-        var nextUserId = $"{next:00}";
-        _logger.LogInformation("Create user {nextUserId}", nextUserId);
-        return new Request(Email: $"{nextUserId}@test!html!post", Password: $"test{nextUserId}");
-    }
-
-    #endregion
-
     #region Create and view post
 
     [Fact]
@@ -203,13 +146,8 @@ public class ApiTests : IClassFixture<PostgresFixture>
             var slugName = fetchUrl.SlugName()!;
 
             _logger.LogInformation("post {}: chperm", i);
-            response = await _client.PostProtectedFormAsync(
-                $"/blog/{slugName}/manage", "value=Change tags".AsFormSubmitSelector(),
-                new Dictionary<string, string>
-                {
-                    ["visibility"] = doPublic ? "public" : ""
-                }, whichCookie);
-            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            if (doPublic)
+                await _setVisibilityAsync(whichCookie, slugName, IManageCommand.PostVisibility.Public);
             return slugName;
         }).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -768,13 +706,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.NotNull(slug);
 
         _logger.LogInformation("Change entry permissions");
-        response = await _client.PostProtectedFormAsync(
-            $"/blog/{slug}/manage", "value=Change tags".AsFormSubmitSelector(),
-            new Dictionary<string, string>
-            {
-                ["visibility"] = newVisibility.ToString().ToLower()
-            }, session, token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        await _setVisibilityAsync(session, slug, newVisibility);
 
         _logger.LogInformation("Fetch manage page publicly");
         response = await _client.GetAsync($"/blog/{slug}/manage", TestContext.Current.CancellationToken);
@@ -942,13 +874,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.NotNull(slug);
 
         _logger.LogInformation("Change entry permissions");
-        response = await _client.PostProtectedFormAsync(
-            $"/blog/{slug}/manage", "value=Change tags".AsFormSubmitSelector(),
-            new Dictionary<string, string>
-            {
-                ["visibility"] = newVisibility.ToString().ToLower()
-            }, session, token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        await _setVisibilityAsync(session, slug, newVisibility);
     }
 
     [Fact]
@@ -999,13 +925,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.NotNull(slug);
 
         _logger.LogInformation("Change entry permissions");
-        response = await _client.PostProtectedFormAsync(
-            $"/blog/{slug}/manage", "value=Change tags".AsFormSubmitSelector(),
-            new Dictionary<string, string>
-            {
-                ["visibility"] = newVisibility.ToString().ToLower()
-            }, session, token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        await _setVisibilityAsync(session, slug, newVisibility);
 
         _logger.LogInformation("Fetch entry publicly");
         response = await _client.GetAsync($"/blog/{slug}", TestContext.Current.CancellationToken);
@@ -1037,13 +957,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.NotNull(slug);
 
         _logger.LogInformation("Change entry permissions");
-        response = await _client.PostProtectedFormAsync(
-            $"/blog/{slug}/manage", "value=Change tags".AsFormSubmitSelector(),
-            new Dictionary<string, string>
-            {
-                ["visibility"] = newVisibility.ToString().ToLower()
-            }, session, token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        await _setVisibilityAsync(session, slug, newVisibility);
 
         var blogUrl = "/blog";
         response = await _client.GetAsync(blogUrl, TestContext.Current.CancellationToken);
@@ -1084,19 +998,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.NotNull(slug);
 
         _logger.LogInformation("Change entry permissions");
-        response = await _client.PostProtectedFormAsync(
-            $"/blog/{slug}/manage", "value=Change tags".AsFormSubmitSelector(),
-            new Dictionary<string, string>
-            {
-                ["visibility"] = newVisibility.ToString().ToLower()
-            }, session, token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        await _setVisibilityAsync(session, slug, newVisibility);
 
         _logger.LogInformation("Change entry permissions back");
-        response = await _client.PostProtectedFormAsync(
-            $"/blog/{slug}/manage", "value=Change tags".AsFormSubmitSelector(),
-            new Dictionary<string, string>(), session, token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        await _setVisibilityAsync(session, slug, IManageCommand.PostVisibility.Tags);
 
         _logger.LogInformation("Attempt to fetch entry publicly");
         response = await _client.GetAsync($"/blog/{slug}", TestContext.Current.CancellationToken);

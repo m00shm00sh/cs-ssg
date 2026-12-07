@@ -70,9 +70,9 @@ public partial class ApiTests
         => (await FetchMarkdownAsync(slug, new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, token))
             .RequireSuccess(_logger, "fetch-post");
 
-    private async Task<IReadOnlyList<CommentRevision>> _fetchCommentRevisionsAsync(Guid commentId,
+    private async Task<IReadOnlyList<CommentRevision>> _fetchCommentRevisionsAsync(string slug, Guid commentId,
         AppDbContext dbContext, CancellationToken token, CommentsAccessContext? accessContext = null)
-        => (await DoGetRevisionsForCommentAsync(commentId, accessContext ?? _postOverrideCommentsAccess,
+        => (await DoGetRevisionsForCommentAsync(slug, commentId, accessContext ?? _postOverrideCommentsAccess,
                 new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, token))
             .RequireSuccess(_logger, "fetch-comment-revisions")
             .ToList();
@@ -120,11 +120,39 @@ public partial class ApiTests
             () => Assert.Empty(root.Replies)
         );
 
-        var revisions = await _fetchCommentRevisionsAsync(commentId, dbContext, token);
+        var revisions = await _fetchCommentRevisionsAsync(slug, commentId, dbContext, token);
         var revision = Assert.Single(revisions);
         Assert.Multiple(
             () => Assert.Equal(1, revision.Number),
             () => Assert.Equal("root", revision.Contents)
+        );
+    }
+
+    [Fact]
+    public async Task TestCreateComment_BySlug_ThenReply()
+    {
+        await using var dbContext = _contextFactory();
+        var token = CancellationToken.None;
+        var rLogger = _loggerFactory.CreateLogger<Routing>();
+        var (uid, slug, _) = await _createCommentablePostAsync(dbContext, rLogger, token);
+        var cToken = new RepositoryExtensions.ConcurrencyToken();
+
+        _logger.LogInformation("Create a root comment through the slug-scoped helper");
+        var rootId = (await DoSubmitCommentCreationAsync(slug, uid, inReplyToId: null, "root", false, cToken,
+                dbContext, _cache, rLogger, token))
+            .RequireSuccess(_logger, "create-root-comment");
+
+        _logger.LogInformation("Reply through the slug-scoped helper");
+        var replyId = (await DoSubmitCommentCreationAsync(slug, uid, rootId, "reply", false, cToken,
+                dbContext, _cache, rLogger, token))
+            .RequireSuccess(_logger, "create-reply");
+
+        var root = Assert.Single((await _fetchPostContentsAsync(slug, dbContext, token)).Comments.Roots);
+        Assert.Multiple(
+            () => Assert.Equal(rootId, root.Id),
+            () => Assert.Equal("root", root.LatestContents),
+            () => Assert.Equal(replyId, Assert.Single(root.Replies).Id),
+            () => Assert.Equal("reply", root.Replies.Single().LatestContents)
         );
     }
 
@@ -200,7 +228,7 @@ public partial class ApiTests
             () => Assert.Equal(2, afterEdit.RevisionCount)
         );
 
-        var revisions = await _fetchCommentRevisionsAsync(commentId, dbContext, token);
+        var revisions = await _fetchCommentRevisionsAsync(slug, commentId, dbContext, token);
         Assert.Equal(2, revisions.Count);
         Assert.Multiple(
             () => Assert.Equal(2, revisions[0].Number),
@@ -309,7 +337,7 @@ public partial class ApiTests
             () => Assert.Equal("reply", reply.LatestContents)
         );
 
-        var replyRevisions = await _fetchCommentRevisionsAsync(replyId, dbContext, token);
+        var replyRevisions = await _fetchCommentRevisionsAsync(slug, replyId, dbContext, token);
         Assert.Equal("reply", Assert.Single(replyRevisions).Contents);
     }
 
@@ -387,7 +415,7 @@ public partial class ApiTests
             () => Assert.Equal("reply", reply.LatestContents)
         );
 
-        var rootRevisions = await _fetchCommentRevisionsAsync(rootId, dbContext, token);
+        var rootRevisions = await _fetchCommentRevisionsAsync(slug, rootId, dbContext, token);
         Assert.Equal(2, rootRevisions.Count);
         Assert.Multiple(
             () => Assert.Equal("root edited", rootRevisions[0].Contents),
@@ -441,8 +469,8 @@ public partial class ApiTests
             () => Assert.Equal(1, reply.RevisionCount)
         );
 
-        var rootRevisions = await _fetchCommentRevisionsAsync(rootId, dbContext, token);
-        var replyRevisions = await _fetchCommentRevisionsAsync(replyId, dbContext, token);
+        var rootRevisions = await _fetchCommentRevisionsAsync(slug, rootId, dbContext, token);
+        var replyRevisions = await _fetchCommentRevisionsAsync(slug, replyId, dbContext, token);
         Assert.Multiple(
             () => Assert.Equal(["root edited", "root"], rootRevisions.Select(r => r.Contents)),
             () => Assert.Equal(["reply"], replyRevisions.Select(r => r.Contents))
@@ -495,7 +523,7 @@ public partial class ApiTests
             () => Assert.Equal(2, reply.RevisionCount)
         );
 
-        var replyRevisions = await _fetchCommentRevisionsAsync(replyId, dbContext, token);
+        var replyRevisions = await _fetchCommentRevisionsAsync(slug, replyId, dbContext, token);
         Assert.Equal(2, replyRevisions.Count);
         Assert.Multiple(
             () => Assert.Equal(["reply edited", "reply"], replyRevisions.Select(r => r.Contents)),
@@ -543,7 +571,7 @@ public partial class ApiTests
         (await DoSubmitCommentEditAsync(slug, uid, new CommentEditRequest(rootId, "edited"), false, cToken,
                 dbContext, _cache, rLogger, token))
             .RequireSuccess(_logger, "edit-comment");
-        var revisions = (await DoGetRevisionsForCommentAsync(rootId, _postOverrideCommentsAccess, cToken, dbContext,
+        var revisions = (await DoGetRevisionsForCommentAsync(slug, rootId, _postOverrideCommentsAccess, cToken, dbContext,
                 _cache, token))
             .RequireSuccess(_logger, "comment-revisions")
             .ToList();
@@ -555,7 +583,7 @@ public partial class ApiTests
         (await DoSubmitRedactCommentAsync(slug, uid, rootId, false, cToken,
                 dbContext, _cache, rLogger, token))
             .RequireSuccess(_logger, "redact-comment");
-        var redacted = (await DoGetRevisionsForCommentAsync(rootId, _postOverrideCommentsAccess, cToken,
+        var redacted = (await DoGetRevisionsForCommentAsync(slug, rootId, _postOverrideCommentsAccess, cToken,
                 dbContext, _cache, token))
             .RequireSuccess(_logger, "redacted-revisions");
         Assert.Equal("[redacted]", redacted.First().Contents);
@@ -585,7 +613,7 @@ public partial class ApiTests
         // prime both caches so deletion has to invalidate them
         var beforeDelete = Assert.Single((await _fetchPostContentsAsync(slug, dbContext, token)).Comments.Roots);
         Assert.Equal(commentId, beforeDelete.Id);
-        Assert.Single(await _fetchCommentRevisionsAsync(commentId, dbContext, token));
+        Assert.Single(await _fetchCommentRevisionsAsync(slug, commentId, dbContext, token));
 
         _logger.LogInformation("Delete comment");
         (await DoDeleteCommentAsync(slug, uid, commentId, false,
@@ -600,7 +628,7 @@ public partial class ApiTests
             () => Assert.Equal(0, remainingRevisions)
         );
         Assert.Empty((await _fetchPostContentsAsync(slug, dbContext, token)).Comments.Roots);
-        (await DoGetRevisionsForCommentAsync(commentId, _postOverrideCommentsAccess,
+        (await DoGetRevisionsForCommentAsync(slug, commentId, _postOverrideCommentsAccess,
                 new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, token))
             .RequireFailure(_logger, "fetch-deleted-comment-revisions", Failure.NotFound);
     }
@@ -680,24 +708,131 @@ public partial class ApiTests
         var author = new CommentsAccessContext(uid, PostGrantsEdit: false, IsCommentEditor: false);
 
         _logger.LogInformation("Prime the shared history cache as a post override");
-        var primed = (await DoGetRevisionsForCommentAsync(commentId, postOverride, cToken,
+        var primed = (await DoGetRevisionsForCommentAsync(slug, commentId, postOverride, cToken,
                 dbContext, _cache, token))
             .RequireSuccess(_logger, "prime-redacted-history")
             .ToList();
         Assert.Equal(3, primed.Count);
 
         _logger.LogInformation("A comment editor may read the cached redacted history");
-        var editorHistory = (await DoGetRevisionsForCommentAsync(commentId, editor, cToken,
+        var editorHistory = (await DoGetRevisionsForCommentAsync(slug, commentId, editor, cToken,
                 dbContext, _cache, token))
             .RequireSuccess(_logger, "editor-redacted-history")
             .ToList();
         Assert.Equal(3, editorHistory.Count);
 
         _logger.LogInformation("The author and a stranger may not read redacted history");
-        (await DoGetRevisionsForCommentAsync(commentId, author, cToken, dbContext, _cache, token))
+        (await DoGetRevisionsForCommentAsync(slug, commentId, author, cToken, dbContext, _cache, token))
             .RequireFailure(_logger, "author-redacted-history", Failure.NotPermitted);
-        (await DoGetRevisionsForCommentAsync(commentId, stranger, cToken, dbContext, _cache, token))
+        (await DoGetRevisionsForCommentAsync(slug, commentId, stranger, cToken, dbContext, _cache, token))
             .RequireFailure(_logger, "stranger-redacted-history", Failure.NotPermitted);
+    }
+
+    [Fact]
+    public async Task TestCheckCommentAccess_MatchesPerCommentPermissions()
+    {
+        await using var dbContext = _contextFactory();
+        var token = CancellationToken.None;
+        var rLogger = _loggerFactory.CreateLogger<Routing>();
+        var (uid, slug, postId) = await _createCommentablePostAsync(dbContext, rLogger, token);
+        var commentId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger, token);
+        var cToken = new RepositoryExtensions.ConcurrencyToken();
+
+        var postOverride = new CommentsAccessContext(Guid.NewGuid(), PostGrantsEdit: true, IsCommentEditor: false);
+        var author = new CommentsAccessContext(uid, PostGrantsEdit: false, IsCommentEditor: false);
+        var editor = new CommentsAccessContext(Guid.NewGuid(), PostGrantsEdit: false, IsCommentEditor: true);
+        var stranger = new CommentsAccessContext(Guid.NewGuid(), PostGrantsEdit: false, IsCommentEditor: false);
+
+        async Task<Option<Failure>> CheckAsync(CommentsAccessContext access, CommentAccessLevel required)
+            => await CheckCommentAccessAsync(slug, commentId, required, access, cToken, dbContext, token);
+
+        _logger.LogInformation("A post write/full-control holder may do anything");
+        foreach (var level in new[]
+                 {
+                     CommentAccessLevel.Read, CommentAccessLevel.Edit, CommentAccessLevel.Delete,
+                     CommentAccessLevel.Redact
+                 })
+            Assert.True((await CheckAsync(postOverride, level)).IsNone);
+
+        _logger.LogInformation("The author may edit, redact, and delete their own comment");
+        foreach (var level in new[]
+                 {
+                     CommentAccessLevel.Read, CommentAccessLevel.Edit, CommentAccessLevel.Delete,
+                     CommentAccessLevel.Redact
+                 })
+            Assert.True((await CheckAsync(author, level)).IsNone);
+
+        _logger.LogInformation("A stranger may only read the comment");
+        Assert.True((await CheckAsync(stranger, CommentAccessLevel.Read)).IsNone);
+        Assert.True((await CheckAsync(stranger, CommentAccessLevel.Edit)).IsSome);
+        Assert.True((await CheckAsync(stranger, CommentAccessLevel.Delete)).IsSome);
+        Assert.True((await CheckAsync(stranger, CommentAccessLevel.Redact)).IsSome);
+
+        _logger.LogInformation("A comment editor may edit but not delete or redact someone else's comment");
+        Assert.True((await CheckAsync(editor, CommentAccessLevel.Edit)).IsNone);
+        Assert.True((await CheckAsync(editor, CommentAccessLevel.Delete)).IsSome);
+        Assert.True((await CheckAsync(editor, CommentAccessLevel.Redact)).IsSome);
+
+        _logger.LogInformation("Redaction locks edits but leaves the author able to delete");
+        (await DoSubmitRedactCommentAsync(slug, uid, commentId, false, cToken, dbContext, _cache, rLogger, token))
+            .RequireSuccess(_logger, "redact-comment");
+        Assert.True((await CheckAsync(author, CommentAccessLevel.Edit)).IsSome);
+        Assert.True((await CheckAsync(author, CommentAccessLevel.Redact)).IsSome);
+        Assert.True((await CheckAsync(author, CommentAccessLevel.Delete)).IsNone);
+        Assert.True((await CheckAsync(editor, CommentAccessLevel.Edit)).IsSome);
+        Assert.True((await CheckAsync(postOverride, CommentAccessLevel.Edit)).IsNone);
+    }
+
+    [Fact]
+    public async Task TestCommentOperations_AreScopedToTheirPost()
+    {
+        await using var dbContext = _contextFactory();
+        var token = CancellationToken.None;
+        var rLogger = _loggerFactory.CreateLogger<Routing>();
+        var (uid, slug, postId) = await _createCommentablePostAsync(dbContext, rLogger, token);
+        var (_, otherSlug, _) = await _createCommentablePostAsync(dbContext, rLogger, token);
+        var commentId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger, token);
+        var cToken = new RepositoryExtensions.ConcurrencyToken();
+
+        _logger.LogInformation("Edit through the wrong post slug is rejected");
+        (await DoSubmitCommentEditAsync(otherSlug, uid, new CommentEditRequest(commentId, "hijacked"), false,
+                cToken, dbContext, _cache, rLogger, token))
+            .RequireFailure(_logger, "edit-comment-wrong-post", Failure.NotFound);
+
+        _logger.LogInformation("Revision history through the wrong post slug is rejected");
+        (await DoGetRevisionsForCommentAsync(otherSlug, commentId, _postOverrideCommentsAccess, cToken, dbContext,
+                _cache, token))
+            .RequireFailure(_logger, "revisions-wrong-post", Failure.NotFound);
+
+        _logger.LogInformation("Access checks through the wrong post slug are rejected");
+        var accessFailure = await CheckCommentAccessAsync(otherSlug, commentId, CommentAccessLevel.Read,
+            _postOverrideCommentsAccess, cToken, dbContext, token);
+        Assert.Equal(Failure.NotFound, accessFailure.Match(f => f, () => (Failure?)null));
+
+        _logger.LogInformation("Delete through the wrong post slug is rejected");
+        (await DoDeleteCommentAsync(otherSlug, uid, commentId, false, cToken, dbContext, _cache, rLogger, token))
+            .RequireFailure(_logger, "delete-comment-wrong-post", Failure.NotFound);
+
+        _logger.LogInformation("The comment is untouched and still reachable through its own post");
+        var revisions = await _fetchCommentRevisionsAsync(slug, commentId, dbContext, token);
+        Assert.Equal("root", Assert.Single(revisions).Contents);
+    }
+
+    [Fact]
+    public async Task TestCreateComment_Reply_FailsWhenParentBelongsToAnotherPost()
+    {
+        await using var dbContext = _contextFactory();
+        var token = CancellationToken.None;
+        var rLogger = _loggerFactory.CreateLogger<Routing>();
+        var (uid, slug, postId) = await _createCommentablePostAsync(dbContext, rLogger, token);
+        var (_, otherSlug, otherPostId) = await _createCommentablePostAsync(dbContext, rLogger, token);
+        var rootId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger, token);
+
+        _logger.LogInformation("Reply to a comment owned by a different post is rejected");
+        var result = await DoSubmitCommentCreationAsync(otherSlug, uid,
+            new CommentRequest(otherPostId, rootId, uid, "cross-post reply"), false,
+            new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger, token);
+        result.RequireFailure(_logger, "cross-post-reply", Failure.NotFound);
     }
 
     [Fact]
@@ -816,9 +951,11 @@ public partial class ApiTests
     {
         await using var dbContext = _contextFactory();
         var token = CancellationToken.None;
+        var rLogger = _loggerFactory.CreateLogger<Routing>();
+        var (_, slug, _) = await _createCommentablePostAsync(dbContext, rLogger, token);
 
         _logger.LogInformation("Fetch revisions for a nonexistent comment");
-        var result = await DoGetRevisionsForCommentAsync(Guid.NewGuid(),
+        var result = await DoGetRevisionsForCommentAsync(slug, Guid.NewGuid(),
             _postOverrideCommentsAccess, new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, token);
         result.RequireFailure(_logger, "fetch-comment-revisions", Failure.NotFound);
     }
@@ -839,7 +976,7 @@ public partial class ApiTests
         await _changePostTagsAsync(slug, uid, cToken, dbContext, rLogger, token);
 
         _logger.LogInformation("Fetch revisions with the stale PVer");
-        var result = await DoGetRevisionsForCommentAsync(commentId, _postOverrideCommentsAccess, cToken,
+        var result = await DoGetRevisionsForCommentAsync(slug, commentId, _postOverrideCommentsAccess, cToken,
             dbContext, _cache, token);
         result.RequireFailure(_logger, "fetch-comment-revisions", Failure.Conflict);
     }

@@ -21,6 +21,14 @@ namespace CsSsg.Src.Post;
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static partial class RoutingExtensions
 {
+    internal const string COMMENTS_SUFFIX = "/comments";
+    internal const string COMMENT_ID_SUFFIX = COMMENTS_SUFFIX + "/{commentId:guid}";
+    internal const string COMMENT_EDIT_SUFFIX = "/edit";
+    internal const string COMMENT_REPLY_SUFFIX = "/reply";
+    internal const string COMMENT_REVISIONS_SUFFIX = "/revisions";
+    internal const string COMMENT_REDACT_SUFFIX = "/redact";
+    internal const string COMMENT_DELETE_SUFFIX = "/delete";
+
     extension(WebApplication app)
     {
         public void AddBlogRoutes(Features featureFlags, string apiPrefix)
@@ -473,6 +481,32 @@ internal static partial class RoutingExtensions
     }
 
     /// <summary>
+    /// Creates a comment (or reply) on the post identified by slug.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="uid">comment author id</param>
+    /// <param name="inReplyToId">parent comment id, or <c>null</c> for a root comment</param>
+    /// <param name="contents">comment markdown</param>
+    /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cache">shared cache</param>
+    /// <param name="logger">routing class logger</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>the inserted comment id, or the <see cref="Failure"/> that prevented the insert</returns>
+    public static async Task<Either<Failure, Guid>> DoSubmitCommentCreationAsync(
+        string name, Guid uid, Guid? inReplyToId, string contents, bool isPublic, ConcurrencyToken cToken,
+        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitComment_Create(logger, name, uid);
+        var result = await repo.CreateCommentAsync(name, uid, inReplyToId, contents, cToken, token);
+        RoutingLogging.LogSubmitComment_CreateResult(logger, result);
+        if (result.IsRight)
+            await _clearCommentCachesAsync(cache, logger, name, uid, isPublic, token);
+        return result;
+    }
+
+    /// <summary>
     /// Updates the contents of a comment.
     /// </summary>
     /// <param name="name">slug name of the post</param>
@@ -490,7 +524,7 @@ internal static partial class RoutingExtensions
         AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
     {
         RoutingLogging.LogSubmitComment_Edit(logger, name, uid);
-        var result = await repo.UpdateCommentAsync(request, cToken, token);
+        var result = await repo.UpdateCommentAsync(name, request, cToken, token);
         RoutingLogging.LogSubmitComment_EditResult(logger, result);
         if (result.IsNone)
             await _clearCommentCachesAsync(cache, logger, name, uid, isPublic, token);
@@ -498,8 +532,32 @@ internal static partial class RoutingExtensions
     }
 
     /// <summary>
+    /// Checks whether the given request may perform an action on a comment.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="commentId">comment id</param>
+    /// <param name="required">required per-comment permission</param>
+    /// <param name="accessContext">request's per-comment access context</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns><see cref="Option{T}.None"/> if permitted, otherwise the failure to return</returns>
+    public static async Task<Option<Failure>> CheckCommentAccessAsync(string name, Guid commentId,
+        CommentAccessLevel required, CommentsAccessContext accessContext, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        var info = await repo.GetCommentAccessInfoAsync(name, commentId, cToken, token);
+        return info.Match(
+            i => accessContext.GetAccessLevel(i.AuthorId, i.IsRedacted).HasFlag(required)
+                ? Option<Failure>.None
+                : Failure.NotPermitted,
+            f => f);
+    }
+
+    /// <summary>
     /// Fetches the revision history of a comment.
     /// </summary>
+    /// <param name="name">slug name of the post</param>
     /// <param name="commentId">comment id</param>
     /// <param name="accessContext">request's per-comment access context</param>
     /// <param name="cToken">concurrent change detection token</param>
@@ -508,11 +566,11 @@ internal static partial class RoutingExtensions
     /// <param name="token">async cancellation token</param>
     /// <returns>the comment's revisions, or the <see cref="Failure"/> that prevented the fetch</returns>
     public static async Task<Either<Failure, IEnumerable<CommentRevision>>> DoGetRevisionsForCommentAsync(
-        Guid commentId, CommentsAccessContext accessContext, ConcurrencyToken cToken, AppDbContext repo,
+        string name, Guid commentId, CommentsAccessContext accessContext, ConcurrencyToken cToken, AppDbContext repo,
         IFusionCache cache, CancellationToken token)
     {
         // redacted history is per-user, so gate before looking at the user-independent revision cache
-        var accessFailure = await repo.CheckCommentHistoryAccessAsync(commentId, accessContext, cToken, token);
+        var accessFailure = await repo.CheckCommentHistoryAccessAsync(name, commentId, accessContext, cToken, token);
         if (accessFailure.ToNullable() is { } failure)
             return failure;
 
@@ -569,7 +627,7 @@ internal static partial class RoutingExtensions
         AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
     {
         RoutingLogging.LogSubmitComment_Delete(logger, name, uid, commentId);
-        var result = await repo.DeleteCommentAsync(commentId, cToken, token);
+        var result = await repo.DeleteCommentAsync(name, commentId, cToken, token);
         RoutingLogging.LogSubmitComment_DeleteResult(logger, result);
         if (result.IsNone)
             await _clearCommentCachesAsync(cache, logger, name, uid, isPublic, token);

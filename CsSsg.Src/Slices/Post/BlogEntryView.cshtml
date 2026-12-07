@@ -14,6 +14,44 @@
     </div>
 }
 
+@if (Model.Comments is { } comments)
+{
+    <section id="comments" class="comments">
+        <h2>Comments</h2>
+        @if (comments.Roots.Count == 0)
+        {
+            <div>No comments yet.</div>
+        }
+        else
+        {
+            <ul class="comment-list">
+                @foreach (var comment in comments.Roots)
+                {
+                    @await RenderPartialAsync(_CommentView.Create(comment))
+                }
+            </ul>
+        }
+
+        @if (comments.CreateAction is not null)
+        {
+            <h3>Add a comment</h3>
+            <form method="post" action="@comments.CreateAction">
+                <textarea name="contents" class="wideinput" cols="64" rows="4"></textarea>
+                <input type="hidden" name="@(comments.Antiforgery.FormFieldName)" value="@(comments.Antiforgery.RequestToken)"/>
+                <div class="hcenter">
+                    <input type="submit" value="Comment"/>
+                </div>
+            </form>
+        }
+        else
+        {
+            <div>
+                <a href="@comments.SignInLink">Sign in to comment</a>
+            </div>
+        }
+    </section>
+}
+
 @functions
 {
     public PostLayout LayoutModel => Model.Header with { Title = Model.Title };
