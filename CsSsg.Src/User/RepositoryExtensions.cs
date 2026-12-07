@@ -18,18 +18,19 @@ internal static class RepositoryExtensions
 
     internal const string TAG_SPECIAL_CREATE_POST = "create-post";
     internal const string TAG_SPECIAL_CREATE_MEDIA = "create-media";
-    
+
     internal const string TAG_SPECIAL_BIG_UPLOAD = "big-upload/";
 
-    private static readonly IReadOnlyList<(RoleNamespace, string)> DefaultRoles =
+    private static readonly IReadOnlyList<Role> DefaultRoles =
     [
         (RoleNamespace.View, Post.RepositoryExtensions.TAG_PUBLIC),
         (RoleNamespace.View, Post.RepositoryExtensions.TAG_UNLISTED),
         (RoleNamespace.Search, Post.RepositoryExtensions.TAG_PUBLIC),
+        (RoleNamespace.EditComment, Post.RepositoryExtensions.TAG_PUBLIC),
         (RoleNamespace.Special, TAG_SPECIAL_CREATE_POST),
         (RoleNamespace.Special, TAG_SPECIAL_CREATE_MEDIA),
     ];
-    
+
     extension(AppDbContext ctx)
     {
         /// <summary>
@@ -46,12 +47,12 @@ internal static class RepositoryExtensions
             var validity = row.CheckValidity();
             if (validity is not null)
                 return validity.Value;
-            
+
             foreach (var (ns, tag) in DefaultRoles)
                 row.Tags.Add(new UserRole
                 {
                     Namespace = ns,
-                    Tag = tag 
+                    Tag = tag
                 });
             await ctx.Users.AddAsync(row, token);
             var result = await ctx.TryToCommitChangesAsync(token);
@@ -71,7 +72,7 @@ internal static class RepositoryExtensions
         public Task<Either<Failure, UserClaims>> LoginUserAsync(Request req, CancellationToken token)
             => ctx._doLoginUserAsync(req, token);
 
-        /// Finds user id by email alone. <b>This bypasses password checking and must be treated with care.</b> 
+        /// Finds user id by email alone. <b>This bypasses password checking and must be treated with care.</b>
         internal Task<Either<Failure, Guid>> FindUserByEmailAsync(string email, CancellationToken token)
             => ctx._doLoginUserAsync(new Request
                 {
@@ -225,7 +226,7 @@ file static class RepositoryExtensionsHelpers
             return null;
         }
     }
-    
+
     private const int USER_EMAIL_MAXLEN = 256;
     private const int USER_PASSV2_MAXLEN = 256;
 }

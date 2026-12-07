@@ -1,7 +1,6 @@
 ﻿namespace CsSsg.Src.Db;
 
-public interface IHasAuthorAndSlug
+public interface IHasAuthorAndSlug : IHasAuthor
 {
-    public Guid AuthorId { get; set; }
     public string Slug { get; set; }
 }

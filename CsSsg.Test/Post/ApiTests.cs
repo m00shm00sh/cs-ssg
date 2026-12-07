@@ -15,7 +15,7 @@ using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 using static CsSsg.Src.Post.IManageCommand;
-using IRevision = CsSsg.Src.Post.IRevision;
+using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.RoutingExtensions;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
@@ -27,46 +27,8 @@ using CsSsg.Test.User;
 
 namespace CsSsg.Test.Post;
 
-public class ApiTests : IClassFixture<PostgresFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>
 {
-    #region scaffolding
-
-    private readonly Func<AppDbContext> _contextFactory;
-    private readonly ILoggerFactory _loggerFactory;
-    private readonly ILogger<ApiTests> _logger;
-
-    private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
-
-    // these two must be static for adequate sharing as xunit seems to be producing multiple instances
-    private static int _userCounter;
-    private static int _postCounter;
-
-    const string IMPOSSIBLE_SLUG = "-"; // this slug can never appear because it is invalid
-
-    public ApiTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
-    {
-        _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
-        fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
-        _contextFactory = () => new AppDbContext(fixture.DbContextOptionsBuilder.Options);
-        _logger = _loggerFactory.CreateLogger<ApiTests>();
-    }
-
-    private static int _nextUserId => Interlocked.Increment(ref _userCounter);
-    private static int _nextPostId => Interlocked.Increment(ref _postCounter);
-
-    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext, CancellationToken token)
-    {
-        var next = _nextUserId;
-        var nextUserId = $"{next:00}";
-        _logger.LogInformation("Create user {nextUserId}", nextUserId);
-        var user = new Request(Email: $"{nextUserId}@test!post", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user, token);
-        Assert.NotNull(signupResult as RedirectHttpResult);
-        return (user.Email, signupClaims.ToIdentity());
-    }
-
-    #endregion
-
     #region Create post tests
 
     [Fact]
@@ -238,12 +200,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
             _logger.LogInformation("post {}: chtag", i);
             if (doPublic)
-            {
-                var command = new SetTags(new PostTags(visibility: PostVisibility.Public));
-                var manageResult = await DoSubmitChangeTagsForNameAsync(slug, whichUid, command, cToken,
-                    dbContext, _cache, rLogger, token);
-                manageResult.RequireSuccess(_logger, "chtag");
-            }
+                await _changePostTagsAsync(slug, whichUid, cToken, dbContext, rLogger, token);
 
             return new { slug, post };
         }).ToListAsync(token);
@@ -338,9 +295,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
-        (await DoSubmitChangeTagsForNameAsync(inserted, uid, new SetTags(new PostTags(PostVisibility.Public)), cToken,
-                dbContext, _cache, rLogger, token))
-            .RequireSuccess(_logger, "chtag");
+        await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger, token);
 
         _logger.LogInformation("Fetch entry");
         var entry = await DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext, _cache, token);
@@ -476,7 +431,9 @@ public class ApiTests : IClassFixture<PostgresFixture>
                 ))
             .ToListAsync(token);
         var expRevContents = new[] { post, newContents };
-        Assert.Equal(expRevContents, revContents, ContentsEqualityComparer.Instance);
+        // FetchMarkdownAsync now returns PostContents (a Contents subclass); compare only the Contents part
+        var actualRevContents = revContents.Select(c => new Contents(c.Title, c.Body, c.LastModified));
+        Assert.Equal(expRevContents, actualRevContents, ContentsEqualityComparer.Instance);
     }
 
     [Fact]
@@ -510,9 +467,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
-        (await DoSubmitChangeTagsForNameAsync(slug, uid, new SetTags(new PostTags(PostVisibility.Public)), cToken,
-                dbContext, _cache, rLogger, token))
-            .IfSome(f => Assert.Fail($"chtag: {f}"));
+        await _changePostTagsAsync(slug, uid, cToken, dbContext, rLogger, token);
 
         _logger.LogInformation("Update post");
         var newContents = new Contents($"Goodbye {_nextPostId}", "# Planet");
@@ -522,6 +477,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     }
 
     #endregion
+
 
     #region Fetch post manage page tests
 
@@ -606,9 +562,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
-        (await DoSubmitChangeTagsForNameAsync(inserted, uid, new SetTags(new PostTags(PostVisibility.Public)), cToken,
-                dbContext, _cache, rLogger, token))
-            .IfSome(f => Assert.Fail($"chtag: {f}"));
+        await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger, token);
 
         var perms = new PostTags();
         var manageResult = await DoGetManagePageForNameAndPermissionAsync(inserted, perms, cToken,
@@ -764,9 +718,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
-        (await DoSubmitChangeTagsForNameAsync(inserted, uid, new SetTags(new PostTags(PostVisibility.Public)), cToken,
-                dbContext, _cache, rLogger, token))
-            .IfSome(f => Assert.Fail($"chtag: {f}"));
+        await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger, token);
 
         _logger.LogInformation("Attempt to rename entry");
         var newSlug = $"<Hello -{_nextPostId}>";
@@ -1098,10 +1050,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
-        var pCommand = new SetTags(new PostTags(visibility: PostVisibility.Public));
-        var pManageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, pCommand, cToken,
-            dbContext, _cache, rLogger, token);
-        pManageResult.RequireSuccess(_logger, "chtag");
+        await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger, token);
 
         _logger.LogInformation("Attempt to change author");
         var command = new SetAuthor(u2);
@@ -1205,10 +1154,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
-        var pCommand = new SetTags(new PostTags(visibility: PostVisibility.Public));
-        var pManageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, pCommand, cToken,
-            dbContext, _cache, rLogger, token);
-        pManageResult.RequireSuccess(_logger, "chtag");
+        await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger, token);
 
         _logger.LogInformation("Delete post");
         var manageResult = await DoDeleteBlogEntryAsync(inserted, false, uid, cToken,
@@ -1477,7 +1423,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.Multiple(
             () => Assert.Equal(2, handlerCalls), // stale token then retry
             () => Assert.Equal([staleToken, staleToken + 1], seenTokens),
-            () => Assert.IsType<Ok<Contents>>(result)
+            () => Assert.IsType<Ok<PostContents>>(result)
         );
         // the retry only succeeds if the conflict was not written to md/ or html.body/
         var cached = await _cache.TryGetAsync<RepositoryExtensions.PostPermissions?>($"access-post/{slug}", token: TestContext.Current.CancellationToken);
@@ -1566,56 +1512,4 @@ public class ApiTests : IClassFixture<PostgresFixture>
     }
 
     #endregion
-}
-
-internal static class ResultExtensions
-{
-    private static void CheckType<T>()
-    {
-        if (!(typeof(T).IsEnum || typeof(T).IsValueType || typeof(T) == typeof(string)))
-            throw new InvalidOperationException(
-                "this validator is broken because it uses Assert.True(==, failMessage) instead of " +
-                "Assert.Equal as for custom message in order to preserve parameter op");
-    }
-
-    extension<TR>(Either<Failure, TR> eitherResult)
-    {
-        internal TR RequireSuccess(ILogger logger, string op)
-        {
-            TR result = default!;
-            eitherResult.Match(
-                succ => result = succ,
-                fail => Assert.Fail($"{op} failed: {fail}")
-            );
-            logger.LogInformation("{op} success: {insertResult}", op, result);
-            return result;
-        }
-
-        internal void RequireFailure(ILogger logger, string op, Failure expCode)
-        {
-            CheckType<Failure>();
-            eitherResult.Match(
-                succ => Assert.Fail($"{op}: expected fail={expCode} but got success={succ}"),
-                fail => Assert.True(fail == expCode, $"{op}: expected fail={expCode} but got {fail}")
-            );
-        }
-    }
-
-    extension(Option<Failure> maybeResult)
-    {
-        internal void RequireSuccess(ILogger logger, string op)
-        {
-            maybeResult.Match(
-                f => Assert.Fail($"{op} failed: {f}"),
-                () => logger.LogInformation($"{op} success"));
-        }
-
-        internal void RequireFailure(ILogger logger, string op, Failure expCode)
-        {
-            CheckType<Failure>();
-            maybeResult.Match(
-                f => Assert.True(f == expCode, "${op} failed but with code ${f}"),
-                () => Assert.Fail($"{op} succeeded but expected fail={expCode}"));
-        }
-    }
 }

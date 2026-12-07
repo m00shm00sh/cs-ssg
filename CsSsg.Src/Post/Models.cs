@@ -18,11 +18,20 @@ public interface IHasTags
 [JsonDerivedType(typeof(Revision), typeDiscriminator: "post_revision")]
 [JsonDerivedType(typeof(Media.Revision), typeDiscriminator: "media_revision")]
 [JsonDerivedType(typeof(TagRevision), typeDiscriminator: "tag_revision")]
+[JsonDerivedType(typeof(CommentRevision), typeDiscriminator: "comment_revision")]
 public interface IRevision
 {
     int Number { get; init; }
-    string AuthorHandle { get; init; }
     DateTimeOffset Created { get; init; }
+}
+
+[JsonPolymorphic]
+[JsonDerivedType(typeof(Revision), typeDiscriminator: "post_revision")]
+[JsonDerivedType(typeof(Media.Revision), typeDiscriminator: "media_revision")]
+[JsonDerivedType(typeof(TagRevision), typeDiscriminator: "tag_revision")]
+public interface IRevisionWithAuthor : IRevision
+{
+    string AuthorHandle { get; init; }
 }
 
 public static class RevisionExtensions
@@ -33,12 +42,17 @@ public static class RevisionExtensions
 
 public interface IHasRevisionList
 {
-    int RevisionCount { get; init; }    
+    int RevisionCount { get; init; }
 }
 
 public interface IHasRevisions
 {
     IEnumerable<IRevision> Revisions { get; init; }
+}
+
+public interface IHasRevisionsWithAuthor
+{
+    IEnumerable<IRevisionWithAuthor> Revisions { get; init; }
 }
 
 public readonly record struct TagRevision(
@@ -47,7 +61,7 @@ public readonly record struct TagRevision(
     DateTimeOffset Created,
     IReadOnlyCollection<string> Deleted,
     IReadOnlyCollection<string> Added
-) : IRevision;
+) : IRevisionWithAuthor;
 
 /// <summary>
 /// A listing entry representing a Post that can be accessed.
@@ -61,14 +75,19 @@ public readonly record struct TagRevision(
 /// <param name="Revisions">Content/metadata revisions list</param>
 /// <param name="AuthorId">Author id (for permissions)</param>
 /// <param name="Tags">Access tags</param>
+/// <param name="CommentCount">Comment count</param>
 // NOTE: Entry is always returned from the RepositoryExtensions so there is no need to validate lengths
 public readonly record struct Entry(
     string Slug, string? LatestTitle,
-    AccessLevel AccessLevel, string AuthorHandle, DateTimeOffset LastModified,
+    AccessLevel AccessLevel,
+    string AuthorHandle,
+    DateTimeOffset LastModified,
     int RevisionCount,
-    IEnumerable<IRevision> Revisions,
-    Guid AuthorId, IReadOnlyCollection<string> Tags
-) : IHasTags, IHasRevisions, IHasRevisionList;
+    IEnumerable<IRevisionWithAuthor> Revisions,
+    Guid AuthorId,
+    IReadOnlyCollection<string> Tags,
+    int CommentCount
+) : IHasTags, IHasRevisionsWithAuthor, IHasRevisionList;
 
 /// <summary>
 /// A revision entry representing a revision of a Post.
@@ -82,7 +101,7 @@ public readonly record struct Revision(
     int Number,
     string Title, int ContentLength, string AuthorHandle,
     DateTimeOffset Created
-) : IRevision;
+) : IRevisionWithAuthor;
 
 public static class EntryExtensions
 {
@@ -90,33 +109,57 @@ public static class EntryExtensions
         => tags.Contains(RepositoryExtensions.TAG_PUBLIC);
     public static bool HasUnlistedTag(IReadOnlyCollection<string> tags)
         => tags.Contains(RepositoryExtensions.TAG_UNLISTED);
-    
+
     extension<TEntry>(TEntry entry) where TEntry : IHasTags
     {
         public bool IsPublic() => HasPublicTag(entry.Tags);
-        
+
         public bool IsUnlisted() => HasUnlistedTag(entry.Tags);
     }
 }
 
 /// <summary>
-/// Post contents
+/// Post contents.
 /// </summary>
 /// <param name="Title">Post title</param>
 /// <param name="Body">Post body, as a Markdown string</param>
 /// <param name="LastModified">Post modify time (if available)</param>
-public readonly partial record struct Contents(string Title, string Body, 
-    [field:JsonIgnore] DateTimeOffset? LastModified = null)
+public partial record Contents(
+    string Title,
+    string Body,
+    [field:JsonIgnore] DateTimeOffset? LastModified = null
+)
 {
     /// Computes slug (link) name for given title
     public static string ComputeSlugName(string title)
         => MatchOneOrMoreNonWords().Replace(title, "-").ToLower().Trim('-');
-    
+
     /// Computes slug (link) name from title
     public string ComputeSlugName() => ComputeSlugName(Title);
 
     [GeneratedRegex(@"[^\w]+")]
     private static partial Regex MatchOneOrMoreNonWords();
+}
+
+/// <summary>
+/// Post contents with comments.
+/// </summary>
+/// <see cref="Post"/>
+/// <param name="Title">Post title</param>
+/// <param name="Body">Post body, as a Markdown string</param>
+/// <param name="Comments"></param>
+/// <param name="LastModified">Post modify time (if available)</param>
+[method: JsonConstructor]
+public record PostContents(
+    string Title,
+    string Body,
+    CommentTree Comments,
+    DateTimeOffset? LastModified = null
+) : Contents(Title, Body, LastModified)
+{
+    public PostContents(string Title, string Body, DateTimeOffset? LastModified)
+        : this(Title, Body, CommentTree.Empty, LastModified)
+    {}
 }
 
 // ReSharper disable InconsistentNaming (this is a dto for form binding only)
@@ -125,6 +168,55 @@ internal readonly record struct EditorFormContents(string title, string contents
     public static implicit operator Contents(EditorFormContents efc)
         => new(efc.title, efc.contents);
 }
+
+public record CommentRequest(
+    Guid PostId,
+    Guid? InReplyToId,
+    Guid AuthorId,
+    string Contents
+);
+public record CommentEditRequest(
+    Guid CommentId,
+    string Contents,
+    bool IsRedaction = false
+);
+/// <summary>
+/// Contents-only request used by the comment create, reply, and edit endpoints.
+/// </summary>
+public record CommentContents(string Contents);
+public record Comment(
+    Guid Id,
+    Guid PostId,
+    Guid? InReplyToId,
+    string AuthorHandle,
+    string LatestContents,
+    DateTimeOffset LastModified,
+    Guid AuthorId,
+    int RevisionCount,
+    IEnumerable<IRevision> Revisions
+) : CommentRequest(PostId, InReplyToId, AuthorId, LatestContents), IHasRevisions, IHasRevisionList
+{
+    /// <summary>
+    /// Whether the comment has been redacted. Redacted comments cannot be edited by anyone except a post
+    /// write/full-control holder.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRedacted { get; init; }
+
+    public IReadOnlyCollection<Comment> Replies { get; init; } = [];
+}
+
+public sealed record CommentTree(IReadOnlyCollection<Comment> Roots)
+{
+    public static readonly CommentTree Empty = new([]);
+}
+
+public readonly record struct CommentRevision(
+    Guid Id,
+    int Number,
+    DateTimeOffset Created,
+    string Contents
+) : IRevision;
 
 /// <summary>
 /// Base interface for post management commands.
@@ -155,7 +247,7 @@ public interface IManageCommand
         Unlisted,
         Public
     }
-    
+
     /// <summary>
     ///     Post tags.
     /// </summary>
@@ -163,7 +255,7 @@ public interface IManageCommand
     {
         public PostTags() : this(PostVisibility.Tags) { }
         public PostTags(PostVisibility visibility) : this(visibility, []) { }
-        
+
         public override string ToString()
         {
             var b = new StringBuilder();
@@ -194,7 +286,7 @@ public interface IManageCommand
     /// </summary>
     /// <param name="NewAuthor">new author email</param>
     public record SetAuthor(string NewAuthor) : IManageCommand;
-    
+
     /// <summary>
     /// Delete post command (this is essentially a tag-only type).
     /// </summary>
@@ -209,7 +301,7 @@ public interface IManageCommand
         Delete = 4,
         Tags = 5,
     }
-    
+
     // An all-optional DTO for [FromForm] fails for ASP.NET Minimal (https://github.com/dotnet/aspnetcore/issues/56234)
     // so do the form parsing dance ourselves.
     internal static Either<ArgumentException, IManageCommand> FromForm(IFormCollection form, FormFrom formId)
@@ -221,7 +313,7 @@ public interface IManageCommand
                 if (string.IsNullOrWhiteSpace(newName))
                     return new ArgumentException("missing or invalid parameter: newname");
                 return new Rename(newName);
-        
+
             case FormFrom.Tags:
                 var visibility = (string?)form["visibility"] switch
                 {
@@ -235,7 +327,7 @@ public interface IManageCommand
                     Tags = ((string?)form["tags"])
                            ?.Split(" ")
                            .Select(Contents.ComputeSlugName)
-                           .Where(s => !forbidTags.Contains(s)) 
+                           .Where(s => !forbidTags.Contains(s))
                         ?? []
                 };
                 return new SetTags(newTags);
@@ -250,11 +342,11 @@ public interface IManageCommand
                 if (!confirmDelete)
                     return new ArgumentException("missing or invalid parameter: delete confirmation");
                 return new Delete();
-            default: 
+            default:
                 UnexpectedEnumValueException.VerifyOrThrow(formId);
                 throw new ArgumentOutOfRangeException(nameof(formId), $"unhandled form id {formId}");
         }
     }
 
-    public record struct Stats(PostTags Tags, IEnumerable<IRevision> Revisions);
+    public record struct Stats(PostTags Tags, IEnumerable<IRevisionWithAuthor> Revisions);
 }

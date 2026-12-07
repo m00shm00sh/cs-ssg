@@ -1,7 +1,7 @@
 ﻿namespace CsSsg.Src.Db;
 
-public class Medium 
-    : IIdTable, IHasAuthorAndSlug, IHasTag<MediaTag>, IUsesRowVersion, IHasRevision<MediaRevision>,
+public class Medium
+    : IIdTable, IHasAuthorAndSlug, IHasTag<MediaTag>, IUsesRowVersion, IHasRevisionWithAuthor<MediaRevision>,
         IHasTagHistory<MediaTagHistory, MediaTagHistoryItem>
 {
     public Guid Id { get; set; }
@@ -21,9 +21,9 @@ public class Medium
     public Guid? LatestRevisionAuthorId { get; set; }
 
     public int NumberOfRevisions { get; set; }
-    
+
     public uint RowVersion { get; set; }
-    
+
     public virtual User Author { get; set; } = null!;
 
     public virtual MediaRevision? LatestContentRevision { get; set; }
@@ -33,6 +33,6 @@ public class Medium
     public virtual ICollection<MediaRevision> ContentRevisions { get; set; } = new List<MediaRevision>();
 
     public virtual ICollection<MediaTag> Tags { get; set; } = new List<MediaTag>();
-    
+
     public virtual ICollection<MediaTagHistory> TagHistories { get; set; } = new List<MediaTagHistory>();
 }

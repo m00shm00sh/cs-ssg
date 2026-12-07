@@ -22,7 +22,8 @@ internal static class AuthenticationExtensions
         { RoleNamespace.Search, "search" },
         { RoleNamespace.View, "read" },
         { RoleNamespace.Edit, "write" },
-        { RoleNamespace.Special, "special" }
+        { RoleNamespace.Special, "special" },
+        { RoleNamespace.EditComment, "edit-comment" }
     }.ToFrozenDictionary();
     
     private static readonly FrozenDictionary<string, RoleNamespace> TagMapB =

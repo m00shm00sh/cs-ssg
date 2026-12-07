@@ -6,7 +6,7 @@ namespace CsSsg.Src.Slices.ViewModels.Post;
 public record ManageEntry(
     PostLayout Header,
     string SlugName, string Title, int Size,
-    IEnumerable<IRevision> Revisions,
+    IEnumerable<IRevisionWithAuthor> Revisions,
     ManageEntry.EditMetadataActionLinks? EditMetadata)
 {
     public record EditMetadataActionLinks(

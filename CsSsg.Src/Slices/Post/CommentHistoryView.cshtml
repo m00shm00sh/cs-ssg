@@ -1,0 +1,23 @@
+@inherits RazorSlice<CommentHistory>
+@implements IUsesLayout<_PostLayout, PostLayout>
+
+<div class="hcenter">
+    <h1>Comment history</h1>
+    <h2><a href="@Model.PostLink">@Model.PostLink</a></h2>
+</div>
+
+<ul class="comment-history">
+    @foreach (var revision in Model.Revisions)
+    {
+        <li class="revision-entry">
+            <div class="revision-number">Revision @revision.Number</div>
+            <div class="revision-common">Created: @revision.Created.ToString("yyyy-MM-dd HH:mm:ss")</div>
+            <div class="comment-contents">@revision.Contents</div>
+        </li>
+    }
+</ul>
+
+@functions
+{
+    public PostLayout LayoutModel => Model.Header with { Title = "Comment history" };
+}

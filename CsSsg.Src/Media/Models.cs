@@ -22,8 +22,8 @@ public readonly record struct Entry(
     string Slug, string ContentType, long Size,
     string AuthorHandle, DateTimeOffset LastModified,
     AccessLevel AccessLevel, Guid AuthorId, IReadOnlyCollection<string> Tags,
-    int RevisionCount, IEnumerable<IRevision> Revisions
-) : IHasTags, IHasRevisionList, IHasRevisions
+    int RevisionCount, IEnumerable<IRevisionWithAuthor> Revisions
+) : IHasTags, IHasRevisionList, IHasRevisionsWithAuthor
 {
     /// Computes slug (link) name from filename
     public static string SlugifyFilename(string fileName)
@@ -42,7 +42,7 @@ public readonly record struct Revision(
     int Number,
     string ContentType, long Size,
     string AuthorHandle, DateTimeOffset Created
-) : IRevision;
+) : IRevisionWithAuthor;
 
 /// <summary>
 /// Media contents. Contains metadata and location.
@@ -50,4 +50,4 @@ public readonly record struct Revision(
 public readonly record struct Object(string ContentType, string ContentLocation, long Size,
     DateTimeOffset? LastModified = null);
 
-public record struct Stats(string ContentType, long Size, PostTags Tags, IEnumerable<IRevision> Revisions);
+public record struct Stats(string ContentType, long Size, PostTags Tags, IEnumerable<IRevisionWithAuthor> Revisions);

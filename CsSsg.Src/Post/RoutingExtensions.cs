@@ -21,6 +21,14 @@ namespace CsSsg.Src.Post;
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static partial class RoutingExtensions
 {
+    internal const string COMMENTS_SUFFIX = "/comments";
+    internal const string COMMENT_ID_SUFFIX = COMMENTS_SUFFIX + "/{commentId:guid}";
+    internal const string COMMENT_EDIT_SUFFIX = "/edit";
+    internal const string COMMENT_REPLY_SUFFIX = "/reply";
+    internal const string COMMENT_REVISIONS_SUFFIX = "/revisions";
+    internal const string COMMENT_REDACT_SUFFIX = "/redact";
+    internal const string COMMENT_DELETE_SUFFIX = "/delete";
+
     extension(WebApplication app)
     {
         public void AddBlogRoutes(Features featureFlags, string apiPrefix)
@@ -34,12 +42,15 @@ internal static partial class RoutingExtensions
     {
         internal static string HtmlBodyKey(string name, int revision)
             => _maybeAppendRevision($"html.body/{name}", revision);
-        
+
         internal static string MarkdownContentsKey(string name, int revision)
             => _maybeAppendRevision($"md/{name}", revision);
-        
+
         internal static string RevisionsKey(string name)
             => $"post.revisions/{name}";
+
+        internal static string CommentRevisionsKey(Guid commentId)
+            => $"post.comment.revisions/{commentId}";
 
         private static string _maybeAppendRevision(string s, int revision)
             => revision > 0 ? $"{s}@{revision}" : s;
@@ -55,9 +66,10 @@ internal static partial class RoutingExtensions
             var flagXtags = xTags.Count > 0 ? ";xtags=" + string.Join(":", xTags) : "";
             return $"listing/{uid}{flagUser}{flagPub}{flagXtags};{dateUtc};{limit}";
         }
-        
+
         internal static readonly string[] HtmlBodyTags = ["html"];
         internal static readonly string[] MarkdownContentTags = ["md"];
+        internal static readonly string[] CommentRevisionTags = ["post.comment.revisions"];
         internal static List<string> ListingTags(Guid? uid, bool isPublic)
         {
             List<string> tags = [];
@@ -77,10 +89,10 @@ internal static partial class RoutingExtensions
     /// <param name="token">async cancellation token</param>
     /// <param name="revision">optional revision number</param>
     /// <returns>the rendered contents, otherwise the <see cref="Failure"/> that prevented the fetch</returns>
-    public static async Task<Either<Failure, Contents>> DoGetRenderedBlogEntryForNameAsync(string name,
+    public static async Task<Either<Failure, PostContents>> DoGetRenderedBlogEntryForNameAsync(string name,
         ConcurrencyToken cToken, AppDbContext repo, IFusionCache cache, CancellationToken token, int revision = 0)
     {
-        var entry = await cache.GetOrSetAsync<Either<Failure, Contents>>(
+        var entry = await cache.GetOrSetAsync<Either<Failure, PostContents>>(
             CacheHelpers.HtmlBodyKey(name, revision), async (ctx, _) =>
         {
             var contents = await FetchMarkdownAsync(name, cToken, repo, cache, token, revision);
@@ -112,14 +124,14 @@ internal static partial class RoutingExtensions
             return f;
         RoutingLogging.LogUpdater_CommitBySlugName(logger, name);
         await _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token);
-        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger, "updater", 
+        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger, "updater",
             name, uid, isPublic);
         await cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token);
         return Option<Failure>.None;
     }
-    
+
     /// <summary>
-    /// Creates a new post, resolving duplicate slug name if applicable. 
+    /// Creates a new post, resolving duplicate slug name if applicable.
     /// </summary>
     /// <param name="cEntry">new contents</param>
     /// <param name="uid">author id</param>
@@ -194,7 +206,7 @@ internal static partial class RoutingExtensions
         RoutingLogging.LogSubmitManage_RenameBySlug(logger, name, uid, newSlug);
         var renameResult = await repo.UpdateSlugAsync(uid, name, newSlug, cToken, token);
         RoutingLogging.LogSubmitManage_RenameResultByStatus(logger, renameResult);
-        
+
         if (renameResult.IsRight)
             // invalidate cache entries related to old name
             await Task.WhenAll(
@@ -224,13 +236,15 @@ internal static partial class RoutingExtensions
         RoutingLogging.LogSubmitManage_ChangeTagsBySlug(logger, name, uid, newTags);
         var changeTagsResult = await repo.UpdatePermissionsAsync(uid, name, newTags, cToken, token);
         RoutingLogging.LogSubmitManage_ChangeTagsResultByStatus(logger, changeTagsResult);
-        
+
         if (changeTagsResult.IsNone)
         {
             await Task.WhenAll(
                 ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache, ContentAccessFilterConfig,
                     "manager:chperm", name, token).AsTask(),
-                cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
+                cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                    "manager:chperm", name, token));
             if (newTags.Visibility != IManageCommand.PostVisibility.Public)
             {
                 await Task.WhenAll(
@@ -243,7 +257,7 @@ internal static partial class RoutingExtensions
         }
         return changeTagsResult;
     }
-   
+
     /// <summary>
     /// Submits a change of author for a post.
     /// </summary>
@@ -271,6 +285,9 @@ internal static partial class RoutingExtensions
         if (changeAuthorResult.IsRight)
         {
             var newAuthorId = (Guid)changeAuthorResult.Case;
+            // author changes affect comment access even on public posts (the new author gains full control)
+            await IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                "manager:chauthor", name, token);
             // we only need to invalidate the perms and listing caches if author changes for private post
             if (!isPublic)
             {
@@ -288,7 +305,7 @@ internal static partial class RoutingExtensions
         }
         return changeAuthorResult;
     }
-    
+
     /// <summary>
     /// Submits a deletion request for a post.
     /// </summary>
@@ -314,12 +331,12 @@ internal static partial class RoutingExtensions
             RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger,
                 "manager:delete", name, uid, false);
             await Task.WhenAll(
-                await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache, 
+                await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache,
                     ContentAccessFilterConfig, "manager:delete", name, token)
                     .AsTask(),
                 cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token)
                     .AsTask(),
-                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache, 
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache,
                     ContentAccessFilterConfig, "manager:delete", token),
                 _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token, true)
             );
@@ -327,7 +344,7 @@ internal static partial class RoutingExtensions
         });
         return execDeleteResult;
     }
-    
+
     // the HtmlApi and JsonApi versions differ only in terms of output rendering and have the same logic in the middle
     // so wrap the unified path in a function and capture the output transformer
     // Query parameters accepted by the returned function:
@@ -359,7 +376,7 @@ internal static partial class RoutingExtensions
                 ? DateTime.UtcNow
                 : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
             xtags ??= [];
-        
+
             var flags = default(ListingFilter);
             // anon -> public
             if (uid == Guid.Empty)
@@ -384,9 +401,9 @@ internal static partial class RoutingExtensions
                 repo, cache, token, xtags);
             return renderer(listing, uid);
         };
-        
+
     /// <summary>
-    /// Lists the content entries available for the given user. 
+    /// Lists the content entries available for the given user.
     /// </summary>
     /// <param name="user">user identity (null for anonymous)</param>
     /// <param name="flags">fetch filter (see <see cref="ListingFilter"/>)</param>
@@ -405,14 +422,14 @@ internal static partial class RoutingExtensions
         xTags ??= [];
         for (var i = 0; i < xTags.Count; i++)
             xTags[i] = xTags[i].ToLower();
-        
+
         var listing = await cache.GetOrSetAsync(
             CacheHelpers.ListingKey(user.TryGetUid(), flags, beforeOrAtUtc, limit, xTags),
             _ => repo.GetAvailableContentAsync(user, flags, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(user.TryGetUid(), true), token: token);
         return listing;
     }
-   
+
     /// <summary>
     /// Lists the revision metadata for slug.
     /// </summary>
@@ -422,11 +439,11 @@ internal static partial class RoutingExtensions
     /// <param name="cache">shared cache</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>an enumerable of revisions</returns>
-    public static async Task<Either<Failure, IEnumerable<IRevision>>> DoGetRevisionsForContentAsync(
+    public static async Task<Either<Failure, IEnumerable<IRevisionWithAuthor>>> DoGetRevisionsForContentAsync(
         string name, ConcurrencyToken cToken,
         AppDbContext repo, IFusionCache cache, CancellationToken token)
     {
-        var repos = await cache.GetOrSetAsync<Either<Failure, IEnumerable<IRevision>>>(
+        var repos = await cache.GetOrSetAsync<Either<Failure, IEnumerable<IRevisionWithAuthor>>>(
             CacheHelpers.RevisionsKey(name), async (ctx, _) =>
             {
                 var result = await repo.GetRevisionsForContentAsync(name, cToken, token);
@@ -435,7 +452,186 @@ internal static partial class RoutingExtensions
                 return result;
             },
             token: token);
-        return repos;   
+        return repos;
+    }
+
+    /// <summary>
+    /// Creates a comment on a post.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="uid">comment author id</param>
+    /// <param name="request">comment request</param>
+    /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cache">shared cache</param>
+    /// <param name="logger">routing class logger</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>the inserted comment id, or the <see cref="Failure"/> that prevented the insert</returns>
+    public static async Task<Either<Failure, Guid>> DoSubmitCommentCreationAsync(
+        string name, Guid uid, CommentRequest request, bool isPublic, ConcurrencyToken cToken,
+        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitComment_Create(logger, name, uid);
+        var result = await repo.CreateCommentAsync(uid, request, cToken, token);
+        RoutingLogging.LogSubmitComment_CreateResult(logger, result);
+        if (result.IsRight)
+            await _clearCommentCachesAsync(cache, logger, name, uid, isPublic, token);
+        return result;
+    }
+
+    /// <summary>
+    /// Creates a comment (or reply) on the post identified by slug.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="uid">comment author id</param>
+    /// <param name="inReplyToId">parent comment id, or <c>null</c> for a root comment</param>
+    /// <param name="contents">comment markdown</param>
+    /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cache">shared cache</param>
+    /// <param name="logger">routing class logger</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>the inserted comment id, or the <see cref="Failure"/> that prevented the insert</returns>
+    public static async Task<Either<Failure, Guid>> DoSubmitCommentCreationAsync(
+        string name, Guid uid, Guid? inReplyToId, string contents, bool isPublic, ConcurrencyToken cToken,
+        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitComment_Create(logger, name, uid);
+        var result = await repo.CreateCommentAsync(name, uid, inReplyToId, contents, cToken, token);
+        RoutingLogging.LogSubmitComment_CreateResult(logger, result);
+        if (result.IsRight)
+            await _clearCommentCachesAsync(cache, logger, name, uid, isPublic, token);
+        return result;
+    }
+
+    /// <summary>
+    /// Updates the contents of a comment.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="uid">comment editor id</param>
+    /// <param name="request">comment edit request</param>
+    /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cache">shared cache</param>
+    /// <param name="logger">routing class logger</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+    public static async Task<Option<Failure>> DoSubmitCommentEditAsync(
+        string name, Guid uid, CommentEditRequest request, bool isPublic, ConcurrencyToken cToken,
+        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitComment_Edit(logger, name, uid);
+        var result = await repo.UpdateCommentAsync(name, request, cToken, token);
+        RoutingLogging.LogSubmitComment_EditResult(logger, result);
+        if (result.IsNone)
+            await _clearCommentCachesAsync(cache, logger, name, uid, isPublic, token);
+        return result;
+    }
+
+    /// <summary>
+    /// Checks whether the given request may perform an action on a comment.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="commentId">comment id</param>
+    /// <param name="required">required per-comment permission</param>
+    /// <param name="accessContext">request's per-comment access context</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns><see cref="Option{T}.None"/> if permitted, otherwise the failure to return</returns>
+    public static async Task<Option<Failure>> CheckCommentAccessAsync(string name, Guid commentId,
+        CommentAccessLevel required, CommentsAccessContext accessContext, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        var info = await repo.GetCommentAccessInfoAsync(name, commentId, cToken, token);
+        return info.Match(
+            i => accessContext.GetAccessLevel(i.AuthorId, i.IsRedacted).HasFlag(required)
+                ? Option<Failure>.None
+                : Failure.NotPermitted,
+            f => f);
+    }
+
+    /// <summary>
+    /// Fetches the revision history of a comment.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="commentId">comment id</param>
+    /// <param name="accessContext">request's per-comment access context</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cache">shared cache</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>the comment's revisions, or the <see cref="Failure"/> that prevented the fetch</returns>
+    public static async Task<Either<Failure, IEnumerable<CommentRevision>>> DoGetRevisionsForCommentAsync(
+        string name, Guid commentId, CommentsAccessContext accessContext, ConcurrencyToken cToken, AppDbContext repo,
+        IFusionCache cache, CancellationToken token)
+    {
+        // redacted history is per-user, so gate before looking at the user-independent revision cache
+        var accessFailure = await repo.CheckCommentHistoryAccessAsync(name, commentId, accessContext, cToken, token);
+        if (accessFailure.ToNullable() is { } failure)
+            return failure;
+
+        var result = await cache.GetOrSetAsync<Either<Failure, IEnumerable<CommentRevision>>>(
+            CacheHelpers.CommentRevisionsKey(commentId), async (ctx, _) =>
+            {
+                var revisions = await repo.GetHistoryForCommentAsync(commentId, cToken, token);
+                if (revisions.Match(_ => false, f => f == Failure.Conflict))
+                    _skipCacheWrite(ctx.Options);
+                return revisions;
+            },
+            tags: CacheHelpers.CommentRevisionTags, token: token);
+        return result;
+    }
+
+    /// <summary>
+    /// Redacts a comment by replacing its contents.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="uid">redactor id</param>
+    /// <param name="commentId">comment id</param>
+    /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cache">shared cache</param>
+    /// <param name="logger">routing class logger</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+    public static Task<Option<Failure>> DoSubmitRedactCommentAsync(
+        string name, Guid uid, Guid commentId, bool isPublic, ConcurrencyToken cToken,
+        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitComment_Redact(logger, name, uid, commentId);
+        return DoSubmitCommentEditAsync(name, uid,
+            new CommentEditRequest(commentId, REDACTED_COMMENT_CONTENTS, IsRedaction: true), isPublic, cToken,
+            repo, cache, logger, token);
+    }
+
+    /// <summary>
+    /// Deletes a comment and all comments that reply to it.
+    /// </summary>
+    /// <param name="name">slug name of the post</param>
+    /// <param name="uid">deleter id</param>
+    /// <param name="commentId">comment id</param>
+    /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cache">shared cache</param>
+    /// <param name="logger">routing class logger</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+    public static async Task<Option<Failure>> DoDeleteCommentAsync(
+        string name, Guid uid, Guid commentId, bool isPublic, ConcurrencyToken cToken,
+        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitComment_Delete(logger, name, uid, commentId);
+        var result = await repo.DeleteCommentAsync(name, commentId, cToken, token);
+        RoutingLogging.LogSubmitComment_DeleteResult(logger, result);
+        if (result.IsNone)
+            await _clearCommentCachesAsync(cache, logger, name, uid, isPublic, token);
+        return result;
     }
 
     /// <summary>
@@ -448,13 +644,13 @@ internal static partial class RoutingExtensions
     /// <param name="token">async cancellation token</param>
     /// <param name="revision">optional revision number</param>
     /// <returns>the contents, or the <see cref="Failure"/> that prevented the fetch</returns>
-    public static Task<Either<Failure, Contents>> FetchMarkdownAsync(string? name, ConcurrencyToken cToken,
+    public static Task<Either<Failure, PostContents>> FetchMarkdownAsync(string? name, ConcurrencyToken cToken,
         AppDbContext repo, IFusionCache cache, CancellationToken token, int revision = 0)
     {
         if (name is null)
-            return Task.FromResult<Either<Failure, Contents>>(Failure.NotFound);
+            return Task.FromResult<Either<Failure, PostContents>>(Failure.NotFound);
 
-        return cache.GetOrSetAsync<Either<Failure, Contents>>(
+        return cache.GetOrSetAsync<Either<Failure, PostContents>>(
             CacheHelpers.MarkdownContentsKey(name, revision), async (ctx, _) =>
         {
             var contents = await repo.GetContentAsync(name, cToken, token, revision);
@@ -482,15 +678,33 @@ internal static partial class RoutingExtensions
         RoutingLogging.LogContentCacher_ClearForSlug(logger, name);
         await Task.WhenAll(
             cache.RemoveAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token).AsTask(),
-            cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
+            cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+            IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                "content:clear", name, token));
         if (!dup)
-            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache, 
+            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache,
                 ContentAccessFilterConfig, "insert", name, token);
         await cache.RemoveAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token);
         if (clearRevisions)
             await cache.RemoveByTagAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token);
     }
-   
+
+    /// <summary>
+    /// Invalidates caches affected by a comment change: the slug's rendered/markdown contents and listing counts,
+    /// plus all cached comment revision histories (edits and deletes can affect reply-chain histories).
+    /// </summary>
+    private static async Task _clearCommentCachesAsync(IFusionCache cache, ILogger<Routing> logger,
+        string name, Guid uid, bool isPublic, CancellationToken token)
+    {
+        RoutingLogging.LogContentCacher_ClearForSlug(logger, name);
+        await Task.WhenAll(
+            cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token).AsTask(),
+            cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token).AsTask(),
+            cache.RemoveByTagAsync(CacheHelpers.CommentRevisionTags, token: token).AsTask(),
+            IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(logger, cache, IfModifiedSinceConfig,
+                "comment:change", name, token));
+    }
+
     extension(Contents contents)
     {
         private Contents RenderHtml() => contents with
@@ -498,20 +712,39 @@ internal static partial class RoutingExtensions
             Body = MarkdownHandler.RenderMarkdownToHtmlArticle(contents.Body)
         };
     }
+
+    extension(PostContents contentsWithComments)
+    {
+        private PostContents RenderHtml()
+        {
+            return contentsWithComments with
+            {
+                Body = MarkdownHandler.RenderMarkdownToHtmlArticle(contentsWithComments.Body),
+                Comments = new CommentTree(
+                    contentsWithComments.Comments.Roots.Select(RenderComment).ToList())
+            };
+
+            static Comment RenderComment(Comment comment) => comment with
+            {
+                LatestContents = MarkdownHandler.RenderMarkdownToHtmlArticle(comment.LatestContents),
+                Replies = [.. comment.Replies.Select(RenderComment)]
+            };
+        }
+    }
 }
 
 internal static partial class RoutingLogging
 {
     [LoggerMessage(LogLevel.Debug, "content cacher: set slug {name}")]
     internal static partial void LogContentCacher_SetForSlug(ILogger<Routing> logger, string name);
-    
+
     [LoggerMessage(LogLevel.Debug, "content cacher: clear slug {name}")]
     internal static partial void LogContentCacher_ClearForSlug(ILogger<Routing> logger, string name);
-    
+
     [LoggerMessage(LogLevel.Debug, "{context}: slug {name}: invalidate cache: uid={uid} public={isPublic}")]
-    internal static partial void LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(ILogger<Routing> logger, 
+    internal static partial void LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(ILogger<Routing> logger,
         string context, string name, Guid uid, bool isPublic);
-   
+
     [LoggerMessage(LogLevel.Information, "updater: commit slug {name}")]
     internal static partial void LogUpdater_CommitBySlugName(ILogger<Routing> logger, string name);
 
@@ -520,7 +753,7 @@ internal static partial class RoutingLogging
         string title, Guid uid);
 
     [LoggerMessage(LogLevel.Debug, "insert result: {insertStatus}")]
-    internal static partial void LogSubmitNew_InsertResultByStatus(ILogger<Routing> logger, 
+    internal static partial void LogSubmitNew_InsertResultByStatus(ILogger<Routing> logger,
         Either<Failure, InsertResult> insertStatus);
 
     [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: rename to {newName}")]
@@ -534,7 +767,7 @@ internal static partial class RoutingLogging
     [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: change tags to {newTags}")]
     internal static partial void LogSubmitManage_ChangeTagsBySlug(ILogger<Routing> logger,
         string name, Guid uid, IManageCommand.PostTags newTags);
-    
+
     [LoggerMessage(LogLevel.Debug, "change permission result: {status}")]
     internal static partial void LogSubmitManage_ChangeTagsResultByStatus(ILogger<Routing> logger,
         Option<Failure> status);
@@ -542,16 +775,40 @@ internal static partial class RoutingLogging
     [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: change owner to email={newAuthor}")]
     internal static partial void LogSubmitManage_ChangeAuthorBySlug(ILogger<Routing> logger,
         string name, Guid uid, string newAuthor);
-    
+
     [LoggerMessage(LogLevel.Debug, "change author result: {authorResult}")]
     internal static partial void LogSubmitManage_ChangeAuthorResultByStatus(ILogger<Routing> logger,
         Either<Failure, Guid> authorResult);
-    
+
     [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: execute delete")]
     internal static partial void LogSubmitManage_ExecuteDeleteForSlug(ILogger<Routing> logger, string name, Guid uid);
-    
+
     [LoggerMessage(LogLevel.Debug, "delete result: {status}")]
     internal static partial void LogSubmitManage_DeleteResultByStatus(ILogger<Routing> logger, Option<Failure> status);
+
+    [LoggerMessage(LogLevel.Information, "comment: slug {name}: uid={uid}: create")]
+    internal static partial void LogSubmitComment_Create(ILogger<Routing> logger, string name, Guid uid);
+
+    [LoggerMessage(LogLevel.Debug, "comment create result: {status}")]
+    internal static partial void LogSubmitComment_CreateResult(ILogger<Routing> logger,
+        Either<Failure, Guid> status);
+
+    [LoggerMessage(LogLevel.Information, "comment: slug {name}: uid={uid}: edit")]
+    internal static partial void LogSubmitComment_Edit(ILogger<Routing> logger, string name, Guid uid);
+
+    [LoggerMessage(LogLevel.Debug, "comment edit result: {status}")]
+    internal static partial void LogSubmitComment_EditResult(ILogger<Routing> logger, Option<Failure> status);
+
+    [LoggerMessage(LogLevel.Information, "comment: slug {name}: uid={uid}: redact comment {commentId}")]
+    internal static partial void LogSubmitComment_Redact(ILogger<Routing> logger, string name, Guid uid,
+        Guid commentId);
+
+    [LoggerMessage(LogLevel.Information, "comment: slug {name}: uid={uid}: delete comment {commentId}")]
+    internal static partial void LogSubmitComment_Delete(ILogger<Routing> logger, string name, Guid uid,
+        Guid commentId);
+
+    [LoggerMessage(LogLevel.Debug, "comment delete result: {status}")]
+    internal static partial void LogSubmitComment_DeleteResult(ILogger<Routing> logger, Option<Failure> status);
 }
 
 /// <summary>

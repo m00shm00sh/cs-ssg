@@ -16,7 +16,7 @@ using Revision = CsSsg.Src.Media.Revision;
 using Routing = CsSsg.Src.Media.Routing;
 using static CsSsg.Src.Media.RoutingExtensionsImpl;
 using static CsSsg.Src.Post.IManageCommand;
-using IRevision = CsSsg.Src.Post.IRevision;
+using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;

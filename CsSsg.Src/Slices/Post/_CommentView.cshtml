@@ -1,0 +1,85 @@
+@inherits RazorSlice<CommentView>
+@using CsSsg.Src.Filters
+
+<li id="comment-@Model.Id" class="comment">
+    <div class="comment-header">
+        <b>@Model.AuthorHandle</b>
+        <span class="comment-timestamp">@Model.LastModified.ToString("yyyy-MM-dd HH:mm:ss")</span>
+    </div>
+
+    @if (Model.IsEditing)
+    {
+        <form method="post" action="@Model.EditAction">
+            <textarea name="contents" class="wideinput" cols="64" rows="6">@Model.EditContents</textarea>
+            <input type="hidden" name="@(Model.Antiforgery.FormFieldName)" value="@(Model.Antiforgery.RequestToken)"/>
+            <div class="hcenter">
+                <input type="submit" value="Save"/>
+            </div>
+        </form>
+    }
+    else if (Model.IsRedacted)
+    {
+        <div class="comment-redacted"><em>[redacted]</em></div>
+    }
+    else
+    {
+        <div class="comment-contents">@Model.Contents</div>
+    }
+
+    <div class="comment-actions">
+        <form method="get">
+            @if (Model.EditAction is not null && !Model.IsEditing)
+            {
+                <input type="submit" value="Edit" formaction="@Model.EditAction" formmethod="get"/>
+            }
+            @if (Model.ReplyAction is not null && !Model.IsReplying)
+            {
+                <input type="submit" value="Reply" formaction="@Model.ReplyAction" formmethod="get"/>
+            }
+            @if (Model.HistoryLink is not null)
+            {
+                <input type="submit" value="History" formaction="@Model.HistoryLink" formmethod="get"/>
+            }
+        </form>
+        @if (Model.RedactAction is not null || Model.DeleteAction is not null)
+        {
+            <form method="post">
+                <input type="hidden" name="@(Model.Antiforgery.FormFieldName)" value="@(Model.Antiforgery.RequestToken)"/>
+                @if (Model.RedactAction is not null)
+                {
+                    <input type="submit" value="Redact" formaction="@Model.RedactAction" formmethod="post"/>
+                }
+                @if (Model.DeleteAction is not null)
+                {
+                    <label for="delete-@Model.Id">Confirm delete</label>
+                    <input type="checkbox" id="delete-@Model.Id" name="cb_delete"/>
+                    <input type="submit" value="Delete" formaction="@Model.DeleteAction" formmethod="post"/>
+                }
+            </form>
+        }
+    </div>
+
+    @if (Model.IsReplying)
+    {
+        <form method="post" action="@Model.ReplyAction">
+            <div class="hcenter">
+                <label for="reply-@Model.Id">Reply</label>
+            </div>
+            <textarea id="reply-@Model.Id" name="contents" class="wideinput" cols="64" rows="4"></textarea>
+            <input type="hidden" name="@(Model.Antiforgery.FormFieldName)" value="@(Model.Antiforgery.RequestToken)"/>
+            <div class="hcenter">
+                <input type="submit" value="Reply"/>
+            </div>
+        </form>
+    }
+
+    @if (Model.Replies.Count > 0)
+    {
+        <ul class="comment-replies">
+            @foreach (var reply in Model.Replies)
+            {
+                @await RenderPartialAsync(_CommentView.Create(reply))
+            }
+        </ul>
+    }
+</li>

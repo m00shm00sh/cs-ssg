@@ -1,6 +1,6 @@
 ﻿namespace CsSsg.Src.Db;
 
-public class PostRevision : IRevision
+public class PostRevision : IRevisionWithAuthor
 {
     public Guid Id { get; set; }
 

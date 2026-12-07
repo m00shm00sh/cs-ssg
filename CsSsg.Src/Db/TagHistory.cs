@@ -9,7 +9,7 @@ public interface ITagHistoryItem
     public Guid Hist { get; set; }
 }
 
-public interface ITagHistory<TTagHistoryItem> : IRevision
+public interface ITagHistory<TTagHistoryItem> : IRevisionWithAuthor
     where TTagHistoryItem : ITagHistoryItem
 {
     public ICollection<TTagHistoryItem> Items { get; set; }

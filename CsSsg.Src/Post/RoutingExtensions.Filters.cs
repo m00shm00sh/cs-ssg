@@ -8,9 +8,7 @@ internal static class FilterConfigurationExtensions
     internal static readonly ContentAccessPermissionFilterConfigurator ContentAccessFilterConfig = new("post",
         async (db, slug, token) =>
             await db.GetPermissionsForContentAsync(slug, token));
-    
-    
-    
+
     internal static readonly WritePermissionFilterConfigurator WriteFilterConfig = new("post",
         (db, user, token) =>
         {
@@ -29,7 +27,10 @@ internal static class FilterConfigurationExtensions
         async (db, slug, token) =>
             (await db.GetModifyTimeAsync(slug, token)).ToNullable()
     );
-    
+
+    internal static readonly CommentsAccessPermissionFilterConfigurator CommentsAccessFilterConfig = new("post",
+        CommentsAccessPermissionsLevelExtensions.GetAccessContextAsync);
+
     extension(RouteHandlerBuilder route)
     {
         internal RouteHandlerBuilder AddContentAccessPermissionsFilter()
@@ -38,14 +39,21 @@ internal static class FilterConfigurationExtensions
             route.AddEndpointFilter<ContentAccessPermissionFilter>();
             return route;
         }
-        
+
         internal RouteHandlerBuilder AddWritePermissionsFilter()
         {
             route.AddEndpointFilter(WriteFilterConfig);
             route.AddEndpointFilter<WritePermissionFilter>();
             return route;
         }
-        
+
+        internal RouteHandlerBuilder AddCommentsAccessPermissionsFilter()
+        {
+            route.AddEndpointFilter(CommentsAccessFilterConfig);
+            route.AddEndpointFilter<CommentsAccessPermissionFilter>();
+            return route;
+        }
+
         internal RouteHandlerBuilder AddWriteMetadataPermissionsFilter()
         {
             route.AddEndpointFilter(WriteMetadataFilterConfig);
@@ -53,9 +61,12 @@ internal static class FilterConfigurationExtensions
             return route;
         }
 
-        internal RouteHandlerBuilder AddIfModifiedSinceFilter()
+        internal RouteHandlerBuilder AddIfModifiedSinceFilter(bool variesByAuthentication = false)
         {
-            route.AddEndpointFilter(IfModifiedSinceConfig);
+            var config = variesByAuthentication
+                ? IfModifiedSinceConfig with { VariesByAuthentication = true }
+                : IfModifiedSinceConfig;
+            route.AddEndpointFilter(config);
             route.AddEndpointFilter<IfModifiedSinceFilter>();
             return route;
         }
