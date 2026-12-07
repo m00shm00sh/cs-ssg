@@ -36,7 +36,7 @@ public partial class ApiTests
     {
         var response = await _client.ApiPostJsonWithBearerAsync(
             $"/blog/{slug}/comments/{parentId}/reply", bearer, new CommentContents(contents),
-            token: TestContext.Current.CancellationToken);
+                token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return await response.ReadAsJsonAsync<Guid>(TestContext.Current.CancellationToken);
     }
@@ -71,7 +71,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment()
     {
-        var (author, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (author, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
 
         _logger.LogInformation("Create a root comment");
@@ -93,7 +93,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
 
         var response = await _client.ApiPostJsonAsync($"/blog/{slug}/comments",
@@ -104,7 +104,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ForMissingPost_ReturnsNotFound()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         var response = await _client.ApiPostJsonWithBearerAsync("/blog/missing-post/comments", token,
             new CommentContents("root"), token: TestContext.Current.CancellationToken);
@@ -114,7 +114,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenReply()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var rootId = await _createRootCommentAsync(token, slug, "root");
 
@@ -143,7 +143,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var commentId = await _createRootCommentAsync(token, slug, "root");
 
@@ -164,7 +164,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditIt_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var commentId = await _createRootCommentAsync(token, slug, "root");
 
@@ -176,7 +176,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditMissing_Fails()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
 
         var response = await _editCommentAsync(token, slug, Guid.NewGuid(), "edited");
@@ -186,7 +186,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditThroughWrongPost_Fails()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var otherSlug = await _createCommentablePostAsync(token);
         var commentId = await _createRootCommentAsync(token, slug, "root");
@@ -212,14 +212,13 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_Reply_FailsWhenParentBelongsToAnotherPost()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var otherSlug = await _createCommentablePostAsync(token);
         var rootId = await _createRootCommentAsync(token, slug, "root");
 
         var response = await _client.ApiPostJsonWithBearerAsync(
-            $"/blog/{otherSlug}/comments/{rootId}/reply", token, new CommentContents("cross-post reply"),
-            token: TestContext.Current.CancellationToken);
+            $"/blog/{otherSlug}/comments/{rootId}/reply", token, new CommentContents("cross-post reply"), token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -230,7 +229,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenRedactIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var commentId = await _createRootCommentAsync(token, slug, "secret");
 
@@ -248,7 +247,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenRedactIt_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var commentId = await _createRootCommentAsync(token, slug, "secret");
 
@@ -260,7 +259,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenDeleteIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var commentId = await _createRootCommentAsync(token, slug, "root");
 
@@ -277,7 +276,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenDeleteIt_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
         var commentId = await _createRootCommentAsync(token, slug, "root");
 
@@ -289,7 +288,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenDeleteMissing_Fails()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(token);
 
         var response = await _deleteCommentAsync(token, slug, Guid.NewGuid());
@@ -303,9 +302,9 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenCommentByOtherUser_Permissions()
     {
-        var (_, ownerToken) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterToken) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, strangerToken) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerToken) = await _nextSignedUpUserAsync();
+        var (_, commenterToken) = await _nextSignedUpUserAsync();
+        var (_, strangerToken) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerToken);
         await _setVisibilityAsync(ownerToken, slug, PostVisibility.Unlisted);
         var rootId = await _createRootCommentAsync(commenterToken, slug, "root");
@@ -344,8 +343,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_OnPrivatePostByAnotherUser_Fails()
     {
-        var (_, ownerToken) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, strangerToken) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerToken) = await _nextSignedUpUserAsync();
+        var (_, strangerToken) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerToken);
 
         var response = await _client.ApiPostJsonWithBearerAsync($"/blog/{slug}/comments", strangerToken,
@@ -356,8 +355,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestRedactedComment_HistoryIsRestrictedToThePostOwner()
     {
-        var (_, ownerToken) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterToken) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerToken) = await _nextSignedUpUserAsync();
+        var (_, commenterToken) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerToken);
         await _setVisibilityAsync(ownerToken, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(commenterToken, slug, "secret");
@@ -373,17 +372,16 @@ public partial class ApiTests
         response = await _client.ApiGetWithOptionsAsync($"/blog/{slug}/comments/{commentId}/revisions",
             new GetOptions { Bearer = commenterToken }, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        response = await _client.ApiGetWithOptionsAsync($"/blog/{slug}/comments/{commentId}/revisions",
-            token: TestContext.Current.CancellationToken);
+        response = await _client.ApiGetWithOptionsAsync($"/blog/{slug}/comments/{commentId}/revisions", token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
     public async Task TestRedactedComment_HistoryIsReadableByCommentEditors()
     {
-        var (_, ownerToken) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterToken) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, editorToken) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerToken) = await _nextSignedUpUserAsync();
+        var (_, commenterToken) = await _nextSignedUpUserAsync();
+        var (_, editorToken) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerToken);
         await _setVisibilityAsync(ownerToken, slug, PostVisibility.Public);
         var commentId = await _createRootCommentAsync(commenterToken, slug, "secret");

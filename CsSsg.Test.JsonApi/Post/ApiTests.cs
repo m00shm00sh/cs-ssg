@@ -32,7 +32,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -44,7 +44,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenCheckListing()
     {
-        var (user, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (user, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -68,8 +68,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePosts_ThenCheckListingForUser()
     {
-        var (user1, token1) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (user2, token2) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (user1, token1) = await _nextSignedUpUserAsync();
+        var (user2, token2) = await _nextSignedUpUserAsync();
 
         var entries = await AsyncEnumerable.Range(0, 4).Select(async (i, _, _) =>
         {
@@ -78,9 +78,9 @@ public partial class ApiTests
             _logger.LogInformation("post {}: create", i);
             var title = $"Hello _{_nextPostId}";
             var response = await _client.ApiPostJsonWithBearerAsync("/blog", whichBearer,
-                new Contents(title, "# World"));
+                new Contents(title, "# World"), token: TestContext.Current.CancellationToken);
             response.EnsureSuccessStatusCode();
-            var slugName = await response.ReadAsJsonAsync<string>();
+            var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
             if (doPublic)
             {
@@ -113,8 +113,8 @@ public partial class ApiTests
             var uri = blogUrl;
             if (qUser is not null)
                 uri += "?user=" + WebUtility.UrlEncode(qUser);
-            var response = await _client.ApiGetWithOptionsAsync(uri, new GetOptions { Bearer = bearer });
-            var listing = await response.ReadAsJsonAsync<List<Entry>>();
+            var response = await _client.ApiGetWithOptionsAsync(uri, new GetOptions { Bearer = bearer }, token: TestContext.Current.CancellationToken);
+            var listing = await response.ReadAsJsonAsync<List<Entry>>(TestContext.Current.CancellationToken);
             var got = listing!.Select(s => s.Slug);
             return got.Where(entries.Contains);
         }
@@ -125,7 +125,7 @@ public partial class ApiTests
     [Theory]
     public async Task TestSignup_ThenCreatePost_ThenViewIt(bool publicFetch, HttpStatusCode expStatus)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -155,7 +155,7 @@ public partial class ApiTests
     public async Task TestSignup_ThenCreatePost_ThenViewIt_SkipsConditionally(bool publicRefetch,
         HttpStatusCode expStatus)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -181,7 +181,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenFetchAfterOutOfBandUpdate_Recovers()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -214,7 +214,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenStatsAfterOutOfBandDelete_ReturnsNotFound()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -247,7 +247,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdatePostWithoutAuth_Fails()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -264,7 +264,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -281,7 +281,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt_ThenCheckListing()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -310,7 +310,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt_ThenViewIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -334,7 +334,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt_ThenFetchRevisions()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var slugRef = RefBox.Create("");
 
         var sentData = await AsyncEnumerable.Range(1, 2).Select(async (r, _, _) =>
@@ -344,16 +344,16 @@ public partial class ApiTests
                 case 1:
                     _logger.LogInformation("Create post");
                     var post = new Contents($"Hello {_nextPostId}", "# World");
-                    var response = await _client.ApiPostJsonWithBearerAsync("/blog", token, post);
+                    var response = await _client.ApiPostJsonWithBearerAsync("/blog", token, post, token: TestContext.Current.CancellationToken);
                     response.EnsureSuccessStatusCode();
-                    var slugName = await response.ReadAsJsonAsync<string>();
+                    var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
                     slugRef.Value = slugName!;
                     return post;
                 case 2:
                     var slug = slugRef.AssertedValue(string.IsNullOrEmpty, invert: true);
                     _logger.LogInformation("Update");
                     var post2 = new Contents($"Hello {_nextPostId}", "# Universe");
-                    response = await _client.ApiPutJsonWithBearerAsync($"/blog/{slug}", token, post2);
+                    response = await _client.ApiPutJsonWithBearerAsync($"/blog/{slug}", token, post2, token: TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                     return post2;
                 default:
@@ -396,7 +396,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenGetItsStats()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -420,7 +420,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenGetItsStats_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -438,7 +438,7 @@ public partial class ApiTests
     [Theory]
     public async Task TestCreatePost_ThenChangeItsVisibility_ThenViewItsStatsPublicly(PostVisibility newVisibility)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -453,7 +453,7 @@ public partial class ApiTests
         response = await _client.ApiGetWithOptionsAsync($"/blog/{slugName}/stats", token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
-    
+
     #endregion
 
     #region Rename post tests
@@ -461,7 +461,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRenameIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -479,7 +479,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRenameIt_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -497,7 +497,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRename_ThenFetchIt_FailsForOldName()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -519,7 +519,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRenameIt_ThenViewIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -551,7 +551,7 @@ public partial class ApiTests
     [Theory]
     public async Task TestCreatePost_ThenChangeItsVisibility(PostVisibility newVisibility)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -566,7 +566,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenMakeItPublic_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -588,7 +588,7 @@ public partial class ApiTests
     [Theory]
     public async Task TestCreatePost_ThenChangeItsVisibility_ThenViewItPublicly(PostVisibility newVisibility)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -607,7 +607,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenMakeItPublic_ThenMakeItPrivateAgain()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -632,7 +632,7 @@ public partial class ApiTests
     public async Task TestCreatePost_ThenChangeItsVisibility_ThenCheckPublicListing(
         PostVisibility newVisibility, bool shouldExistInListing)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -664,7 +664,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenSetTags_ThenFilterByExtraTags()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         ICollection<string> auxTags = ["X"];
 
@@ -673,25 +673,25 @@ public partial class ApiTests
         {
             _logger.LogInformation("Create post");
             var post = new Contents($"Hello {_nextPostId}", "# World");
-            var response = await _client.ApiPostJsonWithBearerAsync("/blog", token, post);
+            var response = await _client.ApiPostJsonWithBearerAsync("/blog", token, post, token: TestContext.Current.CancellationToken);
             response.EnsureSuccessStatusCode();
-            var slugName = await response.ReadAsJsonAsync<string>();
+            var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
             if (i % 2 == 1)
             {
                 _logger.LogInformation("Change tags");
                 var cmd = new SetTags(new PostTags { Tags = auxTags });
-                response = await _client.ApiPostJsonWithBearerAsync($"/blog/{slugName}/tags", token, cmd);
+                response = await _client.ApiPostJsonWithBearerAsync($"/blog/{slugName}/tags", token, cmd, token: TestContext.Current.CancellationToken);
                 Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
             }
 
             return new { post.Title, slugName };
-        }).ToListAsync(CancellationToken.None);
+        }).ToListAsync(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Fetch listing");
         var utcNow = DateTime.UtcNow;
         var response = await _client.ApiGetWithOptionsAsync("/blog", new GetOptions { Bearer = token },
-            auxTags.Select(t => ("xtags", t)), TestContext.Current.CancellationToken);
+            auxTags.Select(t => ("xtags", t)), token: TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var gotEntries = (await response.ReadAsJsonAsync<List<Entry>>(TestContext.Current.CancellationToken))!
             .Select(e => e.LatestTitle)
@@ -707,7 +707,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -715,7 +715,7 @@ public partial class ApiTests
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
-        var (u2, _) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, _) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Change author");
         var cmd = new IManageCommand.SetAuthor(u2.Email);
         response = await _client.ApiPostJsonWithBearerAsync($"/blog/{slugName}/chauthor", token, cmd, token: TestContext.Current.CancellationToken);
@@ -725,7 +725,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -733,7 +733,7 @@ public partial class ApiTests
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
-        var (u2, _) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, _) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Attempt to change author");
         var cmd = new IManageCommand.SetAuthor(u2.Email);
         response = await _client.ApiPostJsonAsync($"/blog/{slugName}/chauthor", cmd, token: TestContext.Current.CancellationToken);
@@ -743,7 +743,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor_FailsForInvalidNewAuthor()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -760,7 +760,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor_TransfersOwnership()
     {
-        var (_, token1) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token1) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -768,7 +768,7 @@ public partial class ApiTests
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
-        var (u2, token2) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, token2) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Change author");
         var cmd = new IManageCommand.SetAuthor(u2.Email);
         response = await _client.ApiPostJsonWithBearerAsync($"/blog/{slugName}/chauthor", token1, cmd, token: TestContext.Current.CancellationToken);
@@ -790,7 +790,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -799,14 +799,15 @@ public partial class ApiTests
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Delete post");
-        response = await _client.ApiDeleteWithBearerAsync($"/blog/{slugName}", token, TestContext.Current.CancellationToken);
+        response = await _client.ApiDeleteWithBearerAsync($"/blog/{slugName}", token,
+            TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -822,7 +823,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt_DeletesIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
@@ -831,7 +832,8 @@ public partial class ApiTests
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Delete post");
-        response = await _client.ApiDeleteWithBearerAsync($"/blog/{slugName}", token, TestContext.Current.CancellationToken);
+        response = await _client.ApiDeleteWithBearerAsync($"/blog/{slugName}", token,
+            TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
         _logger.LogInformation("Attempt to fetch");
@@ -840,7 +842,7 @@ public partial class ApiTests
     }
 
     #endregion
-    
+
     #region Mixed revision types
 
     // internal because shared by Media/ApiTest
@@ -858,22 +860,20 @@ public partial class ApiTests
     {
         var baseContext = new RevisionMakerContextForWebApitest(_logger, _client);
         LibApiTests.RevisionType[] seq = [default, ..revisionSequence];
-        var token = CancellationToken.None;
 
         await LibApiTests.PolymorphicRevisionHistoryWorker(baseContext, CreateNextUser, MakePostRevision, seq,
-            FetchPostRevisionMetadata, null, token);
+            FetchPostRevisionMetadata, null);
         return;
 
-        async Task<(string, LibApiTests.IRevisionMakerUserSession)> CreateNextUser(LibApiTests.IRevisionMakerContext ctx,
-            CancellationToken _)
+        async Task<(string, LibApiTests.IRevisionMakerUserSession)> CreateNextUser(LibApiTests.IRevisionMakerContext ctx)
         {
-            var (email, bearer) = await _nextSignedUpUserAsync(token);
+            var (email, bearer) = await _nextSignedUpUserAsync();
             var userSession = new RevisionMakerJsonApitestUserContext(bearer);
             return (email.Email, userSession);
         }
 
         static async Task<IRevision> MakePostRevision(LibApiTests.RevisionMakerSession sess,
-            LibApiTests.RevisionType revT, int revIdx, CancellationToken token)
+            LibApiTests.RevisionType revT, int revIdx)
         {
             var (logger, client) = (RevisionMakerContextForWebApitest)sess.Context;
             var uSess = (RevisionMakerJsonApitestUserContext)sess.UserSession;
@@ -885,11 +885,11 @@ public partial class ApiTests
             {
                 logger.LogInformation("Create post");
                 var post = new Contents($"Hello {_nextPostId}", "# World");
-                var response = await client.ApiPostJsonWithBearerAsync("/blog", bearer, post);
+                var response = await client.ApiPostJsonWithBearerAsync("/blog", bearer, post, token: TestContext.Current.CancellationToken);
                 response.EnsureSuccessStatusCode();
-                var slugName = await response.ReadAsJsonAsync<string>();
+                var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
                 slugRef.Value = slugName!;
-                
+
                 return new Revision
                 {
                     AuthorHandle = userEmail,
@@ -904,7 +904,7 @@ public partial class ApiTests
                 {
                     logger.LogInformation("Update");
                     var post = new Contents($"Hello {_nextPostId}", "# Universe");
-                    var response = await client.ApiPutJsonWithBearerAsync($"/blog/{slug}", bearer, post);
+                    var response = await client.ApiPutJsonWithBearerAsync($"/blog/{slug}", bearer, post, token: TestContext.Current.CancellationToken);
                     response.EnsureSuccessStatusCode();
                     return new Revision
                     {
@@ -917,7 +917,7 @@ public partial class ApiTests
                     logger.LogInformation("Change tags");
                     var tags = new PostTags { Tags = [$"r{revIdx}"] };
                     var cmd = new SetTags(tags);
-                    var response = await client.ApiPostJsonWithBearerAsync($"/blog/{slug}/tags", bearer, cmd);
+                    var response = await client.ApiPostJsonWithBearerAsync($"/blog/{slug}/tags", bearer, cmd, token: TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                     return new TagRevision
                     {
@@ -930,8 +930,7 @@ public partial class ApiTests
             throw new ArgumentOutOfRangeException(nameof(revT), revT, "unhandled case");
         }
 
-        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(LibApiTests.RevisionMakerSession sess,
-            CancellationToken token)
+        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(LibApiTests.RevisionMakerSession sess)
         {
             var (logger, client) = (RevisionMakerContextForWebApitest)sess.Context;
             var uSess = (RevisionMakerJsonApitestUserContext)sess.UserSession;
@@ -939,10 +938,10 @@ public partial class ApiTests
             var slug = sess.SlugRef.Value;
 
             logger.LogInformation("Fetch stats");
-            var response = await client.ApiGetWithOptionsAsync($"/blog/{slug}/stats", 
-                new GetOptions { Bearer = bearer });
+            var response = await client.ApiGetWithOptionsAsync($"/blog/{slug}/stats",
+                new GetOptions { Bearer = bearer }, token: TestContext.Current.CancellationToken);
             response.EnsureSuccessStatusCode();
-            var stats = await response.ReadAsJsonAsync<Stats>();
+            var stats = await response.ReadAsJsonAsync<Stats>(TestContext.Current.CancellationToken);
             return stats.Revisions;
         }
     }

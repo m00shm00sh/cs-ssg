@@ -33,7 +33,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -50,7 +50,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenPreviewCreatePost()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var newTitle = $"Hello {_nextPostId}";
@@ -79,7 +79,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -95,7 +95,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenCheckListing()
     {
-        var (user, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (user, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var title = $"Hello _{_nextPostId}";
@@ -123,8 +123,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePosts_ThenCheckListingForUser()
     {
-        var (user1, session1) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (user2, session2) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (user1, session1) = await _nextSignedUpUserAsync();
+        var (user2, session2) = await _nextSignedUpUserAsync();
 
         var entries = await AsyncEnumerable.Range(0, 4).Select(async (i, _, _) =>
         {
@@ -138,7 +138,7 @@ public partial class ApiTests
                 {
                     ["title"] = title,
                     ["contents"] = "# World"
-                }, whichCookie);
+                }, whichCookie, token: TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
 
             var fetchUrl = response.Headers.Location?.OriginalString;
@@ -173,8 +173,9 @@ public partial class ApiTests
             var uri = blogUrl;
             if (qUser is not null)
                 uri += "?user=" + WebUtility.UrlEncode(qUser);
-            var response = await _client.GetWithOptionsAsync(uri, new GetOptions { Cookie = cookie });
-            var html = Loaders.LoadHtml(await response.Content.ReadAsStringAsync());
+            var response = await _client.GetWithOptionsAsync(uri, new GetOptions { Cookie = cookie }, token: TestContext.Current.CancellationToken);
+            var html = Loaders.LoadHtml(await response.Content.ReadAsStringAsync(
+                TestContext.Current.CancellationToken));
             var listing = html.DocumentNode.SelectSingleNode("//article//ul[@id='listing']");
             var got = listing
                 ?.SelectNodes("//li/section/a/@href")
@@ -190,7 +191,7 @@ public partial class ApiTests
     [Theory]
     public async Task TestSignup_ThenCreatePost_ThenViewIt(bool publicFetch, HttpStatusCode expStatus)
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync("/blog/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -224,7 +225,7 @@ public partial class ApiTests
     public async Task TestSignup_ThenCreatePost_ThenViewIt_SkipsConditionally(bool publicRefetch,
         HttpStatusCode expStatus)
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync("/blog/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -254,7 +255,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreateDuplicatePost_ThenViewIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -284,7 +285,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenFetchAfterOutOfBandUpdate_Recovers()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -323,7 +324,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenManageAfterOutOfBandDelete_ReturnsNotFound()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -363,7 +364,7 @@ public partial class ApiTests
     public async Task TestSignup_ThenCreatePost_ThenUpdatePostWithoutAuth_Fails()
     {
         // we start from an empty slate so need to create a post to have a slug to call update on
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
             "/blog/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -385,7 +386,7 @@ public partial class ApiTests
     public async Task TestSignup_ThenCreatePost_ThenUpdatePost_RequiresAntiforgery()
     {
         // we start from an empty slate so need to create a post to have a slug to call update on
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
             "/blog/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -413,7 +414,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenPreviewUpdate()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var postFields = new Dictionary<string, string>
@@ -468,7 +469,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var postFields = new Dictionary<string, string>
@@ -509,7 +510,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt_ThenCheckListing()
     {
-        var (user, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (user, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var title = $"Hello _{_nextPostId}";
@@ -550,7 +551,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt_ThenViewIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync("/blog/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -581,11 +582,11 @@ public partial class ApiTests
         var html = Loaders.LoadHtml(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("Universe", html.DocumentNode.SelectSingleNode("//article//h1")?.InnerText);
     }
-    
+
     [Fact]
     public async Task TestSignup_ThenCreatePost_ThenUpdateIt_ThenViewRevisions()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         var slugRef = RefBox.Create("");
 
@@ -601,7 +602,7 @@ public partial class ApiTests
                         {
                             ["title"] = $"Hello {_nextPostId}",
                             ["contents"] = "# World"
-                        }, session);
+                        }, session, token: TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
                     var fetchUrl = response.Headers.Location?.OriginalString;
                     var slug = fetchUrl?.SlugName();
@@ -619,7 +620,7 @@ public partial class ApiTests
                         {
                             ["title"] = newTitle,
                             ["contents"] = "# Universe"
-                        }, session);
+                        }, session, token: TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
                     return DocumentMatcher(doc =>
                         Assert.Equal("Universe", doc.DocumentNode.SelectSingleNode("//article//h1")?.InnerText));
@@ -659,7 +660,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenAccessManagePage_FailsForPublic()
     {
-        var (_, session1) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session1) = await _nextSignedUpUserAsync();
 
         var response = await _client.PostProtectedFormAsync(
             "/blog/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -690,7 +691,7 @@ public partial class ApiTests
     public async Task TestCreatePost_ThenChangeItsVisibility_ThenViewItsManagePagePublicly(
         IManageCommand.PostVisibility newVisibility)
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -722,7 +723,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRenameIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -754,7 +755,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRenameIt_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -784,7 +785,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRename_ThenFetchIt_FailsForOldName()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -815,7 +816,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenRenameIt_ThenViewIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -858,7 +859,7 @@ public partial class ApiTests
     [Theory]
     public async Task TestCreatePost_ThenChangeItsVisibility(IManageCommand.PostVisibility newVisibility)
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -880,7 +881,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeItsTags_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -909,7 +910,7 @@ public partial class ApiTests
     public async Task TestCreatePost_ThenChangeItsVisibility_ThenViewItPublicly(
         IManageCommand.PostVisibility newVisibility)
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -940,7 +941,7 @@ public partial class ApiTests
     public async Task TestCreatePost_ThenChangeItsVisibility_ThenCheckListing(
         IManageCommand.PostVisibility newVisibility, bool shouldExistInListing)
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var title = $"Hello {_nextPostId}";
@@ -982,7 +983,7 @@ public partial class ApiTests
     public async Task TestCreatePost_ThenChangeItsVisibility_ThenMakeItPrivateAgain(
         IManageCommand.PostVisibility newVisibility)
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -1011,7 +1012,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePosts_ThenSetTags_ThenFilterByExtraTags()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         ICollection<string> auxTags = ["X"];
 
         _logger.LogInformation("Create posts and apply permissions");
@@ -1025,7 +1026,7 @@ public partial class ApiTests
                 {
                     ["title"] = title,
                     ["contents"] = "# World"
-                }, session);
+                }, session, token: TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             var fetchUrl = response.Headers.Location?.OriginalString;
             var slug = fetchUrl?.SlugName();
@@ -1039,12 +1040,12 @@ public partial class ApiTests
                     new Dictionary<string, string>
                     {
                         ["tags"] = string.Join(" ", auxTags)
-                    }, session);
+                    }, session, token: TestContext.Current.CancellationToken);
                 Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             }
 
             return new { Title = title, Slug = slug };
-        }).ToListAsync(CancellationToken.None);
+        }).ToListAsync(TestContext.Current.CancellationToken);
 
         var blogUrl = "/blog";
         var response = await _client.GetWithOptionsAsync(blogUrl, new GetOptions { Cookie = session },
@@ -1063,7 +1064,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -1079,7 +1080,7 @@ public partial class ApiTests
         Assert.NotNull(slug);
 
         _logger.LogInformation("Sign up next user");
-        var (u2, _) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, _) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Change author");
         response = await _client.PostProtectedFormAsync(
             $"/blog/{slug}/manage", "value=Set new author".AsFormSubmitSelector(),
@@ -1093,7 +1094,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -1109,7 +1110,7 @@ public partial class ApiTests
         Assert.NotNull(slug);
 
         _logger.LogInformation("Sign up next user");
-        var (u2, _) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, _) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Attempt to change author");
         response = await _client.PostProtectedFormAsync(
             $"/blog/{slug}/manage", "value=Set new author".AsFormSubmitSelector(),
@@ -1124,7 +1125,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor_FailsForInvalidNewAuthor()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -1152,7 +1153,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenChangeAuthor_TransfersOwnership()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -1168,7 +1169,7 @@ public partial class ApiTests
         Assert.NotNull(slug);
 
         _logger.LogInformation("Sign up next user");
-        var (u2, session2) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, session2) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Attempt to change author");
         response = await _client.PostProtectedFormAsync(
             $"/blog/{slug}/manage", "value=Set new author".AsFormSubmitSelector(),
@@ -1190,7 +1191,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
             "/blog/-new", "name=submitButton".AsFormSubmitSelector(),
@@ -1217,7 +1218,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt_RequiresConfirmation()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var sessionHeaders = new HeaderDictionary
         {
             ["Cookie"] = session
@@ -1246,7 +1247,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -1275,7 +1276,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt_DeletesIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create post");
         var response = await _client.PostProtectedFormAsync(
@@ -1323,22 +1324,20 @@ public partial class ApiTests
     {
         var baseContext = new RevisionMakerContextForWebApitest(_logger, _client);
         LibApiTests.RevisionType[] seq = [default, ..revisionSequence];
-        var token = CancellationToken.None;
 
         await LibApiTests.PolymorphicRevisionHistoryWorker(baseContext, CreateNextUser, MakePostRevision, seq,
-            FetchPostRevisionMetadata, null, token);
+            FetchPostRevisionMetadata, null);
         return;
 
-        async Task<(string, LibApiTests.IRevisionMakerUserSession)> CreateNextUser(LibApiTests.IRevisionMakerContext ctx,
-            CancellationToken _)
+        async Task<(string, LibApiTests.IRevisionMakerUserSession)> CreateNextUser(LibApiTests.IRevisionMakerContext ctx)
         {
-            var (email, cookie) = await _nextSignedUpUserAsync(token);
+            var (email, cookie) = await _nextSignedUpUserAsync();
             var userSession = new RevisionMakerHtmlApitestUserContext(cookie);
             return (email.Email, userSession);
         }
 
         static async Task<IRevision> MakePostRevision(LibApiTests.RevisionMakerSession sess,
-            LibApiTests.RevisionType revT, int revIdx, CancellationToken token)
+            LibApiTests.RevisionType revT, int revIdx)
         {
             var (logger, client) = (RevisionMakerContextForWebApitest)sess.Context;
             var uSess = (RevisionMakerHtmlApitestUserContext)sess.UserSession;
@@ -1356,13 +1355,13 @@ public partial class ApiTests
                     {
                         ["title"] = $"Hello {_nextPostId}",
                         ["contents"] = "# World"
-                    }, cookie, token: token);
+                    }, cookie, token: TestContext.Current.CancellationToken);
                 Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
                 var fetchUrl = response.Headers.Location?.OriginalString;
                 var slugName = fetchUrl?.SlugName();
                 Assert.NotNull(slugName);
                 slugRef.Value = slugName;
-                
+
                 return new Revision
                 {
                     AuthorHandle = userEmail,
@@ -1376,16 +1375,16 @@ public partial class ApiTests
                 case LibApiTests.RevisionType.Content:
                 {
                     logger.LogInformation("Update");
-                    
+
                     var response = await client.PostProtectedFormAsync(
                         $"/blog/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
                         new Dictionary<string, string>
                         {
                             ["title"] = $"Goodye {_nextPostId}",
                             ["contents"] = "# World World"
-                        }, cookie, token: token);
+                        }, cookie, token: TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-                    
+
                     return new Revision
                     {
                         AuthorHandle = userEmail,
@@ -1400,9 +1399,9 @@ public partial class ApiTests
                         new Dictionary<string, string>
                         {
                             ["tags"] = string.Join(" ", $"X{revIdx+1}")
-                        }, cookie, token: token);
+                        }, cookie, token: TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-                    
+
                     return new TagRevision
                     {
                         AuthorHandle = userEmail,
@@ -1414,8 +1413,7 @@ public partial class ApiTests
             throw new ArgumentOutOfRangeException(nameof(revT), revT, "unhandled case");
         }
 
-        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(LibApiTests.RevisionMakerSession sess,
-            CancellationToken token)
+        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(LibApiTests.RevisionMakerSession sess)
         {
             var (logger, client) = (RevisionMakerContextForWebApitest)sess.Context;
             var uSess = (RevisionMakerHtmlApitestUserContext)sess.UserSession;
@@ -1423,10 +1421,11 @@ public partial class ApiTests
             var slug = sess.SlugRef.Value;
 
             logger.LogInformation("Fetch stats");
-            var response = await client.GetWithOptionsAsync($"/blog/{slug}/manage", 
-                new GetOptions { Cookie = cookie }, token: token);
-            var html = Loaders.LoadHtml(await response.Content.ReadAsStringAsync(token));
-            
+            var response = await client.GetWithOptionsAsync($"/blog/{slug}/manage",
+                new GetOptions { Cookie = cookie }, token: TestContext.Current.CancellationToken);
+            var html = Loaders.LoadHtml(await response.Content.ReadAsStringAsync(
+                TestContext.Current.CancellationToken));
+
             var revNodes = html.DocumentNode.SelectNodes("//tr[contains(@class, 'revision-row')]");
 
             var revisions = revNodes

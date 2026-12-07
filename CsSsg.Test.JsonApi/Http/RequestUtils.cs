@@ -73,8 +73,7 @@ internal static class RequestUtils
             CancellationToken token = default)
             => client.SendAsync(requestUri.AsApiPostRequest()
                     .WithBearer(bearer)
-                    .WithContent(new ByteArrayContent(Array.Empty<byte>())),
-                token);
+                    .WithContent(new ByteArrayContent(Array.Empty<byte>())), token);
         
         public Task<HttpResponseMessage> ApiPostJsonAsync<T>(string requestUri, T value,
             JsonSerializerOptions? options = null, CancellationToken token = default)

@@ -40,13 +40,14 @@ public class FilterTests : IClassFixture<PostgresFixture>
     private static int _nextUserId =>  Interlocked.Increment(ref _userCounter);
     private static int _nextPostId =>  Interlocked.Increment(ref _postCounter);
 
-    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext, CancellationToken token)
+    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
     {
         var next = _nextUserId;
         var nextUserId = $"{next:00}";
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!post.filter", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user, token);
+        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         return (user.Email, signupClaims.ToIdentity());
     }
@@ -56,22 +57,22 @@ public class FilterTests : IClassFixture<PostgresFixture>
     public async Task TestCreatePost_ThenCheckPermissionsExistOnlyForCreator()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
         var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
         var cfConfig = ContentAccessFilterConfig;
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
         var nullUser = AuthenticationExtensions.NullUser;
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger, token);
+        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+            TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         
         _logger.LogInformation("Fetch permissions");
         var filter = new ContentAccessPermissionFilter(cfLogger, _cache, dbContext);
-        var perms = await filter.GetPermissionsAsync(cfConfig, slug, user, token);
+        var perms = await filter.GetPermissionsAsync(cfConfig, slug, user, TestContext.Current.CancellationToken);
         perms.Match(
             p => Assert.Multiple(
                 () => Assert.Equal(AccessLevel.FullControl, p.Item1),
@@ -79,7 +80,7 @@ public class FilterTests : IClassFixture<PostgresFixture>
             () => Assert.Fail("expected permissions but got none"));
         
         _logger.LogInformation("Fetch public permissions");
-        var perms2 = await filter.GetPermissionsAsync(cfConfig, slug, nullUser, token);
+        var perms2 = await filter.GetPermissionsAsync(cfConfig, slug, nullUser, TestContext.Current.CancellationToken);
         perms2.Match(p => Assert.Equal(AccessLevel.None, p.Item1),
             () => Assert.Fail("expected permissions but got none"));
     }
@@ -88,29 +89,30 @@ public class FilterTests : IClassFixture<PostgresFixture>
     public async Task TestCreatePost_ThenMakeItPublic_ThenCheckPermissionsExistForAll()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
         var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
         var nullUser = AuthenticationExtensions.NullUser;
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger, token);
+        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+            TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Set permissions");
         var newTags = new IManageCommand.PostTags(visibility: IManageCommand.PostVisibility.Public);
         var permsResult = await DoSubmitChangeTagsForNameAsync(slug, uid, 
-            new IManageCommand.SetTags(newTags), cToken, dbContext, _cache, rLogger, token);
+            new IManageCommand.SetTags(newTags), cToken, dbContext, _cache, rLogger,
+                TestContext.Current.CancellationToken);
         permsResult.IfSome(failCode => Assert.Fail($"expected no error but got {failCode}"));
         
         _logger.LogInformation("Fetch permissions");
         var filter = new ContentAccessPermissionFilter(cfLogger, _cache, dbContext);
         var cfConfig = ContentAccessFilterConfig;
-        var perms = await filter.GetPermissionsAsync(cfConfig, slug, user, token);
+        var perms = await filter.GetPermissionsAsync(cfConfig, slug, user, TestContext.Current.CancellationToken);
         perms. Match(
             p => Assert.Multiple(
                 () =>  Assert.Equal(AccessLevel.FullControl, p.Item1),
@@ -118,7 +120,7 @@ public class FilterTests : IClassFixture<PostgresFixture>
             () => Assert.Fail("expected permissions but got none"));
         
         _logger.LogInformation("Fetch public permissions");
-        var perms2 = await filter.GetPermissionsAsync(cfConfig, slug, nullUser, token);
+        var perms2 = await filter.GetPermissionsAsync(cfConfig, slug, nullUser, TestContext.Current.CancellationToken);
         perms2.Match(
             p => Assert.Multiple(
                 () =>  Assert.Equal(AccessLevel.Read, p.Item1),
@@ -155,15 +157,15 @@ public class FilterTests : IClassFixture<PostgresFixture>
     public async Task TestDefaultWritePermissionFilter(object? oExistingAccessLevel, bool createUser, Type? expectedResult)
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var user = AuthenticationExtensions.NullUser;
         if (createUser)
-            user = (await _nextUserAsync(dbContext, token)).Item2;
+            user = (await _nextUserAsync(dbContext)).Item2;
         var wfLogger = _loggerFactory.CreateLogger<WritePermissionFilter>();
         var filter = new WritePermissionFilter(wfLogger, dbContext);
         var wfConfig = WriteFilterConfig;
         var existingAccessLevel = (AccessLevel?)oExistingAccessLevel;
-        var result = await filter.VerifyPermissionAsync(wfConfig, existingAccessLevel, "unittest.", user, token);
+        var result = await filter.VerifyPermissionAsync(wfConfig, existingAccessLevel, "unittest.", user,
+            TestContext.Current.CancellationToken);
         if (expectedResult is null)
             result.IfSome(r => Assert.Fail($"expected None but got {r}"));
         else
@@ -178,14 +180,14 @@ public class FilterTests : IClassFixture<PostgresFixture>
     public async Task TestForbidCreateWritePermissionFilter(object? oExistingAccessLevel, Type? expectedResult)
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
-        var user = (await _nextUserAsync(dbContext, token)).Item2;
+        var user = (await _nextUserAsync(dbContext)).Item2;
         var wfLogger = _loggerFactory.CreateLogger<WritePermissionFilter>();
         var filter = new WritePermissionFilter(wfLogger, dbContext);
         var wfConfig = WriteFilterConfig 
             with { ForbidCreate = true };
         var existingAccessLevel = (AccessLevel?)oExistingAccessLevel;
-        var result = await filter.VerifyPermissionAsync(wfConfig, existingAccessLevel, "unittest.", user, token);
+        var result = await filter.VerifyPermissionAsync(wfConfig, existingAccessLevel, "unittest.", user,
+            TestContext.Current.CancellationToken);
         if (expectedResult is null)
             result.IfSome(r => Assert.Fail($"expected None but got {r}"));
         else
@@ -200,14 +202,14 @@ public class FilterTests : IClassFixture<PostgresFixture>
     public async Task TestRestrictedWritePermissionFilter(object? oExistingAccessLevel, Type? expectedResult)
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
-        var user = (await _nextUserAsync(dbContext, token)).Item2;
+        var user = (await _nextUserAsync(dbContext)).Item2;
         var wfLogger = _loggerFactory.CreateLogger<WritePermissionFilter>();
         var filter = new WritePermissionFilter(wfLogger, dbContext);
         var wfConfig = WriteFilterConfig 
             with { AllowedAccessLevelsForExistingContent = [AccessLevel.FullControl] };
         var existingAccessLevel = (AccessLevel?)oExistingAccessLevel;
-        var result = await filter.VerifyPermissionAsync(wfConfig, existingAccessLevel, "unittest.", user, token);
+        var result = await filter.VerifyPermissionAsync(wfConfig, existingAccessLevel, "unittest.", user,
+            TestContext.Current.CancellationToken);
         if (expectedResult is null)
             result.IfSome(r => Assert.Fail($"expected None but got {r}"));
         else

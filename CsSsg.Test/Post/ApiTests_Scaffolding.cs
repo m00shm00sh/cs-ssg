@@ -54,22 +54,24 @@ public partial class ApiTests
     private static int _nextUserId => Interlocked.Increment(ref _userCounter);
     private static int _nextPostId => Interlocked.Increment(ref _postCounter);
 
-    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext, CancellationToken token)
+    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
     {
         var next = _nextUserId;
         var nextUserId = $"{next:00}";
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!post", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user, token);
+        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         return (user.Email, signupClaims.ToIdentity());
     }
 
     private async Task _changePostTagsAsync(string slug, Guid uid, RepositoryExtensions.ConcurrencyToken cToken,
-        AppDbContext dbContext, ILogger<Routing> rLogger, CancellationToken token)
+        AppDbContext dbContext, ILogger<Routing> rLogger)
     {
         (await DoSubmitChangeTagsForNameAsync(slug, uid,
-                new SetTags(new PostTags(PostVisibility.Public)), cToken, dbContext, _cache, rLogger, token))
+                new SetTags(new PostTags(PostVisibility.Public)), cToken, dbContext, _cache, rLogger,
+                TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "chtag");
     }
 

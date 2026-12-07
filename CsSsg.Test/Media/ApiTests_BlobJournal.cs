@@ -18,80 +18,78 @@ public partial class ApiTests
     public async Task TestCreateMedia_ClearsInflightWriteOnCommit()
     {
         await using var db = _contextFactory();
-        var token = CancellationToken.None;
         var data = new byte[] { 1, 2, 3 };
         await using var stream = new MemoryStream(data);
 
         var saved = await _makeResolver().SaveBlobAsync(new StorageConnections(db),
-            new BlobStoreRequest(data.Length, "a/a"), stream, token);
+            new BlobStoreRequest(data.Length, "a/a"), stream, TestContext.Current.CancellationToken);
         var location = saved.RequireSuccess(_logger, "save-blob");
-        Assert.True(await _inflightExistsAsync(db, location, token));
+        Assert.True(await _inflightExistsAsync(db, location));
 
-        var (_, user) = await _nextUserAsync(db, token);
+        var (_, user) = await _nextUserAsync(db);
         var createResult = await db.CreateNewMediaAsync(user.RequireUid(), $"journal-create-{_nextFileId}.a",
-            new MObject("a/a", location, data.Length), token);
+            new MObject("a/a", location, data.Length), TestContext.Current.CancellationToken);
         createResult.RequireSuccess(_logger, "create-media");
 
-        Assert.False(await _inflightExistsAsync(db, location, token));
+        Assert.False(await _inflightExistsAsync(db, location));
     }
 
     [Fact]
     public async Task TestUpdateMedia_ClearsInflightWriteOnCommit()
     {
         await using var db = _contextFactory();
-        var token = CancellationToken.None;
-        var (_, user) = await _nextUserAsync(db, token);
+        var (_, user) = await _nextUserAsync(db);
         var uid = user.RequireUid();
 
-        var initial = await _insertBlobAsync(db, 1, 4, token);
+        var initial = await _insertBlobAsync(db, 1, 4);
         var slug = $"journal-update-{_nextFileId}.a";
         var created = await db.CreateNewMediaAsync(uid, slug,
-            new MObject("a/a", _blobLocation(initial), 4), token);
+            new MObject("a/a", _blobLocation(initial), 4), TestContext.Current.CancellationToken);
         created.RequireSuccess(_logger, "create-media");
 
         var data = new byte[] { 2, 2, 2, 2, 2 };
         await using var stream = new MemoryStream(data);
         var saved = await _makeResolver().SaveBlobAsync(new StorageConnections(db),
-            new BlobStoreRequest(data.Length, "a/a"), stream, token);
+            new BlobStoreRequest(data.Length, "a/a"), stream, TestContext.Current.CancellationToken);
         var location = saved.RequireSuccess(_logger, "save-blob");
-        Assert.True(await _inflightExistsAsync(db, location, token));
+        Assert.True(await _inflightExistsAsync(db, location));
 
         var cToken = new CsSsg.Src.Post.RepositoryExtensions.ConcurrencyToken();
         var update = await db.UpdateMediaObjectAsync(uid, slug,
-            new MObject("a/a", location, data.Length), cToken, token);
+            new MObject("a/a", location, data.Length), cToken, TestContext.Current.CancellationToken);
         Assert.True(update.IsNone);
 
-        Assert.False(await _inflightExistsAsync(db, location, token));
+        Assert.False(await _inflightExistsAsync(db, location));
     }
 
     [Fact]
     public async Task TestDeleteMedia_RecordsAndClearsInflightDeletes()
     {
         await using var db = _contextFactory();
-        var token = CancellationToken.None;
-        var (_, user) = await _nextUserAsync(db, token);
+        var (_, user) = await _nextUserAsync(db);
         var uid = user.RequireUid();
 
-        var blob = await _insertBlobAsync(db, 3, 3, token);
+        var blob = await _insertBlobAsync(db, 3, 3);
         var location = _blobLocation(blob);
         var slug = $"journal-delete-{_nextFileId}.a";
-        var created = await db.CreateNewMediaAsync(uid, slug, new MObject("a/a", location, 3), token);
+        var created = await db.CreateNewMediaAsync(uid, slug, new MObject("a/a", location, 3),
+            TestContext.Current.CancellationToken);
         created.RequireSuccess(_logger, "create-media");
 
         var cToken = new CsSsg.Src.Post.RepositoryExtensions.ConcurrencyToken();
         var deleteResult = await db.DeleteMediaAsync(uid, slug, cToken,
-            _ => LanguageExt.Option<Failure>.None, token);
+            _ => LanguageExt.Option<Failure>.None, TestContext.Current.CancellationToken);
         var toDelete = deleteResult.RequireSuccess(_logger, "delete-media");
         Assert.Contains(location, toDelete);
         // the metadata delete transaction leaves a record for the storage step
-        Assert.True(await _inflightExistsAsync(db, location, token));
+        Assert.True(await _inflightExistsAsync(db, location));
 
         var handlerResults = (await _makeResolver()
-            .DeleteBlobsAsync(new StorageConnections(db), toDelete, token)).ToList();
-        await db.RemoveCompletedInflightBlobsAsync(handlerResults, token);
+            .DeleteBlobsAsync(new StorageConnections(db), toDelete, TestContext.Current.CancellationToken)).ToList();
+        await db.RemoveCompletedInflightBlobsAsync(handlerResults, TestContext.Current.CancellationToken);
 
-        Assert.False(await _blobExistsAsync(db, blob, token));
-        Assert.False(await _inflightExistsAsync(db, location, token));
+        Assert.False(await _blobExistsAsync(db, blob));
+        Assert.False(await _inflightExistsAsync(db, location));
     }
 
     #endregion

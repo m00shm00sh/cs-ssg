@@ -44,7 +44,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
 
     private record struct LoggedInUser(Request Details, string SessionCookie);
 
-    private async Task<LoggedInUser> _nextSignedUpUserAsync(CancellationToken token)
+    private async Task<LoggedInUser> _nextSignedUpUserAsync()
     {
         var user = _nextDetails();
         var response = await _client.PostProtectedFormAsync(
@@ -53,7 +53,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             {
                 ["email"] = user.Email,
                 ["password"] = user.Password,
-            }, token: token);
+            }, token: TestContext.Current.CancellationToken);
         var sessionCookie = response.TryGetSessionCookie();
         Assert.False(string.IsNullOrEmpty(sessionCookie));
         return new LoggedInUser(user, sessionCookie);

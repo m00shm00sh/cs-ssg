@@ -69,8 +69,7 @@ public partial class ApiTests
         bool skipCsrf = false)
         => _client.PostProtectedFormAsync(
             $"/blog/{slug}", $"/blog/{slug}/comments/{commentId}/redact",
-            new Dictionary<string, string>(), session, skipCsrf,
-            token: TestContext.Current.CancellationToken);
+            new Dictionary<string, string>(), session, skipCsrf, token: TestContext.Current.CancellationToken);
 
     private Task<HttpResponseMessage> _deleteCommentAsync(string session, string slug, Guid commentId,
         bool confirm = true, bool skipCsrf = false)
@@ -78,8 +77,7 @@ public partial class ApiTests
             $"/blog/{slug}", $"/blog/{slug}/comments/{commentId}/delete",
             confirm
                 ? new Dictionary<string, string> { ["cb_delete"] = "on" }
-                : new Dictionary<string, string>(), session, skipCsrf,
-            token: TestContext.Current.CancellationToken);
+                : new Dictionary<string, string>(), session, skipCsrf, token: TestContext.Current.CancellationToken);
 
     /// <summary>
     /// Posts a comment form without requiring every submitted field to be rendered on the token page. This is
@@ -92,7 +90,7 @@ public partial class ApiTests
             token: TestContext.Current.CancellationToken);
         page.EnsureSuccessStatusCode();
         var (_, antiforgery) = await page.ParseAntiforgeryForm(
-            skipCsrf ? null : "__RequestVerificationToken", TestContext.Current.CancellationToken);
+            skipCsrf ? null : "__RequestVerificationToken", token: TestContext.Current.CancellationToken);
 
         var pairs = form.ToList();
         if (!skipCsrf)
@@ -135,7 +133,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_RequiresAuth()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
 
         _logger.LogInformation("Attempt to comment anonymously");
@@ -146,7 +144,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenViewCommentTree()
     {
-        var (author, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (author, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
 
         _logger.LogInformation("Create root comment and reply");
@@ -176,7 +174,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
 
         _logger.LogInformation("Attempt to comment without an antiforgery token");
@@ -190,7 +188,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenViewPublicly_WithoutAuth_HidesMutationActions()
     {
-        var (author, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (author, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
         await _setVisibilityAsync(session, slug, PostVisibility.Public);
@@ -218,7 +216,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestAuthStateChange_ThenConditionalRefresh_RerendersCommentControls()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         await _setVisibilityAsync(session, slug, PostVisibility.Public);
 
@@ -250,8 +248,7 @@ public partial class ApiTests
         }
 
         _logger.LogInformation("Fetch the public post anonymously");
-        var response = await _client.GetWithOptionsAsync($"/blog/{slug}",
-            token: TestContext.Current.CancellationToken);
+        var response = await _client.GetWithOptionsAsync($"/blog/{slug}", token: TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var anonymousLastModified = response.Content.Headers.LastModified;
         Assert.NotNull(anonymousLastModified);
@@ -302,7 +299,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ForMissingPost_ReturnsNotFound()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
 
         _logger.LogInformation("Comment on a nonexistent post");
@@ -318,7 +315,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenViewEditForm()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
 
@@ -337,7 +334,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditIt()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
 
@@ -364,7 +361,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditIt_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
 
@@ -377,7 +374,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenViewEditForm_RequiresAuth()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
 
@@ -393,7 +390,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenViewReplyForm_ThenReply()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var rootId = await _createRootCommentAsync(session, slug, "root");
 
@@ -418,14 +415,13 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenReply_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var rootId = await _createRootCommentAsync(session, slug, "root");
 
         var response = await _client.PostProtectedFormAsync(
             $"/blog/{slug}/comments/{rootId}/reply", $"/blog/{slug}/comments/{rootId}/reply",
-            new Dictionary<string, string> { ["contents"] = "reply" }, session, skipCsrf: true,
-            token: TestContext.Current.CancellationToken);
+            new Dictionary<string, string> { ["contents"] = "reply" }, session, skipCsrf: true, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("antiforgery",
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -434,7 +430,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenViewReplyForm_RequiresAuth()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var rootId = await _createRootCommentAsync(session, slug, "root");
 
@@ -450,7 +446,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestGetCommentHistory_ForMissingComment_ReturnsNotFound()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
 
         var response = await _client.GetWithOptionsAsync($"/blog/{slug}/comments/{Guid.NewGuid()}/revisions",
@@ -461,8 +457,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestRedactedComment_HistoryIsRestrictedToThePostOwner()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, commenterSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(commenterSession, slug, "secret");
@@ -491,8 +487,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenRedactIt()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, authorSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, authorSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(authorSession, slug, "secret");
@@ -516,7 +512,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenRedactIt_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "secret");
 
@@ -529,7 +525,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenDeleteIt_RequiresConfirmation()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
 
@@ -542,7 +538,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenDeleteIt_RequiresAntiforgery()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
 
@@ -555,8 +551,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenDeleteIt_RemovesReplies()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, commenterSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var rootId = await _createRootCommentAsync(commenterSession, slug, "root");
@@ -581,9 +577,9 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreatePost_ThenCommentByOtherUser_StrangerSeesReadOnlyActions()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, strangerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, commenterSession) = await _nextSignedUpUserAsync();
+        var (_, strangerSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(commenterSession, slug, "root");
@@ -603,9 +599,9 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditByStranger_Fails()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, strangerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, commenterSession) = await _nextSignedUpUserAsync();
+        var (_, strangerSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(commenterSession, slug, "root");
@@ -629,9 +625,9 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenRedactByStranger_Fails()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, strangerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, commenterSession) = await _nextSignedUpUserAsync();
+        var (_, strangerSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(commenterSession, slug, "root");
@@ -644,9 +640,9 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenDeleteByStranger_Fails()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, strangerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, commenterSession) = await _nextSignedUpUserAsync();
+        var (_, strangerSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(commenterSession, slug, "root");
@@ -660,8 +656,8 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditByPostOwner_Succeeds()
     {
-        var (_, ownerSession) = await _nextSignedUpUserAsync(CancellationToken.None);
-        var (_, commenterSession) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, ownerSession) = await _nextSignedUpUserAsync();
+        var (_, commenterSession) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(ownerSession);
         await _setVisibilityAsync(ownerSession, slug, PostVisibility.Unlisted);
         var commentId = await _createRootCommentAsync(commenterSession, slug, "root");
@@ -677,7 +673,7 @@ public partial class ApiTests
     [Fact]
     public async Task TestCreateComment_ThenEditThroughWrongPost_Fails()
     {
-        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, session) = await _nextSignedUpUserAsync();
         var slug = await _createCommentablePostAsync(session);
         var otherSlug = await _createCommentablePostAsync(session);
         var commentId = await _createRootCommentAsync(session, slug, "root");
