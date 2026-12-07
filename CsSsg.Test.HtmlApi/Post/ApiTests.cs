@@ -218,7 +218,7 @@ public partial class ApiTests
             Assert.Equal(expStatus, response.StatusCode);
     }
 
-    [InlineData(false, HttpStatusCode.NotModified)]
+    [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.Forbidden)]
     [Theory]
     public async Task TestSignup_ThenCreatePost_ThenViewIt_SkipsConditionally(bool publicRefetch,

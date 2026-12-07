@@ -1,4 +1,3 @@
-using CsSsg.Src.Auth;
 using LanguageExt;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -12,9 +11,14 @@ namespace CsSsg.Src.Filters;
 /// </summary>
 /// <param name="Category">filter's content category (eg media, post)</param>
 /// <param name="GetModifyTimeUtcAsync">callback for access permissions check</param>
+/// <param name="VariesByAuthentication">
+/// true when the response depends on the signed-in user, in which case it must not be reused across
+/// authentication states or by shared caches, and conditional requests are always re-rendered
+/// </param>
 internal record IfModifiedSinceFilterConfigurator(
     string Category,
-    IfModifiedSinceFilterConfigurator.GetModifyTimeFromDatabaseAsync GetModifyTimeUtcAsync)
+    IfModifiedSinceFilterConfigurator.GetModifyTimeFromDatabaseAsync GetModifyTimeUtcAsync,
+    bool VariesByAuthentication = false)
     : IEndpointFilter
 {
     internal delegate ValueTask<DateTimeOffset?> GetModifyTimeFromDatabaseAsync
@@ -87,13 +91,25 @@ internal partial class IfModifiedSinceFilter(
         if (http.GetRouteValue("name") is not string name)
             throw new InvalidOperationException("unexpected: could not find route param \"name\" having type string");
         var token = http.RequestAborted;
-        
+
+        if (config.VariesByAuthentication)
+        {
+            // The representation depends on the signed-in user (permission-gated actions, comment forms,
+            // antiforgery tokens), so it must be revalidated and kept out of shared caches.
+            http.Response.Headers.CacheControl = "private, no-cache";
+            http.Response.Headers.Vary = "Cookie";
+        }
+
         return await (await GetModifyTimeAsync(config, name, token)).MatchAsync(
             async mtime =>
             {
                 mtime = mtime.TruncateSeconds();
                 var ifms = http.Request.GetTypedHeaders().IfModifiedSince?.TruncateSeconds();
-                if (ifms >= mtime)
+                // A representation that varies by authentication cannot be validated with the post's
+                // modification time: the same validator may belong to a response rendered for a different
+                // auth state (anonymous or signed in). Skip the shortcut in both directions so that
+                // signing in or out always re-renders the page.
+                if (ifms >= mtime && !config.VariesByAuthentication)
                     return NotModifiedResult;
                 var res = await next(context);
                 if (http.TryGetModifiedSinceValue() is { } outgoingModifyTime)

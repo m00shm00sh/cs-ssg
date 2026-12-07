@@ -61,9 +61,12 @@ internal static class FilterConfigurationExtensions
             return route;
         }
 
-        internal RouteHandlerBuilder AddIfModifiedSinceFilter()
+        internal RouteHandlerBuilder AddIfModifiedSinceFilter(bool variesByAuthentication = false)
         {
-            route.AddEndpointFilter(IfModifiedSinceConfig);
+            var config = variesByAuthentication
+                ? IfModifiedSinceConfig with { VariesByAuthentication = true }
+                : IfModifiedSinceConfig;
+            route.AddEndpointFilter(config);
             route.AddEndpointFilter<IfModifiedSinceFilter>();
             return route;
         }

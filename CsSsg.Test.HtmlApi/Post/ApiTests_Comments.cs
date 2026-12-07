@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using CsSsg.Src.Post;
 using static CsSsg.Src.Post.IManageCommand;
 
+using CsSsg.Test.HtmlApi.Html;
 using CsSsg.Test.HtmlApi.Http;
 using static CsSsg.Test.HtmlApi.Http.RequestUtils;
 
@@ -212,6 +213,90 @@ public partial class ApiTests
         Assert.DoesNotContain("Redact", _commentActionValues(doc, commentId));
         Assert.DoesNotContain("Delete", _commentActionValues(doc, commentId));
         Assert.Contains("History", _commentActionValues(doc, commentId));
+    }
+
+    [Fact]
+    public async Task TestAuthStateChange_ThenConditionalRefresh_RerendersCommentControls()
+    {
+        var (_, session) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var slug = await _createCommentablePostAsync(session);
+        await _setVisibilityAsync(session, slug, PostVisibility.Public);
+
+        // Tag updates bump the post row's updated_at but not the latest content revision's, so edit the
+        // contents afterwards to make the Last-Modified header a validator that matches the IFMS mtime.
+        var edit = await _client.PostProtectedFormAsync(
+            $"/blog/{slug}/edit", "name=submitButton".AsFormSubmitSelector(),
+            new Dictionary<string, string>
+            {
+                ["title"] = $"Comments {_nextPostId}",
+                ["contents"] = "# World"
+            }, session, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, edit.StatusCode);
+
+        var commentId = await _createRootCommentAsync(session, slug, "root");
+
+        void AssertAnonymousControls(HtmlDocument doc)
+        {
+            Assert.Null(doc.DocumentNode.SelectSingleNode(
+                $"//section[@id='comments']/form[@action='/blog/{slug}/comments']"));
+            Assert.NotNull(doc.DocumentNode.SelectSingleNode(
+                "//section[@id='comments']//a[contains(., 'Sign in to comment')]"));
+            var actions = _commentActionValues(doc, commentId);
+            Assert.DoesNotContain("Edit", actions);
+            Assert.DoesNotContain("Reply", actions);
+            Assert.DoesNotContain("Redact", actions);
+            Assert.DoesNotContain("Delete", actions);
+            Assert.Contains("History", actions);
+        }
+
+        _logger.LogInformation("Fetch the public post anonymously");
+        var response = await _client.GetWithOptionsAsync($"/blog/{slug}",
+            token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var anonymousLastModified = response.Content.Headers.LastModified;
+        Assert.NotNull(anonymousLastModified);
+        Assert.True(response.Headers.TryGetValues("Cache-Control", out var cacheControl));
+        var cacheControlValue = cacheControl.Single();
+        Assert.Contains("no-cache", cacheControlValue);
+        Assert.True(cacheControlValue.Contains("private") || cacheControlValue.Contains("no-store"),
+            $"expected a non-shared cache directive, got '{cacheControlValue}'");
+        Assert.True(response.Headers.TryGetValues("Vary", out var vary));
+        Assert.Contains("Cookie", vary.Single());
+        AssertAnonymousControls(Loaders.LoadHtml(await response.Content.ReadAsStringAsync(
+            TestContext.Current.CancellationToken)));
+
+        _logger.LogInformation("Anonymous revalidation must re-render instead of returning 304");
+        response = await _client.GetWithOptionsAsync($"/blog/{slug}", new GetOptions
+        {
+            IfModifiedSince = anonymousLastModified
+        }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        _logger.LogInformation("Signing in with the anonymous validator shows the create form and actions");
+        response = await _client.GetWithOptionsAsync($"/blog/{slug}", new GetOptions
+        {
+            Cookie = session,
+            IfModifiedSince = anonymousLastModified
+        }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var authenticatedLastModified = response.Content.Headers.LastModified;
+        Assert.NotNull(authenticatedLastModified);
+        var authenticated = Loaders.LoadHtml(await response.Content.ReadAsStringAsync(
+            TestContext.Current.CancellationToken));
+        Assert.NotNull(authenticated.DocumentNode.SelectSingleNode(
+            $"//section[@id='comments']/form[@action='/blog/{slug}/comments']"));
+        Assert.NotNull(authenticated.DocumentNode.SelectSingleNode(
+            "//section[@id='comments']/form//textarea[@name='contents']"));
+        Assert.Equal(_allCommentActions.Order(), _commentActionValues(authenticated, commentId).Order());
+
+        _logger.LogInformation("Signing out with the authenticated validator hides the controls again");
+        response = await _client.GetWithOptionsAsync($"/blog/{slug}", new GetOptions
+        {
+            IfModifiedSince = authenticatedLastModified
+        }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        AssertAnonymousControls(Loaders.LoadHtml(await response.Content.ReadAsStringAsync(
+            TestContext.Current.CancellationToken)));
     }
 
     [Fact]

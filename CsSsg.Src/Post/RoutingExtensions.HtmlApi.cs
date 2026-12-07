@@ -74,7 +74,7 @@ internal static partial class RoutingExtensions
                 .AllowAnonymous()
                 .AddContentAccessPermissionsFilter()
                 .AddCommentsAccessPermissionsFilter()
-                .AddIfModifiedSinceFilter();
+                .AddIfModifiedSinceFilter(variesByAuthentication: true);
 
             app.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENTS_SUFFIX, PostCommentCreationHtmlAsync)
                 .UseCookieAuthentication()
