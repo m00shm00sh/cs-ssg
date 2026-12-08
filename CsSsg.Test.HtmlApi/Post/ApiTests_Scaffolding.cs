@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 using static CsSsg.Src.Post.IManageCommand;
 using Request = CsSsg.Src.User.Request;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 using CsSsg.Test.HtmlApi.Fixture;
 using CsSsg.Test.HtmlApi.Html;
 using CsSsg.Test.HtmlApi.Http;
@@ -14,7 +14,7 @@ using static CsSsg.Test.HtmlApi.Http.RequestUtils;
 
 namespace CsSsg.Test.HtmlApi.Post;
 
-public partial class ApiTests : IClassFixture<PostgresFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
     #region scaffolding
 
@@ -26,10 +26,11 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     private static int _userCounter;
     private static int _postCounter;
 
-    public ApiTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
+    public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
+        ITestOutputHelper outputHelper)
     {
         _dbFixture = fixture;
-        var factory = new WebAppFactory(outputHelper, fixture);
+        var factory = new WebAppFactory(outputHelper, fixture, hashingFixture);
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions()
         {
             AllowAutoRedirect = false,

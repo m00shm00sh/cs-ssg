@@ -80,7 +80,7 @@ internal static partial class RoutingExtensions
                     editContents, replyingToCommentId))
                 .ToList(),
             CreateAction: isAuthenticated ? LinkForName(name) + COMMENTS_SUFFIX : null,
-            SignInLink: User.RoutingExtensions.LOGIN_ENDPOINT,
+            SignInLink: User.RoutingExtensionsImpl.LOGIN_ENDPOINT,
             Antiforgery: aft);
 
     private static CommentView _makeComment(string name, Comment comment, CommentsAccessContext accessContext,

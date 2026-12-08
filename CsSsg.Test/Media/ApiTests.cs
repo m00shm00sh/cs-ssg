@@ -22,7 +22,7 @@ using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 using CsSsg.Test.Post;
 using CsSsg.Test.SharedTypes;
 using PostApi = CsSsg.Test.Post.ApiTests;
@@ -31,7 +31,7 @@ using CsSsg.Test.User;
 
 namespace CsSsg.Test.Media;
 
-public partial class ApiTests : IClassFixture<PostgresFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
     #region Create media tests
 

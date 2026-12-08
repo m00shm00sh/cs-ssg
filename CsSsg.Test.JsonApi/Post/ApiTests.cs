@@ -197,7 +197,7 @@ public partial class ApiTests
         response.EnsureSuccessStatusCode();
 
         _logger.LogInformation("Advance pver out-of-band to leave the cached permissions stale");
-        await using (var db = new AppDbContext(_dbFixture.DbContextOptionsBuilder.Options))
+        await using (var db = _dbFixture.CreateContext())
         {
             await db.Posts
                 .Where(p => p.Slug == slugName)
@@ -230,7 +230,7 @@ public partial class ApiTests
         response.EnsureSuccessStatusCode();
 
         _logger.LogInformation("Delete post out-of-band without invalidating the access cache");
-        await using (var db = new AppDbContext(_dbFixture.DbContextOptionsBuilder.Options))
+        await using (var db = _dbFixture.CreateContext())
         {
             await db.Posts.Where(p => p.Slug == slugName).ExecuteDeleteAsync(cancellationToken: TestContext.Current.CancellationToken);
         }

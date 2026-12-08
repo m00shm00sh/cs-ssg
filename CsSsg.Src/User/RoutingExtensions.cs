@@ -13,21 +13,15 @@ using static RepositoryExtensions;
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static partial class RoutingExtensions
 {
-    private const string CHECK_AUTH_ENDPOINT = "/user/checkauth";
-    
     private static readonly UserClaims EmptyClaims = new(Guid.Empty, []);
     
     extension(WebApplication app)
     {
-        public void AddUserRoutes(Features featureFlags, EnvironmentFeature envFlags, string apiPrefix)
+        public void AddUserRoutes(Features featureFlags, EnvironmentFeature envFlags,
+            PasswordHasherRegistry passwordSvc, string apiPrefix)
         {
-            featureFlags.Gate(Features.HtmlApi, () => app.AddUserHtmlRoutes(envFlags));
-            featureFlags.Gate(Features.JsonApi, () => app.AddUserJsonRoutes(envFlags, apiPrefix));
-
-            // UnauthorizedHttpResult has no OpenAPI metadata provider, so annotate 401 explicitly
-            envFlags.Gate(EnvironmentFeature.Dev, () =>
-                app.MapGet(CHECK_AUTH_ENDPOINT, CheckAuthentication)
-                    .Produces(StatusCodes.Status401Unauthorized));
+            var impl = new RoutingExtensionsImpl(featureFlags, envFlags, passwordSvc);
+            impl.AddUserRoutes(app, apiPrefix);
         }
     }
 
@@ -37,19 +31,20 @@ internal static partial class RoutingExtensions
     /// </summary>
     /// <param name="dbRepo">request's database context</param>
     /// <param name="req">user login details</param>
+    /// <param name="passwordSvc">password hashing service</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>
     ///     a tuple <see cref="IResult"/> and <see cref="UserClaims"/>
     ///     <br/>
     ///     The <c>IResult</c> is either a <see cref="TypedResults.Redirect"/> on success
-    ///     or a <see cref="TypedResults.Forbid"/> on failure
+    ///     or <see cref="TypedResults.Forbid"/> on failure
     /// </returns>
     public static async Task<(IResult, UserClaims)> DoPostUserLoginActionAsync(AppDbContext dbRepo, Request req,
-        CancellationToken token)
+        PasswordHasherRegistry passwordSvc, CancellationToken token)
     {
         if (!req.IsValid())
             return (TypedResults.BadRequest(), EmptyClaims);
-        return (await dbRepo.LoginUserAsync(req, token)).Match<(IResult, UserClaims)>(
+        return (await dbRepo.LoginUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
             uc => (TypedResults.Redirect(Post.RoutingExtensions.BLOG_PREFIX), uc),
             /* Failure */ _ => (TypedResults.Forbid(), EmptyClaims));
     }
@@ -60,19 +55,20 @@ internal static partial class RoutingExtensions
     /// </summary>
     /// <param name="dbRepo">request's database context</param>
     /// <param name="req">new user login details</param>
+    /// <param name="passwordSvc">password hashing service</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>
     ///     a tuple of for-status <see cref="IResult"/> and <see cref="UserClaims"/>
     ///     <br/>
     ///     The <c>IResult</c> is either a <see cref="TypedResults.Redirect"/> on success
-    ///     or a <see cref="TypedResults.Forbid"/> on failure
+    ///     or <see cref="TypedResults.Forbid"/> on failure
     /// </returns>
     public static async Task<(IResult, UserClaims)> DoPostUserSignupActionAsync(AppDbContext dbRepo, Request req,
-        CancellationToken token)
+        PasswordHasherRegistry passwordSvc, CancellationToken token)
     {
         if (!req.IsValid())
             return (TypedResults.BadRequest(), EmptyClaims);
-        return (await dbRepo.CreateUserAsync(req, token)).Match<(IResult, UserClaims)>(
+        return (await dbRepo.CreateUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
             uc => (TypedResults.Redirect(Post.RoutingExtensions.BLOG_PREFIX), uc),
             failCode => (TypedResults.BadRequest(failCode), EmptyClaims));
     }
@@ -104,6 +100,7 @@ internal static partial class RoutingExtensions
     /// <param name="uid">user id to update</param>
     /// <param name="details">new user details</param>
     /// <param name="dbRepo">request's database context</param>
+    /// <param name="passwordSvc">password hashing service</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>
     ///     <list>
@@ -114,9 +111,10 @@ internal static partial class RoutingExtensions
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">internal error on unhandled failure code</exception>
     public static async Task<Results<RedirectHttpResult, BadRequest, ForbidHttpResult>>
-    DoPostUserModifyActionAsync(Guid uid, Request details, AppDbContext dbRepo, CancellationToken token)
+    DoPostUserModifyActionAsync(Guid uid, Request details, AppDbContext dbRepo, PasswordHasherRegistry passwordSvc,
+        CancellationToken token)
     {
-        var updateResult = await dbRepo.UpdateUserAsync(uid, details, token);
+        var updateResult = await dbRepo.UpdateUserAsync(uid, details, passwordSvc, token);
         // unwrap from monad to nullable so that we get the desired type inference
         return updateResult.ToNullable() switch
         {
@@ -156,6 +154,24 @@ internal static partial class RoutingExtensions
             return deleteResult.Match(failCode => failCode.AsResult(),
                 TypedResults.NoContent);
         }, failCode => failCode.AsResult());
+    }
+}
+
+[SuppressMessage("ReSharper", "InconsistentNaming")]
+internal partial class RoutingExtensionsImpl(
+    Features flags, EnvironmentFeature envGate, PasswordHasherRegistry passwordSvc)
+{
+    private const string CHECK_AUTH_ENDPOINT = "/user/checkauth";
+
+    internal void AddUserRoutes(WebApplication app, string apiPrefix)
+    {
+        flags.Gate(Features.HtmlApi, () => AddUserHtmlRoutes(app));
+        flags.Gate(Features.JsonApi, () => AddUserJsonRoutes(app, apiPrefix));
+
+        // UnauthorizedHttpResult has no OpenAPI metadata provider, so annotate 401 explicitly
+        envGate.Gate(EnvironmentFeature.Dev, () =>
+            app.MapGet(CHECK_AUTH_ENDPOINT, CheckAuthentication)
+                .Produces(StatusCodes.Status401Unauthorized));
     }
 
     /// Extract authentication extracted by middleware, if such exists.

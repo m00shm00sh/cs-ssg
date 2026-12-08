@@ -396,6 +396,8 @@ internal static partial class RoutingExtensions
             MediaHomeLink: isLoggedIn
                 ? Media.RoutingExtensionsImpl.MEDIA_PREFIX + Media.RoutingExtensionsImpl.LIST_SUFFIX
                 : null,
-            UserLink: isLoggedIn ? User.RoutingExtensions.USER_PREFIX : User.RoutingExtensions.LOGIN_ENDPOINT
+            UserLink: isLoggedIn
+                ? User.RoutingExtensionsImpl.USER_PREFIX
+                : User.RoutingExtensionsImpl.LOGIN_ENDPOINT
         );
 }

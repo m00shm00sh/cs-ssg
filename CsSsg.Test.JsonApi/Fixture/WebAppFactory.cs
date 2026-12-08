@@ -2,15 +2,20 @@ using System.Security.Cryptography;
 using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
+using CsSsg.Src.Auth;
 using CsSsg.Src.Program;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 
 namespace CsSsg.Test.JsonApi.Fixture;
 
-internal class WebAppFactory(ITestOutputHelper outputHelper, PostgresFixture dbFixture) : WebApplicationFactory<Program>
+internal class WebAppFactory(
+    ITestOutputHelper outputHelper, PostgresFixture dbFixture, PasswordHashingFixture hashingFixture)
+    : WebApplicationFactory<Program>
 {
     protected override IHost CreateHost(IHostBuilder builder)
     {
@@ -29,6 +34,11 @@ internal class WebAppFactory(ITestOutputHelper outputHelper, PostgresFixture dbF
                 ["Jwt:Issuer"] = "csssg-v1-jsonapitest",
                 ["Jwt:Secret"]  = Convert.ToBase64String(randomBytes)
             });
+        });
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IPasswordHasher>();
+            services.AddSingleton(hashingFixture.Handler);
         });
         return base.CreateHost(builder);
     }
