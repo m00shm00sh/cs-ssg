@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using AppDbContext = CsSsg.Src.Db.AppDbContext;
+using CsSsg.Src.Db;
+using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
 using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.IManageCommand;
@@ -118,6 +120,32 @@ public partial class ApiTests
             var got = listing!.Select(s => s.Slug);
             return got.Where(entries.Contains);
         }
+    }
+
+    [Fact]
+    public async Task TestAdminContent_CanListAnotherUsersPrivatePosts()
+    {
+        var (target, targetToken) = await _nextSignedUpUserAsync();
+        var admin = await _nextSignedUpUserAsync();
+
+        _logger.LogInformation("Create a private post as the target user");
+        var post = new Contents($"Hello {_nextPostId}", "# World");
+        var response = await _client.ApiPostJsonWithBearerAsync("/blog", targetToken, post,
+            token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
+
+        admin = await _grantRoleAndReloginAsync(admin,
+            (RoleNamespace.Special, CsSsg.Test.User.AdminRoleTestSupport.TAG_ADMIN_CONTENT));
+
+        _logger.LogInformation("Fetch target user's listing as admin-content");
+        response = await _client.ApiGetWithOptionsAsync(
+            "/blog?user=" + WebUtility.UrlEncode(target.Email),
+            new GetOptions { Bearer = admin.Bearer }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var listing = await response.ReadAsJsonAsync<List<Entry>>(TestContext.Current.CancellationToken);
+        var entry = Assert.Single(listing!, e => e.Slug == slugName);
+        Assert.Equal(AccessLevel.FullControl, entry.AccessLevel);
     }
 
     [InlineData(false, HttpStatusCode.OK)]

@@ -9,6 +9,7 @@ using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
 using static RoutingExtensions;
+using static RepositoryExtensions;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingExtensionsImpl
@@ -25,12 +26,18 @@ internal partial class RoutingExtensionsImpl
             apiGroup.MapPost(SIGNUP_ENDPOINT, PostUserSignupActionAsync)
                 .Produces<LoginResponse>()
                 .Produces(StatusCodes.Status400BadRequest);
-            apiGroup.MapDelete(USER_PREFIX + "/{name}", DeleteUserActionAsync)
-                .UseJwtBearerAuthentication()
-                .Produces(StatusCodes.Status204NoContent)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
         });
+        apiGroup.MapDelete(USER_PREFIX + "/{name}", DeleteUserActionAsync)
+            .UseJwtBearerAuthentication()
+            .Produces(StatusCodes.Status204NoContent)
+            .AnnotateProducesFailure()
+            .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapPut(USER_PREFIX + "/{name}/roles", ReplaceUserRolesActionAsync)
+            .UseJwtBearerAuthentication()
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status400BadRequest)
+            .AnnotateProducesFailure(badRequest: false)
+            .Produces(StatusCodes.Status401Unauthorized);
     }
 
     private async Task<IResult> PostUserLoginActionAsync(Request req, TokenService tokSvc, AppDbContext dbRepo,
@@ -56,8 +63,17 @@ internal partial class RoutingExtensionsImpl
     private static Task<IResult> DeleteUserActionAsync(string name, ClaimsPrincipal auth,
         AppDbContext dbRepo, CancellationToken token)
     {
-        var uidFromAuth = auth.RequireUid();
-        return DoDeleteUserAsync(uidFromAuth, name, dbRepo, token);
+        return DoDeleteUserAsync(auth, name, dbRepo, token);
         // it is API-user responsibility to invalidate the token since it now refers to stale credentials
+    }
+
+    private static async Task<IResult> ReplaceUserRolesActionAsync(string name,
+        IReadOnlyCollection<RoleAssignment> roles, ClaimsPrincipal auth, AppDbContext dbRepo, CancellationToken token)
+    {
+        return await ReplaceUserRoles.FromAssignments(roles).MatchAsync(async command =>
+        {
+            var result = await DoReplaceUserRolesAsync(auth, name, command.Roles, dbRepo, token);
+            return result.Match(FailureExtensions.AsResult, Results.NoContent);
+        }, error => Task.FromResult<IResult>(TypedResults.BadRequest(error.Message)));
     }
 }

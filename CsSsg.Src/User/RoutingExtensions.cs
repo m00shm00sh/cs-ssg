@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using CsSsg.Src.Auth;
+using LanguageExt;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 using CsSsg.Src.Db;
@@ -11,7 +12,7 @@ namespace CsSsg.Src.User;
 using static RepositoryExtensions;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal static partial class RoutingExtensions
+internal static class RoutingExtensions
 {
     private static readonly UserClaims EmptyClaims = new(Guid.Empty, []);
     
@@ -131,7 +132,7 @@ internal static partial class RoutingExtensions
     /// <summary>
     /// Delete a user by email.
     /// </summary>
-    /// <param name="uid">deleter's user id</param>
+    /// <param name="auth">deleter's identity</param>
     /// <param name="deleteEmail">email of user to delete</param>
     /// <param name="dbRepo">request's database context</param>
     /// <param name="token">async cancellation token</param>
@@ -143,18 +144,34 @@ internal static partial class RoutingExtensions
     ///     </list>
     /// </returns>
     public static async Task<IResult /* 204 | 403 | 404 (transitive: 403 | 404) */>
-        DoDeleteUserAsync(Guid uid, string deleteEmail, AppDbContext dbRepo, CancellationToken token)
+        DoDeleteUserAsync(ClaimsPrincipal auth, string deleteEmail, AppDbContext dbRepo, CancellationToken token)
     {
+        var uid = auth.RequireUid();
         var findDbUidResult = await dbRepo.FindUserByEmailAsync(deleteEmail, token);
         return await findDbUidResult.MatchAsync(async uidForEmail =>
         {
-            if (uid != uidForEmail)
+            if (uid != uidForEmail && !auth.HasAdminUsersPermission())
                 return TypedResults.Forbid();
-            var deleteResult = await dbRepo.DeleteUserAsync(uid, token);
+            var deleteResult = await dbRepo.DeleteUserAsync(uidForEmail, token);
             return deleteResult.Match(failCode => failCode.AsResult(),
                 TypedResults.NoContent);
         }, failCode => failCode.AsResult());
     }
+
+    /// <summary>
+    /// Replaces the non-admin roles of a user.
+    /// </summary>
+    /// <param name="auth">identity of the user requesting the change</param>
+    /// <param name="targetEmail">email of the user whose roles will change</param>
+    /// <param name="roles">new non-admin roles</param>
+    /// <param name="dbRepo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+    public static Task<Option<Failure>> DoReplaceUserRolesAsync(ClaimsPrincipal auth, string targetEmail,
+        IReadOnlyCollection<(RoleNamespace, string)> roles, AppDbContext dbRepo, CancellationToken token)
+        => auth.HasAdminUsersPermission()
+            ? dbRepo.ReplaceUserRolesAsync(targetEmail, roles, token)
+            : Task.FromResult<Option<Failure>>(Failure.NotPermitted);
 }
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]

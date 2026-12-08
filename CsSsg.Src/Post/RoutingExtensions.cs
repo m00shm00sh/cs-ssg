@@ -379,8 +379,8 @@ internal static partial class RoutingExtensions
                 var searchUid = findResult.Match(u => u, _ => Guid.Empty);
                 if (searchUid == Guid.Empty)
                     return renderer(Enumerable.Empty<Entry>(), uid);
-                // different user -> public
-                if (searchUid != uid)
+                // different user -> public, unless an admin is impersonating that user
+                if (searchUid != uid && !auth!.HasAdminContentPermission())
                     flags |= ListingFilter.Tags;
                 // safe to overwrite now so uid can be the filter parameter
                 auth = auth.WithDifferentUserId(searchUid);

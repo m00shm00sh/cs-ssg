@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
+using LanguageExt;
 using RazorSlices;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
@@ -9,11 +10,13 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Program;
+using CsSsg.Src.SharedTypes;
 using CsSsg.Src.Slices.User;
 using CsSsg.Src.Slices.ViewModels.User;
 
 namespace CsSsg.Src.User;
 using static RoutingExtensions;
+using static RepositoryExtensions;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingExtensionsImpl
@@ -29,6 +32,7 @@ internal partial class RoutingExtensionsImpl
     private const string UPDATE_ENDPOINT = USER_PREFIX + "/details";
     private const string UPDATE_ACTION = UPDATE_ENDPOINT + ".1";
     private const string DELETE_ACTION = USER_PREFIX + "/delete";
+    private const string ROLES_ACTION = USER_PREFIX + "/roles";
 
     private void AddUserHtmlRoutes(WebApplication app)
     {
@@ -54,6 +58,9 @@ internal partial class RoutingExtensionsImpl
             .UseCookieAuthentication();
 
         app.MapPost(DELETE_ACTION, PostDeleteUserActionAsync)
+            .UseCookieAuthentication();
+
+        app.MapPost(ROLES_ACTION, PostReplaceUserRolesActionAsync)
             .UseCookieAuthentication();
     }
 
@@ -107,18 +114,40 @@ internal partial class RoutingExtensionsImpl
     
     private static async Task<Results<RazorSlice<UpdateDetails>, ForbidHttpResult>>
     GetUserModifyPageAsync(HttpContext ctx, IAntiforgery af, ClaimsPrincipal auth, AppDbContext dbRepo,
-        CancellationToken token)
+        CancellationToken token, [FromQuery] string? user = null)
     {
         var uid = auth.RequireUid();
+        var targetUid = uid;
+        if (user is not null)
+        {
+            var targetResult = await dbRepo.FindUserByEmailAsync(user, token);
+            if (targetResult.IsLeft)
+                return TypedResults.Forbid();
+            targetUid = targetResult.Match(u => u, _ => Guid.Empty);
+            if (targetUid != uid && !auth.HasAdminUsersPermission())
+                return TypedResults.Forbid();
+        }
+
         var aft = af.GetAndStoreTokens(ctx);
-        var entryResult = await DoGetUserModifyPageAsync(uid, dbRepo, token);
+        var entryResult = await DoGetUserModifyPageAsync(targetUid, dbRepo, token);
         if (entryResult.Result is ForbidHttpResult _403)
             return _403;
+        var entry = ((Ok<UserEntry>)entryResult.Result).Value;
+        var formattedRoles = entry.Roles.Select(RoleTokens.Format).ToList();
+        var editableRoles = entry.Roles
+            .Where(role => !IsAdminRole(role))
+            .Select(RoleTokens.Format)
+            .ToList();
         return TypedResults.RazorSlice<UpdateDetailsView, UpdateDetails>(
             new UpdateDetails(aft,
-                CurrentEmail: ((Ok<UserEntry>)entryResult.Result).Value.Email,
-                Destination: UPDATE_ACTION, 
-                DeleteActionLink: DELETE_ACTION));
+                CurrentEmail: entry.Email,
+                CanEditDetails: targetUid == uid,
+                Destination: UPDATE_ACTION,
+                DeleteActionLink: DELETE_ACTION,
+                CanChangeRoles: auth.HasAdminUsersPermission(),
+                RoleDestination: ROLES_ACTION,
+                Roles: string.Join(", ", formattedRoles),
+                EditableRoles: string.Join(' ', editableRoles)));
     }
 
     private Task<Results<RedirectHttpResult, BadRequest, ForbidHttpResult>>
@@ -138,15 +167,34 @@ internal partial class RoutingExtensionsImpl
         var toDelete = FormHelpers.ExtractEmailFromDeleteForm(form);
         if (toDelete is null)
             return TypedResults.BadRequest("missing confirmation or old_email");
-        var result = await DoDeleteUserAsync(uid, toDelete, dbRepo, token);
-        await ctx.SignOutAsync(CookiesConfigurer.Scheme);
+        var currentEntry = await dbRepo.FindEntryForUserAsync(uid, token);
+        var deletingSelf = currentEntry.Match(
+            entry => string.Equals(entry.Email, toDelete, StringComparison.OrdinalIgnoreCase),
+            () => false);
+        var result = await DoDeleteUserAsync(auth, toDelete, dbRepo, token);
+        if (deletingSelf)
+            await ctx.SignOutAsync(CookiesConfigurer.Scheme);
         return result switch
         {
-            NoContent => TypedResults.Redirect("/"),
+            NoContent => TypedResults.Redirect(deletingSelf ? "/" : USER_PREFIX),
             ForbidHttpResult f => f,
             NotFound => TypedResults.BadRequest("not found"),
             _ => throw new InvalidOperationException($"unhandled result type {result.GetType()}")
         };
+    }
+
+    private static async Task<IResult> PostReplaceUserRolesActionAsync(IAntiforgery af, ClaimsPrincipal auth,
+        IFormCollection form, AppDbContext dbRepo, CancellationToken token)
+    {
+        var targetEmail = (string?)form["old_email"] ?? (string?)form["target_email"];
+        if (string.IsNullOrWhiteSpace(targetEmail))
+            return TypedResults.BadRequest("missing target_email");
+        return await ReplaceUserRoles.FromForm(form).MatchAsync(async command =>
+        {
+            var result = await DoReplaceUserRolesAsync(auth, targetEmail, command.Roles, dbRepo, token);
+            return result.Match(FailureExtensions.AsResult,
+                () => Results.Redirect($"{UPDATE_ENDPOINT}?user={Uri.EscapeDataString(targetEmail)}"));
+        }, error => Task.FromResult<IResult>(TypedResults.BadRequest(error.Message)));
     }
     
     private static async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>

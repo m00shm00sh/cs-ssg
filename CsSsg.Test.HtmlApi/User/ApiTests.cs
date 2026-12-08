@@ -1,11 +1,16 @@
 using System.Net;
+using CsSsg.Src.Db;
+using CsSsg.Src.User;
 using KotlinScopeFunctions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
 
 using Request = CsSsg.Src.User.Request;
+using Role = (CsSsg.Src.Db.RoleNamespace, string);
 
 using CsSsg.Test.Fixtures;
+using CsSsg.Test.User;
+using static CsSsg.Test.User.AdminRoleTestSupport;
 
 using CsSsg.Test.HtmlApi.Fixture;
 using CsSsg.Test.HtmlApi.Html;
@@ -19,6 +24,7 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
 #region scaffolding
     private readonly ILogger<ApiTests> _logger;
     private readonly HttpClient _client;
+    private readonly PostgresFixture _dbFixture;
     
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
@@ -26,6 +32,7 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
     public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)
     {
+        _dbFixture = fixture;
         var factory = new WebAppFactory(outputHelper, fixture, hashingFixture);
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions()
         {
@@ -45,6 +52,42 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!user", Password: $"test{nextUserId}");
         return user;
+    }
+
+    private async Task<string> _signupAndGetCookieAsync(Request user)
+    {
+        var response = await _client.PostProtectedFormAsync(
+            "/auth/login", "name=signupButton".AsFormSubmitSelector(),
+            new Dictionary<string, string>
+            {
+                ["email"] = user.Email,
+                ["password"] = user.Password,
+            }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var cookie = response.TryGetSessionCookie();
+        Assert.NotNull(cookie);
+        return cookie;
+    }
+
+    private async Task<string> _loginAndGetCookieAsync(Request user)
+    {
+        var response = await _client.PostProtectedFormAsync(
+            "/auth/login", "name=loginButton".AsFormSubmitSelector(),
+            new Dictionary<string, string>
+            {
+                ["email"] = user.Email,
+                ["password"] = user.Password,
+            }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var cookie = response.TryGetSessionCookie();
+        Assert.NotNull(cookie);
+        return cookie;
+    }
+
+    private async Task _grantRoleAsync(string email, Role role)
+    {
+        await using var db = _dbFixture.CreateContext();
+        await AdminRoleTestSupport.GrantRoleAsync(db, email, role, TestContext.Current.CancellationToken);
     }
 #endregion
 #region Signup, login, signout
@@ -438,6 +481,90 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
             }, sessionCookie, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("missing confirmation", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+#endregion
+#region Admin users
+    [Fact]
+    public async Task TestAdminUsers_CanChangeAnotherUsersRolesViaHtml()
+    {
+        var admin = _nextDetails();
+        var target = _nextDetails();
+        _ = await _signupAndGetCookieAsync(admin);
+        _ = await _signupAndGetCookieAsync(target);
+        await _grantRoleAsync(admin.Email, (RoleNamespace.Special, TAG_ADMIN_USERS));
+        var adminCookie = await _loginAndGetCookieAsync(admin);
+
+        var detailsUri = "/user/details?user=" + Uri.EscapeDataString(target.Email);
+        var response = await _client.GetWithOptionsAsync(detailsUri, new GetOptions { Cookie = adminCookie },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var doc = Loaders.LoadHtml(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var rolesForm = doc.DocumentNode.SelectSingleNode(
+            "//form//input[@value='Change roles']/ancestor::form");
+        Assert.Equal("/user/roles", rolesForm?.Attributes["action"]?.Value);
+        Assert.Equal(target.Email, rolesForm?
+            .SelectSingleNode(".//input[@name='old_email']")?.Attributes["value"]?.Value);
+
+        response = await _client.PostProtectedFormAsync(detailsUri, "value=Change roles".AsFormSubmitSelector(),
+            new Dictionary<string, string>
+            {
+                ["old_email"] = target.Email,
+                ["roles"] = "view:public edit:editors"
+            }, adminCookie, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+
+        await using var db = _dbFixture.CreateContext();
+        var roles = await AdminRoleTestSupport.GetRolesAsync(db, target.Email,
+            TestContext.Current.CancellationToken);
+        Assert.Contains((RoleNamespace.View, "public"), roles);
+        Assert.Contains((RoleNamespace.Edit, "editors"), roles);
+        Assert.DoesNotContain((RoleNamespace.Search, "public"), roles);
+    }
+
+    [Fact]
+    public async Task TestRoleChange_InvalidatesTargetCookie()
+    {
+        var admin = _nextDetails();
+        var target = _nextDetails();
+        _ = await _signupAndGetCookieAsync(admin);
+        var targetCookie = await _signupAndGetCookieAsync(target);
+        await _grantRoleAsync(admin.Email, (RoleNamespace.Special, TAG_ADMIN_USERS));
+        var adminCookie = await _loginAndGetCookieAsync(admin);
+
+        var detailsUri = "/user/details?user=" + Uri.EscapeDataString(target.Email);
+        var response = await _client.PostProtectedFormAsync(detailsUri, "value=Change roles".AsFormSubmitSelector(),
+            new Dictionary<string, string>
+            {
+                ["old_email"] = target.Email,
+                ["roles"] = "view:public"
+            }, adminCookie, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+
+        _logger.LogInformation("Try the target's old cookie after the role change");
+        response = await _client.GetWithOptionsAsync("/user", new GetOptions { Cookie = targetCookie },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+
+        _logger.LogInformation("The target can log in again and use the refreshed cookie");
+        targetCookie = await _loginAndGetCookieAsync(target);
+        response = await _client.GetWithOptionsAsync("/user", new GetOptions { Cookie = targetCookie },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TestUserDetails_ForbidsAnotherUsersPageWithoutAdminRole()
+    {
+        var user = _nextDetails();
+        var target = _nextDetails();
+        _ = await _signupAndGetCookieAsync(user);
+        _ = await _signupAndGetCookieAsync(target);
+        var cookie = await _loginAndGetCookieAsync(user);
+
+        var response = await _client.GetWithOptionsAsync(
+            "/user/details?user=" + Uri.EscapeDataString(target.Email),
+            new GetOptions { Cookie = cookie }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 #endregion
 }

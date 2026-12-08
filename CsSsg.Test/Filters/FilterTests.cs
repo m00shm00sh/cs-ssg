@@ -73,6 +73,28 @@ public class FilterTests
         );
     }
 
+    [Fact]
+    public async Task TestContentAccessFilter_AdminContentOverridesUidMismatch()
+    {
+        var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
+        var user = new Src.User.RepositoryExtensions.UserClaims(id1, [
+            (RoleNamespace.Special, Src.User.RepositoryExtensions.TAG_ADMIN_CONTENT)
+        ]).ToIdentity();
+
+        ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _) =>
+            new ValueTask<RepositoryExtensions.PostPermissions?>(
+                new RepositoryExtensions.PostPermissions(id2, ["private"],
+                    new SharedContent.ConcurrencyToken()));
+        var cfConfig = new ContentAccessPermissionFilterConfigurator("unittest.admin", callback);
+
+        var filter = new ContentAccessPermissionFilter(cfLogger, _cache, null!);
+        var perms = await filter.GetPermissionsAsync(cfConfig, "admin-content", user,
+            TestContext.Current.CancellationToken);
+        perms.Match(
+            p => Assert.Equal(AccessLevel.FullControl, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+    }
+
     private static (DefaultHttpContext Http, TestEndpointFilterInvocationContext Context) _makeFilterContext(
         string method, string slug, ClaimsPrincipal user)
     {

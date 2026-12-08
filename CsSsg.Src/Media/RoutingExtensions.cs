@@ -551,14 +551,15 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
     // the HtmlApi and JsonApi versions differ only in terms of output rendering and have the same logic in the middle
     // so wrap the unified path in a function
     private static Func<ClaimsPrincipal, AppDbContext, IFusionCache, CancellationToken, int, string?, string[],
-            Task<TR>>
-    ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult<TR>(
-        Func<IEnumerable<Entry>, TR> renderer)
+            string?, Task<IResult>>
+    ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
+        Func<IEnumerable<Entry>, IResult> renderer)
         => async (ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, CancellationToken token,
                 // suppress CS9099 because ASP.NET's reflection scans the lambda type not the delegate type for binding
                 // and optionals
                 #pragma warning disable CS9099
-                [FromQuery] int limit = 10, [FromQuery] string? beforeOrAt = null, [FromQuery] string[] xtags = null!) =>
+                [FromQuery] int limit = 10, [FromQuery] string? beforeOrAt = null, [FromQuery] string[] xtags = null!,
+                [FromQuery] string? user = null) =>
                 #pragma warning restore CS9099
         {
             xtags ??= [];
@@ -568,8 +569,8 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
                 : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
 
             var listing = await DoGetAllAvailableMediaEntriesForUserAsync(auth, limit, date,
-                repo, cache, token, xtags);
-            return renderer(listing);
+                repo, cache, token, xtags, user);
+            return listing.Match(renderer, FailureExtensions.AsResult);
         };
 
     /// <summary>
@@ -582,12 +583,29 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
     /// <param name="cache">shared cache</param>
     /// <param name="token">async cancellation token</param>
     /// <param name="xTags">secondary filtering tags</param>
+    /// <param name="userEmail">optional email of the user whose media should be listed</param>
     /// <returns>a List of <see cref="Entry"/></returns>
-    public static async Task<IEnumerable<Entry>> DoGetAllAvailableMediaEntriesForUserAsync(
+    public static async Task<Either<Failure, IEnumerable<Entry>>> DoGetAllAvailableMediaEntriesForUserAsync(
         ClaimsPrincipal user, int limit, DateTimeOffset beforeOrAtUtc, AppDbContext repo, IFusionCache cache,
-        CancellationToken token, IList<string> xTags = null!)
+        CancellationToken token, IList<string> xTags = null!, string? userEmail = null)
     {
         var uid = user.RequireUid();
+        if (userEmail is not null)
+        {
+            var targetUid = (await repo.FindUserByEmailAsync(userEmail, token))
+                .Match(target => target, _ => Guid.Empty);
+            if (targetUid == Guid.Empty)
+                return Failure.NotFound;
+            if (targetUid != uid)
+            {
+                // only admin-content may list another user's media
+                if (!user.HasAdminContentPermission())
+                    return Failure.NotPermitted;
+                user = user.WithDifferentUserId(targetUid);
+                uid = targetUid;
+            }
+        }
+
         xTags ??= [];
         for (var i = 0; i < xTags.Count; i++)
             xTags[i] = xTags[i].ToLower();
@@ -595,7 +613,7 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
         var listing = await cache.GetOrSetAsync(CacheHelpers.ListingKey(uid, beforeOrAtUtc, limit),
             _ => repo.GetAllMediaForOwnerAsync(user, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(uid, false), token: token);
-        return listing;
+        return Either<Failure, IEnumerable<Entry>>.Right(listing);
     }
 
     /// <summary>

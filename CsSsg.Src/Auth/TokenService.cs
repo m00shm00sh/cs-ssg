@@ -45,14 +45,15 @@ internal class TokenService
     }
 
     internal string GenerateToken(RepositoryExtensions.UserClaims uc)
-        => GenerateToken(uc.Id, uc.Roles);
+        => GenerateToken(uc.Id, uc.Roles, uc.PVer);
     
-    public string GenerateToken(Guid userId, IEnumerable<(RoleNamespace, string)> roles)
+    public string GenerateToken(Guid userId, IEnumerable<(RoleNamespace, string)> roles, int authVersion)
     {
         var uidString = userId.ToString();
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, uidString),
+            new(AuthenticationExtensions.AUTH_VERSION_CLAIM_NAME, authVersion.ToString()),
         };
         claims.AddRange(AuthenticationExtensions.EncodeRoles(roles));
         
@@ -79,6 +80,15 @@ internal static class JwtConfigurer
                 .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
                     options.TokenValidationParameters = TokenService.MakeJwtValidationParameters(builder.Configuration);
+                    options.Events = new JwtBearerEvents
+                    {
+                        OnTokenValidated = async context =>
+                        {
+                            if (!await AuthenticationExtensions.IsAuthVersionCurrentAsync(context.Principal,
+                                    context.HttpContext.RequestServices, context.HttpContext.RequestAborted))
+                                context.Fail("stale authentication version");
+                        }
+                    };
                 }); 
         }
     }

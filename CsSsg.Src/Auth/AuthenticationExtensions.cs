@@ -8,6 +8,7 @@ using CsSsg.Src.Post;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CsSsg.Src.Auth;
@@ -16,6 +17,8 @@ internal static class AuthenticationExtensions
 {
     // ReSharper disable once InconsistentNaming
     internal const string UID_CLAIM_NAME = JwtRegisteredClaimNames.Sub;
+
+    internal const string AUTH_VERSION_CLAIM_NAME = "auth_v";
     
     private static readonly FrozenDictionary<RoleNamespace, string> TagMapF = new Dictionary<RoleNamespace, string>
     {
@@ -83,6 +86,9 @@ internal static class AuthenticationExtensions
         public IEnumerable<string> GetRoles(RoleNamespace filter)
             => auth != null ? DecodeRoles(auth, filter).Select(t => t.Item2) : [];
 
+        public bool TryGetAuthVersion(out int version)
+            => int.TryParse(auth?.FindFirstValue(AUTH_VERSION_CLAIM_NAME), out version);
+
         internal ClaimsPrincipal WithDifferentUserId(Guid newUid)
         {
             var identity = auth?.Identity as ClaimsIdentity;
@@ -101,18 +107,36 @@ internal static class AuthenticationExtensions
     extension(HttpContext ctx)
     {
         internal Task CreateSignedInUidCookie(User.RepositoryExtensions.UserClaims uc)
-            => ctx.CreateSignedInUidCookie(uc.Id, uc.Roles);
+            => ctx.CreateSignedInUidCookie(uc.Id, uc.Roles, uc.PVer);
         
-        public Task CreateSignedInUidCookie(Guid uid, IEnumerable<(RoleNamespace, string)> roles)
+        public Task CreateSignedInUidCookie(Guid uid, IEnumerable<(RoleNamespace, string)> roles, int authVersion)
         {
             var auth = new ClaimsPrincipal(
                 new ClaimsIdentity([
                     new Claim(UID_CLAIM_NAME, uid.ToString()),
+                    new Claim(AUTH_VERSION_CLAIM_NAME, authVersion.ToString()),
                     ..EncodeRoles(roles)
                 ], CookieAuthenticationDefaults.AuthenticationScheme)
             );
             return ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, auth);
         }
+    }
+
+    /// <summary>
+    /// Verifies that the principal's embedded auth version matches the user's current database version.
+    /// Principals from before versioning was introduced are rejected.
+    /// </summary>
+    internal static async Task<bool> IsAuthVersionCurrentAsync(ClaimsPrincipal? principal, IServiceProvider services,
+        CancellationToken token)
+    {
+        if (!principal.TryGetUidAndSave(out var uid) || !principal.TryGetAuthVersion(out var version))
+            return false;
+        var db = services.GetRequiredService<AppDbContext>();
+        var current = await db.Users.AsNoTracking()
+            .Where(u => u.Id == uid)
+            .Select(u => (int?)u.PVer)
+            .SingleOrDefaultAsync(token);
+        return current == version;
     }
 
     extension(WebApplicationBuilder builder)

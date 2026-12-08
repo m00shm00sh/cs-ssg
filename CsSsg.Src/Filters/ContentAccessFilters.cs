@@ -5,6 +5,8 @@ using ZiggyCreatures.Caching.Fusion;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Post;
+using CsSsg.Src.User;
+using PostRepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 
 namespace CsSsg.Src.Filters;
 
@@ -18,7 +20,7 @@ internal record ContentAccessPermissionFilterConfigurator(
     ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync GetPermissionsAsync)
     : IEndpointFilter
 {
-    internal delegate ValueTask<RepositoryExtensions.PostPermissions?> GetPermissionsFromDatabaseAsync
+    internal delegate ValueTask<PostRepositoryExtensions.PostPermissions?> GetPermissionsFromDatabaseAsync
         (AppDbContext db, string slug,  CancellationToken token);
 
     /// <summary>
@@ -200,7 +202,10 @@ internal partial class ContentAccessPermissionFilter(
             .ToArray();
 
         var canAccess = AccessLevel.None;
-        if (uidAndTags.AuthorId == uid)
+        if (user.HasAdminContentPermission())
+            // admin-content is a sudo role: it grants the same access as the content's author
+            canAccess = AccessLevel.FullControl;
+        else if (uidAndTags.AuthorId == uid)
             canAccess = AccessLevel.FullControl;
         else if (writeTags.Length > 0)
             canAccess = AccessLevel.Write;
