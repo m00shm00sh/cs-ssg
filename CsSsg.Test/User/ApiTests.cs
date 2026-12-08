@@ -2,6 +2,7 @@ using CsSsg.Src.Auth;
 using KotlinScopeFunctions;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
@@ -18,6 +19,7 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
     private readonly Func<AppDbContext> _contextFactory;
     private readonly PasswordHasherRegistry _passwordSvc;
     private readonly ILogger<ApiTests> _logger;
+    private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
 
@@ -450,6 +452,65 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
         // the desired admin grant was filtered out, but the existing admin role was preserved
         Assert.Contains((RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_CONTENT), entry.Roles);
         Assert.DoesNotContain((RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS), entry.Roles);
+    }
+
+    [Fact]
+    public async Task TestUserSnapshotCache_StaysStaleUntilExplicitlyInvalidated()
+    {
+        await using var dbContext = _contextFactory();
+        var (request, claims) = await _signupUserAsync(dbContext);
+        var uid = claims.Id;
+
+        var initial = await UserSnapshotCache.GetAsync(_cache, dbContext, uid,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(initial);
+        Assert.Equal(1, initial.PVer);
+
+        var currentRoles = (await dbContext.FindEntryForUserAsync(uid,
+                TestContext.Current.CancellationToken))
+            .Match(e => e.Roles, () => throw new InvalidOperationException("user disappeared"));
+        var grantResult = await dbContext.SetUserRolesAsync(uid,
+            [..currentRoles, (RoleNamespace.Edit, "cached-role")],
+            TestContext.Current.CancellationToken);
+        Assert.True(grantResult.IsNone);
+
+        var stillCached = await UserSnapshotCache.GetAsync(_cache, dbContext, uid,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(stillCached);
+        Assert.Equal(initial.PVer, stillCached.PVer);
+        Assert.DoesNotContain((RoleNamespace.Edit, "cached-role"), stillCached.Roles);
+
+        await UserSnapshotCache.InvalidateForEmailAsync(_cache, dbContext, request.Email,
+            TestContext.Current.CancellationToken);
+        var refreshed = await UserSnapshotCache.GetAsync(_cache, dbContext, uid,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(refreshed);
+        Assert.Equal(initial.PVer + 1, refreshed.PVer);
+        Assert.Contains((RoleNamespace.Edit, "cached-role"), refreshed.Roles);
+    }
+
+    [Fact]
+    public async Task TestUserCacheInvalidation_RemovesAllPerUserCaches()
+    {
+        var uid = Guid.NewGuid();
+        var cache = new FusionCache(new FusionCacheOptions());
+        var keys = new[]
+        {
+            ($"auth-user/{uid}", $"auth-user/{uid}"),
+            ($"listing/{uid}", $"listing/{uid}"),
+            ($"listing-media/{uid}", $"listing-media/{uid}")
+        };
+        foreach (var (key, tag) in keys)
+            await cache.SetAsync(key, "cached", tags: [tag], token: TestContext.Current.CancellationToken);
+
+        await UserCacheInvalidation.InvalidateAllForUserAsync(cache, uid,
+            TestContext.Current.CancellationToken);
+
+        foreach (var (key, _) in keys)
+        {
+            var entry = await cache.TryGetAsync<string>(key, token: TestContext.Current.CancellationToken);
+            Assert.False(entry.HasValue);
+        }
     }
 
     [Fact]

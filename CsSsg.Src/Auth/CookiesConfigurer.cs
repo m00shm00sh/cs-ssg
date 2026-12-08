@@ -46,7 +46,8 @@ internal static class CookiesConfigurer
                     };
                     options.Events.OnValidatePrincipal = async context =>
                     {
-                        if (await AuthenticationExtensions.IsAuthVersionCurrentAsync(context.Principal,
+                        if (AuthenticationExtensions.ContentAccessValidatesAuthVersion(context.HttpContext)
+                            || await AuthenticationExtensions.IsAuthVersionCurrentAsync(context.Principal,
                                 context.HttpContext.RequestServices, context.HttpContext.RequestAborted))
                             return;
                         context.RejectPrincipal();

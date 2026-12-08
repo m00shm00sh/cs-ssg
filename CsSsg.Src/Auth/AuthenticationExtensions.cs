@@ -5,11 +5,13 @@ using System.Text.Encodings.Web;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.Post;
+using CsSsg.Src.User;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using ZiggyCreatures.Caching.Fusion;
+using PostRepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 
 namespace CsSsg.Src.Auth;
 
@@ -52,9 +54,9 @@ internal static class AuthenticationExtensions
     private static ClaimsPrincipal CreateNullUser()
     {
         Claim[] claims = EncodeRoles(
-            (RoleNamespace.Search, RepositoryExtensions.TAG_PUBLIC),
-            (RoleNamespace.View, RepositoryExtensions.TAG_PUBLIC),
-            (RoleNamespace.View, RepositoryExtensions.TAG_UNLISTED)
+            (RoleNamespace.Search, PostRepositoryExtensions.TAG_PUBLIC),
+            (RoleNamespace.View, PostRepositoryExtensions.TAG_PUBLIC),
+            (RoleNamespace.View, PostRepositoryExtensions.TAG_UNLISTED)
         );
         return new ClaimsPrincipal([
             new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme),
@@ -131,13 +133,17 @@ internal static class AuthenticationExtensions
     {
         if (!principal.TryGetUidAndSave(out var uid) || !principal.TryGetAuthVersion(out var version))
             return false;
+        var cache = services.GetRequiredService<IFusionCache>();
         var db = services.GetRequiredService<AppDbContext>();
-        var current = await db.Users.AsNoTracking()
-            .Where(u => u.Id == uid)
-            .Select(u => (int?)u.PVer)
-            .SingleOrDefaultAsync(token);
-        return current == version;
+        return await UserSnapshotCache.GetPVerAsync(cache, db, uid, token) == version;
     }
+
+    /// <summary>
+    /// Content-access endpoints validate the auth version as part of their permission lookup, so the
+    /// authentication handler can skip its own lookup for those requests.
+    /// </summary>
+    internal static bool ContentAccessValidatesAuthVersion(HttpContext http)
+        => http.GetEndpoint()?.Metadata.GetMetadata<ContentAccessValidatesAuthVersionMetadata>() is not null;
 
     extension(WebApplicationBuilder builder)
     {

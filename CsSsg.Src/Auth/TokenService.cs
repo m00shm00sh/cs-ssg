@@ -84,6 +84,8 @@ internal static class JwtConfigurer
                     {
                         OnTokenValidated = async context =>
                         {
+                            if (AuthenticationExtensions.ContentAccessValidatesAuthVersion(context.HttpContext))
+                                return;
                             if (!await AuthenticationExtensions.IsAuthVersionCurrentAsync(context.Principal,
                                     context.HttpContext.RequestServices, context.HttpContext.RequestAborted))
                                 context.Fail("stale authentication version");

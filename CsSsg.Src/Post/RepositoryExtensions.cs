@@ -42,16 +42,40 @@ internal static partial class RepositoryExtensions
         /// <param name="slug">slug (link) of post</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>Post's <see cref="PostPermissions"/> if found, otherwise <c>null</c></returns>
-        public Task<PostPermissions?> GetPermissionsForContentAsync(string slug, CancellationToken token)
-            => ctx.Posts.AsNoTracking()
+        public async Task<PostPermissions?> GetPermissionsForContentAsync(string slug, CancellationToken token)
+            => (await ctx.GetPermissionsForContentWithAuthVersionAsync(slug, Guid.Empty, token)).Permissions;
+
+        /// <summary>
+        /// Gets permissions for a slug and joins the viewer's current auth version into the same query.
+        /// </summary>
+        /// <param name="slug">slug (link) of post</param>
+        /// <param name="viewerUid">current user id</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>the permissions and the viewer's current auth version, if either exists</returns>
+        public async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForContentWithAuthVersionAsync(
+            string slug, Guid viewerUid, CancellationToken token)
+        {
+            var row = await ctx.Posts.AsNoTracking()
                 .Where(p => p.Slug == slug)
-                .Include(p => p.Tags)
-                .Select(p => new PostPermissions(
+                .Select(p => new
+                {
                     p.AuthorId,
-                    p.Tags.Select(t => t.Tag).ToList(),
-                    new ConcurrencyToken(p.PVer)
-                ))
+                    Tags = p.Tags.Select(t => t.Tag).ToList(),
+                    p.PVer,
+                    ViewerPVer = ctx.Users
+                        .Where(u => u.Id == viewerUid)
+                        .Select(u => (int?)u.PVer)
+                        .FirstOrDefault()
+                })
                 .SingleOrDefaultAsync(token);
+            if (row is null)
+                return (null, null);
+            return (new PostPermissions(
+                row.AuthorId,
+                row.Tags,
+                new ConcurrencyToken(row.PVer)
+            ), row.ViewerPVer);
+        }
 
         /// <summary>
         /// Gets revisions for content.

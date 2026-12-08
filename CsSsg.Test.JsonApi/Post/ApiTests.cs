@@ -7,6 +7,7 @@ using AppDbContext = CsSsg.Src.Db.AppDbContext;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
+using CsSsg.Src.User;
 using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.IManageCommand;
 
@@ -146,6 +147,43 @@ public partial class ApiTests
         var listing = await response.ReadAsJsonAsync<List<Entry>>(TestContext.Current.CancellationToken);
         var entry = Assert.Single(listing!, e => e.Slug == slugName);
         Assert.Equal(AccessLevel.FullControl, entry.AccessLevel);
+    }
+
+    [Fact]
+    public async Task TestRoleChange_InvalidatesTargetTokenForContentEndpoint()
+    {
+        var (target, targetToken) = await _nextSignedUpUserAsync();
+        var admin = await _nextSignedUpUserAsync();
+
+        var post = new Contents($"Hello {_nextPostId}", "# World");
+        var response = await _client.ApiPostJsonWithBearerAsync("/blog", targetToken, post,
+            token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
+
+        _logger.LogInformation("Prime the content access cache with the target's valid token");
+        response = await _client.ApiGetWithOptionsAsync($"/blog/{slugName}",
+            new GetOptions { Bearer = targetToken }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        admin = await _grantRoleAndReloginAsync(admin,
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_USERS));
+        response = await _client.ApiPutJsonWithBearerAsync($"/user/{target.Email}/roles", admin.Bearer,
+            new[] { new RoleAssignment("view", "public") },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        response = await _client.ApiGetWithOptionsAsync($"/blog/{slugName}",
+            new GetOptions { Bearer = targetToken }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+
+        response = await _client.ApiPostJsonAsync("/auth/login", target,
+            token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        targetToken = (await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken)).Token;
+        response = await _client.ApiGetWithOptionsAsync($"/blog/{slugName}",
+            new GetOptions { Bearer = targetToken }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
     }
 
     [InlineData(false, HttpStatusCode.OK)]

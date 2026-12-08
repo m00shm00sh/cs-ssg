@@ -454,6 +454,11 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
         Assert.NotNull(signoutCookie);
         var signoutValue = signoutCookie.Split(';')[0].Split('=')[1];
         Assert.True(string.IsNullOrEmpty(signoutValue));
+
+        _logger.LogInformation("The deleted user's old cookie is no longer accepted");
+        response = await _client.GetWithOptionsAsync("/user", new GetOptions { Cookie = sessionCookie },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
     
     [Fact]

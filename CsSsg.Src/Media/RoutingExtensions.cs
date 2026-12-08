@@ -81,6 +81,9 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
             => revision > 0 ? $"{s}@{revision}" : s;
     }
 
+    internal static Task InvalidateListingCachesForUserAsync(IFusionCache cache, Guid uid, CancellationToken token)
+        => cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token).AsTask();
+
     /// <summary>
     ///     This is a wrapper for DoGetMediaAsync that saves the modify time and re-types `IResult` to `Results&lt;...>`
     ///     for clarity.

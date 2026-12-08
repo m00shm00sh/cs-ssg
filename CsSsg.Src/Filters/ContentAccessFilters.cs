@@ -20,8 +20,8 @@ internal record ContentAccessPermissionFilterConfigurator(
     ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync GetPermissionsAsync)
     : IEndpointFilter
 {
-    internal delegate ValueTask<PostRepositoryExtensions.PostPermissions?> GetPermissionsFromDatabaseAsync
-        (AppDbContext db, string slug,  CancellationToken token);
+    internal delegate ValueTask<(PostRepositoryExtensions.PostPermissions? Permissions, int? ViewerPVer)>
+        GetPermissionsFromDatabaseAsync(AppDbContext db, string slug, Guid viewerUid, CancellationToken token);
 
     /// <summary>
     /// Injects the <see cref="ContentAccessPermissionFilterConfigurator"/> into the current context.
@@ -104,6 +104,10 @@ internal static class ContentAccessPermissionsLevelExtensions
 /// <param name="logger">class logger</param>
 /// <param name="cache">shared cache</param>
 /// <param name="repo">per-request database context</param>
+internal readonly record struct ContentAccessLookupResult(
+    Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)> Permissions,
+    bool AuthVersionStale);
+
 internal partial class ContentAccessPermissionFilter(
     ILogger<ContentAccessPermissionFilter> logger, IFusionCache cache, AppDbContext repo)
     : IEndpointFilter
@@ -119,8 +123,13 @@ internal partial class ContentAccessPermissionFilter(
         if (http.GetRouteValue("name") is not string name)
             throw new InvalidOperationException("unexpected: could not find route param \"name\" having type string");
         var token = http.RequestAborted;
+        var validateAuthVersion = http.GetEndpoint()?.Metadata
+            .GetMetadata<ContentAccessValidatesAuthVersionMetadata>() is not null;
 
-        var result = await (await GetPermissionsAsync(config, name, user, token)).MatchAsync(
+        var lookup = await GetPermissionsWithAuthVersionAsync(config, name, user, validateAuthVersion, token);
+        if (lookup.AuthVersionStale)
+            return Results.Unauthorized();
+        var result = await lookup.Permissions.MatchAsync(
             permission => InvokeWithPermissionsAsync(context, next, permission),
             () => Results.NotFound()
         );
@@ -138,7 +147,10 @@ internal partial class ContentAccessPermissionFilter(
             return result;
 
         LogConflictRetry(logger, config.Category, name);
-        return await (await GetPermissionsAsync(config, name, user, token)).MatchAsync(
+        lookup = await GetPermissionsWithAuthVersionAsync(config, name, user, validateAuthVersion, token);
+        if (lookup.AuthVersionStale)
+            return Results.Unauthorized();
+        return await lookup.Permissions.MatchAsync(
             permission => InvokeWithPermissionsAsync(context, next, permission),
             () => Results.NotFound()
         );
@@ -170,16 +182,37 @@ internal partial class ContentAccessPermissionFilter(
     // allowed (eg for cache invalidation)
     internal async ValueTask<Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)>> GetPermissionsAsync(
         ContentAccessPermissionFilterConfigurator config, string slugName, ClaimsPrincipal user, CancellationToken token)
+        => (await GetPermissionsWithAuthVersionAsync(config, slugName, user, false, token)).Permissions;
+
+    internal async ValueTask<ContentAccessLookupResult> GetPermissionsWithAuthVersionAsync(
+        ContentAccessPermissionFilterConfigurator config, string slugName, ClaimsPrincipal user,
+        bool validateAuthVersion, CancellationToken token)
     {
         var uid = user.TryGetUid() ?? Guid.Empty;
         LogContentAccessPermissionsNameUid(logger, slugName, uid);
+        int? joinedViewerPVer = null;
         var uidAndTags = await cache.GetOrSetAsync(
             _permsForName(config, slugName),
-            _ => config.GetPermissionsAsync(repo, slugName, token).AsTask(),
+            async _ =>
+            {
+                var lookup = await config.GetPermissionsAsync(repo, slugName, uid, token);
+                joinedViewerPVer = lookup.ViewerPVer;
+                return lookup.Permissions;
+            },
             tags: [_accessTag(config)], token: token);
 
+        if (validateAuthVersion && uid != Guid.Empty)
+        {
+            var viewerPVer = joinedViewerPVer
+                             ?? await UserSnapshotCache.GetPVerAsync(cache, repo, uid, token);
+            if (!user.TryGetAuthVersion(out var authVersion) || viewerPVer != authVersion)
+                return new ContentAccessLookupResult(
+                    Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)>.None, true);
+        }
+
         if (uidAndTags is null)
-            return Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)>.None;
+            return new ContentAccessLookupResult(
+                Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)>.None, false);
 
         var userTags = user.GetRoles(
                 RoleNamespace.View,
@@ -214,7 +247,8 @@ internal partial class ContentAccessPermissionFilter(
 
         LogContentAccessPermissionsCompletedNameUid(logger, slugName, uid, canAccess);
 
-        return (canAccess, contentUserTags, uidAndTags.ConcurrencyToken);
+        return new ContentAccessLookupResult(
+            (canAccess, contentUserTags, uidAndTags.ConcurrencyToken), false);
     }
 
     private static string _accessTag(ContentAccessPermissionFilterConfigurator config) =>

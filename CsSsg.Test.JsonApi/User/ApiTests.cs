@@ -147,6 +147,11 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         response = await _client.ApiDeleteWithBearerAsync($"/user/{user.Email}", authToken,
             TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        _logger.LogInformation("The deleted user's old token is no longer accepted");
+        response = await _client.ApiGetWithOptionsAsync("/media", new GetOptions { Bearer = authToken },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 #endregion
 #region Admin users

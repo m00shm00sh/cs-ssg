@@ -68,6 +68,9 @@ internal static partial class RoutingExtensions
         }
     }
 
+    internal static Task InvalidateListingCachesForUserAsync(IFusionCache cache, Guid uid, CancellationToken token)
+        => cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token).AsTask();
+
     /// <summary>
     /// Get the rendered HTML entry that can be consumed by views, if allowed.
     /// </summary>

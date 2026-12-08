@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http.HttpResults;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
@@ -76,23 +77,27 @@ internal partial class RoutingExtensionsImpl
         };
     
     private async Task<IResult> PostUserLoginHtmlActionAsync(HttpContext ctx, IAntiforgery af,
-        AppDbContext dbRepo, [FromForm] string email, [FromForm] string password, CancellationToken token)
+        AppDbContext dbRepo, IFusionCache cache, [FromForm] string email, [FromForm] string password,
+        CancellationToken token)
     {
         var (result, uc) = await DoPostUserLoginActionAsync(dbRepo, new Request(email, password),
             passwordSvc, token);
         if (result is not RedirectHttpResult)
             return result;
+        await UserSnapshotCache.SetAsync(cache, uc.Id, email, uc.Roles, uc.PVer, token);
         await ctx.CreateSignedInUidCookie(uc);
         return result;
     }
 
     private async Task<IResult> PostUserSignupHtmlActionAsync(HttpContext ctx, IAntiforgery af,
-        AppDbContext dbRepo, [FromForm] string email, [FromForm] string password, CancellationToken token)
+        AppDbContext dbRepo, IFusionCache cache, [FromForm] string email, [FromForm] string password,
+        CancellationToken token)
     {
         var (result, uc) = await DoPostUserSignupActionAsync(dbRepo, new Request(email, password),
             passwordSvc, token);
         if (result is not RedirectHttpResult)
             return result;
+        await UserSnapshotCache.SetAsync(cache, uc.Id, email, uc.Roles, uc.PVer, token);
         await ctx.CreateSignedInUidCookie(uc);
         return result;
     }
@@ -161,7 +166,7 @@ internal partial class RoutingExtensionsImpl
 
     private static async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>
     PostDeleteUserActionAsync(IAntiforgery af, HttpContext ctx, ClaimsPrincipal auth, IFormCollection form,
-        AppDbContext dbRepo, CancellationToken token)
+        AppDbContext dbRepo, IFusionCache cache, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var toDelete = FormHelpers.ExtractEmailFromDeleteForm(form);
@@ -171,7 +176,11 @@ internal partial class RoutingExtensionsImpl
         var deletingSelf = currentEntry.Match(
             entry => string.Equals(entry.Email, toDelete, StringComparison.OrdinalIgnoreCase),
             () => false);
+        var targetUid = (await dbRepo.FindUserByEmailAsync(toDelete, token))
+            .Match(id => id, _ => Guid.Empty);
         var result = await DoDeleteUserAsync(auth, toDelete, dbRepo, token);
+        if (result is NoContent && targetUid != Guid.Empty)
+            await UserCacheInvalidation.InvalidateAllForUserAsync(cache, targetUid, token);
         if (deletingSelf)
             await ctx.SignOutAsync(CookiesConfigurer.Scheme);
         return result switch
@@ -184,7 +193,7 @@ internal partial class RoutingExtensionsImpl
     }
 
     private static async Task<IResult> PostReplaceUserRolesActionAsync(IAntiforgery af, ClaimsPrincipal auth,
-        IFormCollection form, AppDbContext dbRepo, CancellationToken token)
+        IFormCollection form, AppDbContext dbRepo, IFusionCache cache, CancellationToken token)
     {
         var targetEmail = (string?)form["old_email"] ?? (string?)form["target_email"];
         if (string.IsNullOrWhiteSpace(targetEmail))
@@ -192,6 +201,8 @@ internal partial class RoutingExtensionsImpl
         return await ReplaceUserRoles.FromForm(form).MatchAsync(async command =>
         {
             var result = await DoReplaceUserRolesAsync(auth, targetEmail, command.Roles, dbRepo, token);
+            if (result.IsNone)
+                await UserCacheInvalidation.InvalidateAllForEmailAsync(cache, dbRepo, targetEmail, token);
             return result.Match(FailureExtensions.AsResult,
                 () => Results.Redirect($"{UPDATE_ENDPOINT}?user={Uri.EscapeDataString(targetEmail)}"));
         }, error => Task.FromResult<IResult>(TypedResults.BadRequest(error.Message)));
