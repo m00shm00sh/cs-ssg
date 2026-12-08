@@ -66,9 +66,19 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
             return tags;
         }
 
-        internal static string RevisionsKey(string name)
-            => $"post.revisions/{name}";
+        internal static string LocationKey(string name, int revision)
+            => _maybeAppendRevision($"media.location/{name}", revision);
 
+        internal static string SlugTag(string name)
+            => $"media.*/{name}";
+
+        internal static readonly string[] LocationTags = ["media"];
+
+        internal static string RevisionsKey(string name)
+            => $"media.revisions/{name}";
+
+        private static string _maybeAppendRevision(string s, int revision)
+            => revision > 0 ? $"{s}@{revision}" : s;
     }
 
     /// <summary>
@@ -121,16 +131,29 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
     /// <returns>
     ///     <see cref="Either"/> a <see cref="Failure"/> or the <see cref="Object"/> for the slug
     /// </returns>
+    /// <remarks>
+    ///     Only the metadata location lookup is cached. The blob contents are intentionally not cached and are
+    ///     fetched through the resolver on every request.
+    /// </remarks>
     public async Task<Either<Failure, (Object, Stream)>> DoGetMediaForNameAsync(string slug, ConcurrencyToken cToken,
         StorageConnections conns, IFusionCache cache, CancellationToken token, int revision = 0)
     {
-        // TODO: caching
-        var locationResult = await conns.DbContext.GetObjectLocationForSlug(slug, cToken, token, revision);
+        var locationResult = await cache.GetOrSetAsync<Either<Failure, Object>>(
+            CacheHelpers.LocationKey(slug, revision), async (ctx, _) =>
+            {
+                var result = await conns.DbContext.GetObjectLocationForSlug(slug, cToken, token, revision);
+                // a conflict is a transient state caused by a stale permissions snapshot; caching it would keep
+                // answering with the same failure after the access cache entry has been invalidated
+                if (result.Match(_ => false, f => f == Failure.Conflict))
+                    _skipCacheWrite(ctx.Options);
+                return result;
+            }, tags: CacheHelpers.LocationTags.Concat([CacheHelpers.SlugTag(slug)]), token: token);
 
         switch (locationResult.Case)
         {
             case Object o:
             {
+                // the blob itself is deliberately not cached; keep the resolver fetch as-is
                 var streamResult = await _resolver.FetchBlobAsync(conns, o.ContentLocation, token);
                 return streamResult.Case switch
                 {
@@ -215,8 +238,9 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
             RoutingLogging.LogUpdater_CommitBySlugName(logger, name);
             RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger, "updater",
                 name, uid, isPublic);
-            await cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token);
-            await cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token);
+            await Task.WhenAll(
+                _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token),
+                cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token).AsTask());
             return Option<Failure>.None;
         }
         finally
@@ -574,12 +598,25 @@ internal partial class RoutingExtensionsImpl(Features flags, ILoggerFactory logg
         return listing;
     }
 
+    /// <summary>
+    /// Prevents the current cache factory invocation from writing its result to any cache level.
+    /// </summary>
+    private static void _skipCacheWrite(FusionCacheEntryOptions options)
+    {
+        options.SkipMemoryCacheWrite = true;
+        options.SkipDistributedCacheWrite = true;
+    }
+
     private static async Task _clearCacheEntriesAsync(IFusionCache cache, ILogger<Routing> logger,
         InsertResult insertResult, CancellationToken token)
     {
-        RoutingLogging.LogMediaCacher_ClearForSlug(logger, insertResult.InsertedName);
-        await cache.RemoveAsync(CacheHelpers.RevisionsKey(insertResult.InsertedName), token: token);
-        // TODO: content caching
+        var name = insertResult.InsertedName;
+        RoutingLogging.LogMediaCacher_ClearForSlug(logger, name);
+        await Task.WhenAll(
+            cache.RemoveAsync(CacheHelpers.LocationKey(name, 0), token: token).AsTask(),
+            // also drop every revision-specific location entry for this slug
+            cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token).AsTask(),
+            cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
     }
 
     internal static (string, string) SplitFilenameComponents(string filename)
