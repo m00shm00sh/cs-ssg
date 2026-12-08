@@ -5,7 +5,7 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Media;
 using CsSsg.Src.SharedTypes;
 using Routing = CsSsg.Src.Media.Routing;
-using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using SharedContent = CsSsg.Src.Post.SharedContent;
 
 using CsSsg.Test.Post;
 using CsSsg.Test.StreamSupport;
@@ -51,7 +51,7 @@ public partial class ApiTests
         var createResult = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
             new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = createResult.RequireSuccess(_logger, "create-media");
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Update media without storage handler");
         await using var stream2 = new RepeatingByteStream(2, 2);
@@ -89,7 +89,7 @@ public partial class ApiTests
         var createResult = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
             new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = createResult.RequireSuccess(_logger, "create-media");
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
         var mediaId = await dbContext.Media
             .Where(m => m.Slug == slug)
             .Select(m => m.Id)
@@ -129,7 +129,7 @@ public partial class ApiTests
         var createResult = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
             new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = createResult.RequireSuccess(_logger, "create-media");
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Get media without storage handler");
         var fetchResult = await MediaRoutingNoStorage.DoGetMediaForNameAsync(slug, cToken,

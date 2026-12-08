@@ -54,7 +54,7 @@ public partial class ApiTests
         var location = saved.RequireSuccess(_logger, "save-blob");
         Assert.True(await _inflightExistsAsync(db, location));
 
-        var cToken = new CsSsg.Src.Post.RepositoryExtensions.ConcurrencyToken();
+        var cToken = new CsSsg.Src.Post.SharedContent.ConcurrencyToken();
         var update = await db.UpdateMediaObjectAsync(uid, slug,
             new MObject("a/a", location, data.Length), cToken, TestContext.Current.CancellationToken);
         Assert.True(update.IsNone);
@@ -76,7 +76,7 @@ public partial class ApiTests
             TestContext.Current.CancellationToken);
         created.RequireSuccess(_logger, "create-media");
 
-        var cToken = new CsSsg.Src.Post.RepositoryExtensions.ConcurrencyToken();
+        var cToken = new CsSsg.Src.Post.SharedContent.ConcurrencyToken();
         var deleteResult = await db.DeleteMediaAsync(uid, slug, cToken,
             _ => LanguageExt.Option<Failure>.None, TestContext.Current.CancellationToken);
         var toDelete = deleteResult.RequireSuccess(_logger, "delete-media");

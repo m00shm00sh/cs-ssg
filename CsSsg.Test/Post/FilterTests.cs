@@ -100,7 +100,7 @@ public class FilterTests : IClassFixture<PostgresFixture>
         var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
             TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Set permissions");
         var newTags = new IManageCommand.PostTags(visibility: IManageCommand.PostVisibility.Public);

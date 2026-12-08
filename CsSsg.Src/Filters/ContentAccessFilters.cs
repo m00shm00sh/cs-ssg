@@ -81,15 +81,15 @@ internal static class ContentAccessPermissionsLevelExtensions
         internal void SetTags(string[] tags)
             => ctx.Items[CONTENT_ACCESS_TAGS_KEY] = tags;
 
-        internal RepositoryExtensions.ConcurrencyToken? TryGetConcurrencyToken()
+        internal SharedContent.ConcurrencyToken? TryGetConcurrencyToken()
             => ctx.Items.TryGetValue(CONTENT_ACCESS_CTOKEN_KEY, out var tok)
-                ? tok as RepositoryExtensions.ConcurrencyToken?
+                ? tok as SharedContent.ConcurrencyToken?
                 : null;
 
-        internal RepositoryExtensions.ConcurrencyToken RequireConcurrencyToken()
+        internal SharedContent.ConcurrencyToken RequireConcurrencyToken()
             => ctx.TryGetConcurrencyToken() ?? throw new InvalidOperationException("concurrency token not found");
 
-        internal void SetConcurrencyToken(RepositoryExtensions.ConcurrencyToken token)
+        internal void SetConcurrencyToken(SharedContent.ConcurrencyToken token)
             => ctx.Items[CONTENT_ACCESS_CTOKEN_KEY] = token;
 
     }
@@ -152,7 +152,7 @@ internal partial class ContentAccessPermissionFilter(
         };
 
     private static async Task<object?> InvokeWithPermissionsAsync(EndpointFilterInvocationContext context,
-        EndpointFilterDelegate next, (AccessLevel, string[], RepositoryExtensions.ConcurrencyToken) permission)
+        EndpointFilterDelegate next, (AccessLevel, string[], SharedContent.ConcurrencyToken) permission)
     {
         var (level, writeTags, cToken) = permission;
         if (level == AccessLevel.None)
@@ -166,7 +166,7 @@ internal partial class ContentAccessPermissionFilter(
 
     // returns an optional containing a tuple whose first field is access level and second field is the write tags
     // allowed (eg for cache invalidation)
-    internal async ValueTask<Option<(AccessLevel, string[], RepositoryExtensions.ConcurrencyToken)>> GetPermissionsAsync(
+    internal async ValueTask<Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)>> GetPermissionsAsync(
         ContentAccessPermissionFilterConfigurator config, string slugName, ClaimsPrincipal user, CancellationToken token)
     {
         var uid = user.TryGetUid() ?? Guid.Empty;
@@ -177,7 +177,7 @@ internal partial class ContentAccessPermissionFilter(
             tags: [_accessTag(config)], token: token);
 
         if (uidAndTags is null)
-            return Option<(AccessLevel, string[], RepositoryExtensions.ConcurrencyToken)>.None;
+            return Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)>.None;
 
         var userTags = user.GetRoles(
                 RoleNamespace.View,

@@ -66,7 +66,7 @@ public partial class ApiTests
         return (user.Email, signupClaims.ToIdentity());
     }
 
-    private async Task _changePostTagsAsync(string slug, Guid uid, RepositoryExtensions.ConcurrencyToken cToken,
+    private async Task _changePostTagsAsync(string slug, Guid uid, SharedContent.ConcurrencyToken cToken,
         AppDbContext dbContext, ILogger<Routing> rLogger)
     {
         (await DoSubmitChangeTagsForNameAsync(slug, uid,

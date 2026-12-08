@@ -5,7 +5,7 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Media;
 using CsSsg.Src.SharedTypes;
 using MObject = CsSsg.Src.Media.Object;
-using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using SharedContent = CsSsg.Src.Post.SharedContent;
 using Routing = CsSsg.Src.Media.Routing;
 
 using CsSsg.Test.Post;
@@ -75,7 +75,7 @@ public partial class ApiTests
         var slug = created.RequireSuccess(_logger, "create-media");
         var mediaId = await db.Media.Where(m => m.Slug == slug).Select(m => m.Id).SingleAsync(
             TestContext.Current.CancellationToken);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         var updateResult = await db.UpdateMediaObjectAsync(uid, slug, new MObject("", ":inline:", 1), cToken,
             TestContext.Current.CancellationToken);

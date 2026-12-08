@@ -12,6 +12,7 @@ using MObject = CsSsg.Src.Media.Object;
 using static CsSsg.Src.Media.RoutingExtensionsImpl;
 using static CsSsg.Src.Post.IManageCommand;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using SharedContent = CsSsg.Src.Post.SharedContent;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
 
@@ -124,7 +125,7 @@ public class FilterTests : IClassFixture<PostgresFixture>
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
             new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var tagsCommand = new SetTags(new PostTags(visibility: PostVisibility.Unlisted));
