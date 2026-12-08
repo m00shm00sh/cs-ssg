@@ -282,7 +282,7 @@ internal partial class RoutingExtensionsImpl
         => new PostLayout(
             NewPostLink: Post.RoutingExtensions.LinkForName(Post.RoutingExtensions.NEW_SLUG),
             MediaHomeLink: MEDIA_PREFIX + LIST_SUFFIX,
-            UserLink: User.RoutingExtensions.USER_PREFIX
+            UserLink: User.RoutingExtensionsImpl.USER_PREFIX
         );
 }
 

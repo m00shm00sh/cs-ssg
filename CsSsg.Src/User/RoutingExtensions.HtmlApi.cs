@@ -13,9 +13,10 @@ using CsSsg.Src.Slices.User;
 using CsSsg.Src.Slices.ViewModels.User;
 
 namespace CsSsg.Src.User;
+using static RoutingExtensions;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal static partial class RoutingExtensions
+internal partial class RoutingExtensionsImpl
 {
     private const string AUTH_PREFIX = "/auth";
     internal const string USER_PREFIX = "/user";
@@ -29,34 +30,31 @@ internal static partial class RoutingExtensions
     private const string UPDATE_ACTION = UPDATE_ENDPOINT + ".1";
     private const string DELETE_ACTION = USER_PREFIX + "/delete";
 
-    extension(WebApplication app)
+    private void AddUserHtmlRoutes(WebApplication app)
     {
-        private void AddUserHtmlRoutes(EnvironmentFeature envGate)
+        app.MapGet(LOGIN_ENDPOINT, GetUserLoginPageAsync(envGate.Query(EnvironmentFeature.Dev)));
+
+        app.MapPost(LOGIN_ACTION, PostUserLoginHtmlActionAsync);
+
+        envGate.Gate(EnvironmentFeature.Dev, () =>
         {
-            app.MapGet(LOGIN_ENDPOINT, GetUserLoginPageAsync(envGate.Query(EnvironmentFeature.Dev)));
+            app.MapPost(SIGNUP_ACTION, PostUserSignupHtmlActionAsync);
+        });
 
-            app.MapPost(LOGIN_ACTION, PostUserLoginHtmlActionAsync);
+        app.MapGet(USER_PREFIX, GetUserHomePageAsync)
+            .UseCookieAuthentication();
 
-            envGate.Gate(EnvironmentFeature.Dev, () =>
-            {
-                app.MapPost(SIGNUP_ACTION, PostUserSignupHtmlActionAsync);
-            });
+        app.MapPost(SIGNOUT_ACTION, SignoutUserActionAsync)
+            .UseCookieAuthentication();
 
-            app.MapGet(USER_PREFIX, GetUserHomePageAsync)
-                .UseCookieAuthentication();
+        app.MapGet(UPDATE_ENDPOINT, GetUserModifyPageAsync)
+            .UseCookieAuthentication();
 
-            app.MapPost(SIGNOUT_ACTION, SignoutUserActionAsync)
-                .UseCookieAuthentication();
+        app.MapPost(UPDATE_ACTION, PostUserModifyActionAsync)
+            .UseCookieAuthentication();
 
-            app.MapGet(UPDATE_ENDPOINT, GetUserModifyPageAsync)
-                .UseCookieAuthentication();
-
-            app.MapPost(UPDATE_ACTION, PostUserModifyActionAsync)
-                .UseCookieAuthentication();
-
-            app.MapPost(DELETE_ACTION, PostDeleteUserActionAsync)
-                .UseCookieAuthentication();
-        }
+        app.MapPost(DELETE_ACTION, PostDeleteUserActionAsync)
+            .UseCookieAuthentication();
     }
 
     private static Func<HttpContext, IAntiforgery, RazorSlice<LoginSignupForm>>
@@ -70,20 +68,22 @@ internal static partial class RoutingExtensions
                 new LoginSignupForm(LOGIN_ACTION, signupDestination, aft));
         };
     
-    private static async Task<IResult> PostUserLoginHtmlActionAsync(HttpContext ctx, IAntiforgery af,
+    private async Task<IResult> PostUserLoginHtmlActionAsync(HttpContext ctx, IAntiforgery af,
         AppDbContext dbRepo, [FromForm] string email, [FromForm] string password, CancellationToken token)
     {
-        var (result, uc) = await DoPostUserLoginActionAsync(dbRepo, new Request(email, password), token);
+        var (result, uc) = await DoPostUserLoginActionAsync(dbRepo, new Request(email, password),
+            passwordSvc, token);
         if (result is not RedirectHttpResult)
             return result;
         await ctx.CreateSignedInUidCookie(uc);
         return result;
     }
 
-    private static async Task<IResult> PostUserSignupHtmlActionAsync(HttpContext ctx, IAntiforgery af,
+    private async Task<IResult> PostUserSignupHtmlActionAsync(HttpContext ctx, IAntiforgery af,
         AppDbContext dbRepo, [FromForm] string email, [FromForm] string password, CancellationToken token)
     {
-        var (result, uc) = await DoPostUserSignupActionAsync(dbRepo, new Request(email, password), token);
+        var (result, uc) = await DoPostUserSignupActionAsync(dbRepo, new Request(email, password),
+            passwordSvc, token);
         if (result is not RedirectHttpResult)
             return result;
         await ctx.CreateSignedInUidCookie(uc);
@@ -121,13 +121,13 @@ internal static partial class RoutingExtensions
                 DeleteActionLink: DELETE_ACTION));
     }
 
-    private static Task<Results<RedirectHttpResult, BadRequest, ForbidHttpResult>>
+    private Task<Results<RedirectHttpResult, BadRequest, ForbidHttpResult>>
     PostUserModifyActionAsync(IAntiforgery af, ClaimsPrincipal auth, AppDbContext dbRepo, [FromForm] string email,
             [FromForm] string password, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var details = new Request(email, password);
-        return DoPostUserModifyActionAsync(uid, details, dbRepo, token);
+        return DoPostUserModifyActionAsync(uid, details, dbRepo, passwordSvc, token);
     }
 
     private static async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>

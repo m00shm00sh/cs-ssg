@@ -12,16 +12,17 @@ using static CsSsg.Src.Post.RoutingExtensions;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 using CsSsg.Test.User;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 
 namespace CsSsg.Test.Post;
 
-public class FilterTests : IClassFixture<PostgresFixture>
+public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
 #region scaffolding
     private readonly Func<AppDbContext> _contextFactory;
+    private readonly PasswordHasherRegistry _passwordSvc;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ApiTests> _logger;
     private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
@@ -29,11 +30,13 @@ public class FilterTests : IClassFixture<PostgresFixture>
     private static int _userCounter;
     private static int _postCounter;
     
-    public FilterTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
+    public FilterTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
+        ITestOutputHelper outputHelper)
     {
         _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
         fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
-        _contextFactory = () => new AppDbContext(fixture.DbContextOptionsBuilder.Options);
+        _contextFactory = fixture.CreateContext;
+        _passwordSvc = hashingFixture.PasswordSvc;
         _logger = _loggerFactory.CreateLogger<ApiTests>();
     }
     
@@ -47,7 +50,7 @@ public class FilterTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!post.filter", Password: $"test{nextUserId}");
         var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         return (user.Email, signupClaims.ToIdentity());
     }

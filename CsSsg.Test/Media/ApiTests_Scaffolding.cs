@@ -10,7 +10,7 @@ using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
 using MObject = CsSsg.Src.Media.Object;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 using CsSsg.Test.StreamSupport;
 using CsSsg.Test.User;
 
@@ -21,6 +21,7 @@ public partial class ApiTests
     #region scaffolding
 
     private readonly Func<AppDbContext> _contextFactory;
+    private readonly PasswordHasherRegistry _passwordSvc;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ApiTests> _logger;
 
@@ -35,18 +36,20 @@ public partial class ApiTests
     /// <summary>
     /// Media routing with database-backed storage enabled.
     /// </summary>
-    private RoutingExtensionsImpl MediaRouting { get; }
+    private CsSsg.Src.Media.RoutingExtensionsImpl MediaRouting { get; }
 
     /// <summary>
     /// Media routing without any storage handler available.
     /// </summary>
-    private RoutingExtensionsImpl MediaRoutingNoStorage { get; }
+    private CsSsg.Src.Media.RoutingExtensionsImpl MediaRoutingNoStorage { get; }
 
-    public ApiTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
+    public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
+        ITestOutputHelper outputHelper)
     {
         _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
         fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
-        _contextFactory = () => new AppDbContext(fixture.DbContextOptionsBuilder.Options);
+        _contextFactory = fixture.CreateContext;
+        _passwordSvc = hashingFixture.PasswordSvc;
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
         var mediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory);
@@ -64,7 +67,7 @@ public partial class ApiTests
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!media", Password: $"test{nextUserId}");
         var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         return (user.Email, signupClaims.ToIdentity());
     }

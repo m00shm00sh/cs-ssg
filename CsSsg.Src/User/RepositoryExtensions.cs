@@ -1,10 +1,8 @@
-using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using CsSsg.Src.Auth;
 using LanguageExt;
 using Microsoft.EntityFrameworkCore;
-using static Soenneker.Hashing.Argon2.Argon2HashingUtil;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
@@ -37,14 +35,16 @@ internal static class RepositoryExtensions
         /// Creates a new user for a given <see cref="Request"/>.
         /// </summary>
         /// <param name="request">user details</param>
+        /// <param name="passwordSvc">password hashing service</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>
         ///     the result of inserting, <see cref="Either"/> <see cref="Failure"/> or created <see cref="Guid"/>
         /// </returns>
-        public async Task<Either<Failure, UserClaims>> CreateUserAsync(Request request, CancellationToken token)
+        public async Task<Either<Failure, UserClaims>> CreateUserAsync(Request request,
+            PasswordHasherRegistry passwordSvc, CancellationToken token)
         {
-            var row = await request.ToDbRow();
-            var validity = row.CheckValidity();
+            var row = await request.ToDbRow(passwordSvc);
+            var validity = row.CheckValidity(passwordSvc);
             if (validity is not null)
                 return validity.Value;
 
@@ -64,13 +64,15 @@ internal static class RepositoryExtensions
         /// Logs in a user, returning either the found UUID or failure.
         /// </summary>
         /// <param name="req">user details</param>
+        /// <param name="passwordSvc">password hashing service</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>
         ///     the result of login,
         ///     <see cref="Either"/> <see cref="Failure"/> or the authenticated user <see cref="UserClaims"/>
         /// </returns>
-        public Task<Either<Failure, UserClaims>> LoginUserAsync(Request req, CancellationToken token)
-            => ctx._doLoginUserAsync(req, token);
+        public Task<Either<Failure, UserClaims>> LoginUserAsync(Request req, PasswordHasherRegistry passwordSvc,
+            CancellationToken token)
+            => ctx._doLoginUserAsync(req, passwordSvc, token);
 
         /// Finds user id by email alone. <b>This bypasses password checking and must be treated with care.</b>
         internal Task<Either<Failure, Guid>> FindUserByEmailAsync(string email, CancellationToken token)
@@ -79,11 +81,12 @@ internal static class RepositoryExtensions
                     Email = email,
                     // ReSharper disable once NullableWarningSuppressionIsUsed
                     Password = null!
-                }, token, checkPassword: false, includeRoles: false)
+                }, passwordSvc: null, token: token, checkPassword: false, includeRoles: false)
                 .MapAsync(uc => uc.Id);
 
-        private async Task<Either<Failure, UserClaims>> _doLoginUserAsync(Request request, CancellationToken token,
-            bool checkPassword = true, bool includeRoles = true)
+        private async Task<Either<Failure, UserClaims>> _doLoginUserAsync(Request request,
+            PasswordHasherRegistry? passwordSvc, CancellationToken token, bool checkPassword = true,
+            bool includeRoles = true)
         {
             var query = ctx.Users.Where(u => u.Email == request.Email);
             if (includeRoles)
@@ -98,9 +101,15 @@ internal static class RepositoryExtensions
                 .SingleOrDefaultAsync(token);
             if (row is null)
                 return Failure.NotFound;
-            var hashHandler = HashHandlers.FindHandlerByHashOrThrow(row.PassV2);
-            if (checkPassword && !await hashHandler.VerifyHashString(request.Password, row.PassV2))
-                return Failure.NotPermitted;
+            if (checkPassword)
+            {
+                if (passwordSvc is null)
+                    throw new InvalidOperationException("password service is required when checking passwords");
+                if (!passwordSvc.CanHandleHashString(row.PassV2))
+                    throw new InvalidOperationException("couldn't find hash handler");
+                if (!await passwordSvc.VerifyHashString(request.Password, row.PassV2))
+                    return Failure.NotPermitted;
+            }
             var roles = row.Roles?.Select(Role (r) => (r.Namespace, r.Tag)).ToList() ?? [];
             return new UserClaims(row.Id, roles);
         }
@@ -132,12 +141,14 @@ internal static class RepositoryExtensions
         /// </summary>
         /// <param name="userId">user id to modify</param>
         /// <param name="newDetails">new user details</param>
+        /// <param name="passwordSvc">password hashing service</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        public async Task<Option<Failure>> UpdateUserAsync(Guid userId, Request newDetails, CancellationToken token)
+        public async Task<Option<Failure>> UpdateUserAsync(Guid userId, Request newDetails,
+            PasswordHasherRegistry passwordSvc, CancellationToken token)
         {
-            var newRow = await newDetails.ToDbRow();
-            var validity = newRow.CheckValidity();
+            var newRow = await newDetails.ToDbRow(passwordSvc);
+            var validity = newRow.CheckValidity(passwordSvc);
             if (validity is not null)
                 return validity.Value;
             var row = await ctx.Users.FindAsync([userId], token);
@@ -206,65 +217,28 @@ file static class RepositoryExtensionsHelpers
 {
     extension(Request req)
     {
-        internal async Task<Src.Db.User> ToDbRow()
+        internal async Task<Src.Db.User> ToDbRow(PasswordHasherRegistry passwordSvc)
             => new()
             {
                 Email = req.Email,
-                PassV2 = await HashHandlers.CreateBestAvailableHash(req.Password)
+                PassV2 = await passwordSvc.CreateHashString(req.Password)
             };
     }
 
     extension(Src.Db.User user)
     {
-        internal Failure? CheckValidity()
+        internal Failure? CheckValidity(PasswordHasherRegistry passwordSvc)
         {
             if (user.Email.Length is < 1 or > USER_EMAIL_MAXLEN)
                 return Failure.TooLong;
             if (user.PassV2.Length > USER_PASSV2_MAXLEN)
                 throw new InvalidOperationException("Unexpected password hash length.");
-            HashHandlers.FindHandlerByHashOrThrow(user.PassV2);
+            if (!passwordSvc.CanHandleHashString(user.PassV2))
+                throw new InvalidOperationException("couldn't find hash handler");
             return null;
         }
     }
 
     private const int USER_EMAIL_MAXLEN = 256;
     private const int USER_PASSV2_MAXLEN = 256;
-}
-
-file static class HashHandlers
-{
-    internal interface IHashHandler
-    {
-        string HasherName { get; }
-        bool CanHandleHashString(string hash);
-        ValueTask<bool> VerifyHashString(string plainText, string hash);
-        ValueTask<string> CreateHashString(string plainText);
-    }
-
-    private class Argon2IdHashHandler : IHashHandler
-    {
-        public string HasherName => "argon2id";
-        public bool CanHandleHashString(string hash)
-            => hash.StartsWith("$argon2");
-
-        public ValueTask<bool> VerifyHashString(string plainText, string hash)
-            => Verify(plainText, hash);
-
-        public ValueTask<string> CreateHashString(string plainText)
-            => Hash(plainText);
-    }
-
-    private static readonly FrozenDictionary<string, IHashHandler> allHandlers =
-        new List<IHashHandler> { new Argon2IdHashHandler() }
-            .ToDictionary(h  => h.HasherName)
-            .ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
-
-    public static ValueTask<string> CreateBestAvailableHash(string plainText)
-        => allHandlers["argon2id"].CreateHashString(plainText);
-
-    internal static IHashHandler? FindHandlerByHash(string hash)
-        => allHandlers.Values.FirstOrDefault(h => h.CanHandleHashString(hash));
-
-    internal static IHashHandler FindHandlerByHashOrThrow(string hash)
-        => FindHandlerByHash(hash) ?? throw new InvalidOperationException("couldn't find hash handler");
 }

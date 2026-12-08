@@ -12,7 +12,7 @@ using MC = CsSsg.Src.Post.IManageCommand;
 using CsSsg.Src.User;
 using Request = CsSsg.Src.User.Request;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 using CsSsg.Test.JsonApi.Fixture;
 using CsSsg.Test.JsonApi.Http;
 using CsSsg.Test.Post;
@@ -24,7 +24,7 @@ using static CsSsg.Test.JsonApi.Http.RequestUtils;
 
 namespace CsSsg.Test.JsonApi.Media;
 
-public class ApiTests : IClassFixture<PostgresFixture>
+public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
     #region scaffolding
 
@@ -36,10 +36,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
     private static int _userCounter;
     private static int _fileCounter;
 
-    public ApiTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
+    public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
+        ITestOutputHelper outputHelper)
     {
         _dbFixture = fixture;
-        var factory = new WebAppFactory(outputHelper, fixture);
+        var factory = new WebAppFactory(outputHelper, fixture, hashingFixture);
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions()
         {
             AllowAutoRedirect = false,
@@ -243,7 +244,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         response.EnsureSuccessStatusCode();
 
         _logger.LogInformation("Advance pver out-of-band to leave the cached permissions stale");
-        await using (var db = new AppDbContext(_dbFixture.DbContextOptionsBuilder.Options))
+        await using (var db = _dbFixture.CreateContext())
         {
             await db.Media
                 .Where(m => m.Slug == slugName)
@@ -276,7 +277,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         response.EnsureSuccessStatusCode();
 
         _logger.LogInformation("Delete media out-of-band without invalidating the access cache");
-        await using (var db = new AppDbContext(_dbFixture.DbContextOptionsBuilder.Options))
+        await using (var db = _dbFixture.CreateContext())
         {
             await db.Media.Where(m => m.Slug == slugName).ExecuteDeleteAsync(cancellationToken: TestContext.Current.CancellationToken);
         }

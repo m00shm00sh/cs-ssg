@@ -8,23 +8,26 @@ using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 
 namespace CsSsg.Test.User;
 
-public class ApiTests : IClassFixture<PostgresFixture>
+public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
 #region scaffolding
     private readonly Func<AppDbContext> _contextFactory;
+    private readonly PasswordHasherRegistry _passwordSvc;
     private readonly ILogger<ApiTests> _logger;
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
 
-    public ApiTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
+    public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
+        ITestOutputHelper outputHelper)
     {
         var loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
         fixture.DbContextOptionsBuilder.UseLoggerFactory(loggerFactory);
-        _contextFactory = () => new AppDbContext(fixture.DbContextOptionsBuilder.Options);
+        _contextFactory = fixture.CreateContext;
+        _passwordSvc = hashingFixture.PasswordSvc;
         _logger = loggerFactory.CreateLogger<ApiTests>();
     }
     
@@ -47,12 +50,12 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = _nextDetails();
         var (signupResult, signupUid) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
         var (loginResult, loginUid) = await DoPostUserLoginActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as RedirectHttpResult);
         
         Assert.Equal(signupUid, loginUid, UserClaimsEqualityComparer.Instance);
@@ -65,12 +68,12 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = _nextDetails();
         var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         
         _logger.LogInformation("Attempt to create duplicate user");
         var (signupResult2, _) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         var signupResult2BrF = signupResult2 as BadRequest<Failure>;
         Assert.Equal(Failure.Conflict, signupResult2BrF?.Value);
     }
@@ -83,7 +86,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var user = new Request(Email: "", Password: "test02a");
         Assert.False(user.IsValid());
         var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -95,7 +98,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var user = new Request(Email: "a", Password: "");
         Assert.False(user.IsValid());
         var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -106,7 +109,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = new Request(Email: new string('a', 260), Password: "test02a");
         var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest<Failure>);
     }
 
@@ -117,7 +120,8 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var user = _nextDetails();
 
         _logger.LogInformation("Login user");
-        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, TestContext.Current.CancellationToken);
+        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, _passwordSvc,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as ForbidHttpResult);
     }
     
@@ -129,7 +133,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var user = new Request(Email: "", Password: "test02a");
         Assert.False(user.IsValid());
         var (signupResult, _) = await DoPostUserLoginActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -141,7 +145,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var user = new Request(Email: "a", Password: "");
         Assert.False(user.IsValid());
         var (signupResult, _) = await DoPostUserLoginActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -152,12 +156,12 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = _nextDetails();
         var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
         var (loginResult, _) = await DoPostUserLoginActionAsync(
-            dbContext, user with { Password = "test04b" }, TestContext.Current.CancellationToken);
+            dbContext, user with { Password = "test04b" }, _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as ForbidHttpResult);
     }
 #endregion
@@ -171,12 +175,12 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = _nextDetails();
         var (signupResult, signupUser) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
         var (loginResult, loginUser) = await DoPostUserLoginActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as RedirectHttpResult);
         var loginUid = loginUser.Id;
         
@@ -197,7 +201,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         
         _logger.LogInformation("Modify user");
         var modifyResult = await DoPostUserModifyActionAsync(loginUid, user with { Password = "test04a" },
-            dbContext, TestContext.Current.CancellationToken);
+            dbContext, _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(modifyResult.Result as RedirectHttpResult);
     }
     
@@ -210,13 +214,13 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = _nextDetails();
         var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         signupUC.Roles.Sort();
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
         var (loginResult, loginUC) = await DoPostUserLoginActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as RedirectHttpResult);
         loginUC.Roles.Sort();
         var uid = loginUC.Id;
@@ -238,17 +242,19 @@ public class ApiTests : IClassFixture<PostgresFixture>
         
         _logger.LogInformation("Modify user");
         var u2 = _nextDetails();
-        var modifyResult = await DoPostUserModifyActionAsync(uid, u2, dbContext, TestContext.Current.CancellationToken);
+        var modifyResult = await DoPostUserModifyActionAsync(uid, u2, dbContext, _passwordSvc,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(modifyResult.Result as RedirectHttpResult);
         
         _logger.LogInformation("Login as new user");
         var (loginResult2, loginUC2) = await DoPostUserLoginActionAsync(dbContext, u2,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult2 as RedirectHttpResult);
         Assert.Equal(signupUC, loginUC2, UserClaimsEqualityComparer.Instance);
         
         _logger.LogInformation("Attempt login as old user");
-        var (login3, _) = await DoPostUserLoginActionAsync(dbContext, user, TestContext.Current.CancellationToken);
+        var (login3, _) = await DoPostUserLoginActionAsync(dbContext, user, _passwordSvc,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(login3 as ForbidHttpResult);
     }
 
@@ -272,7 +278,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var user = new Request(Email: new string('b', 260), Password: "test06");
         _logger.LogInformation("Modify user");
         var detailsResult = await DoPostUserModifyActionAsync(uid, user, dbContext,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         var exp400 = detailsResult.Result as BadRequest;
         Assert.NotNull(exp400);
     }  
@@ -285,7 +291,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Modify user");
         var user = _nextDetails();
         var detailsResult = await DoPostUserModifyActionAsync(uid, user, dbContext,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         var exp400 = detailsResult.Result as BadRequest;
         Assert.NotNull(exp400);
     }
@@ -298,7 +304,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var uReq = _nextDetails();
         var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, uReq,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         var user = signupUC.ToIdentity();
             
@@ -324,7 +330,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var uReq = _nextDetails();
         var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, uReq,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
                 
         var deleteResult = await DoDeleteUserAsync(signupUC.Id, uReq.Email, dbContext,
@@ -339,14 +345,15 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = _nextDetails();
         var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         _logger.LogInformation("Delete user");
         var deleteResult = await DoDeleteUserAsync(signupUC.Id, user.Email, dbContext,
             TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NoContent);
         _logger.LogInformation("Attempt login");
-        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, TestContext.Current.CancellationToken);
+        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, _passwordSvc,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as ForbidHttpResult);
     }
     
@@ -365,7 +372,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Create user");
         var user = _nextDetails();
         var (signupResult, signupUid) = await DoPostUserSignupActionAsync(dbContext, user,
-            TestContext.Current.CancellationToken);
+            _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
             
         var deleteResult = await DoDeleteUserAsync(Guid.Empty, user.Email, dbContext,

@@ -6,14 +6,14 @@ using Microsoft.Extensions.Logging;
 
 using Request = CsSsg.Src.User.Request;
 
-using CsSsg.Test.Db;
+using CsSsg.Test.Fixtures;
 
 using CsSsg.Test.JsonApi.Fixture;
 using CsSsg.Test.JsonApi.Http;
 
 namespace CsSsg.Test.JsonApi.User;
 
-public class ApiTests : IClassFixture<PostgresFixture>
+public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
 #region scaffolding
     private readonly ILogger<ApiTests> _logger;
@@ -22,9 +22,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
 
-    public ApiTests(PostgresFixture fixture, ITestOutputHelper outputHelper)
+    public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
+        ITestOutputHelper outputHelper)
     {
-        var factory = new WebAppFactory(outputHelper, fixture);
+        var factory = new WebAppFactory(outputHelper, fixture, hashingFixture);
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions()
         {
             AllowAutoRedirect = false,

@@ -5,14 +5,17 @@ using Microsoft.EntityFrameworkCore;
 using Testcontainers.PostgreSql;
 using Xunit.Sdk;
 
-namespace CsSsg.Test.Db;
+namespace CsSsg.Test.Fixtures;
 
 public class PostgresFixture : IAsyncLifetime
 {
     private PostgreSqlContainer Container = null!;
     public DbContextOptionsBuilder<AppDbContext> DbContextOptionsBuilder = null!;
-    
+
     public string ConnectionString => Container.GetConnectionString();
+
+    public AppDbContext CreateContext()
+        => new(DbContextOptionsBuilder.Options);
 
     public async ValueTask InitializeAsync()
     {

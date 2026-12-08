@@ -49,6 +49,8 @@ flags.Gate(Features.HtmlApi, () =>
     builder.ConfigureCookies();
 });
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IPasswordHasher, Argon2IdPasswordHasher>();
+builder.Services.AddSingleton<PasswordHasherRegistry>();
 builder.Services.AddExceptionHandler<ExceptionHandler>();
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetFromEnvironmentOrConfig(
@@ -90,5 +92,5 @@ app.UseExceptionHandler(_ => { });
 app.AddStaticRoutes("s");
 app.AddBlogRoutes(flags, API_PREFIX);
 app.AddMediaRoutes(flags, app.Services.GetRequiredService<ILoggerFactory>(), API_PREFIX);
-app.AddUserRoutes(flags, envGate, API_PREFIX);
+app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), API_PREFIX);
 app.Run();
