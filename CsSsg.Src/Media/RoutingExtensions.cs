@@ -13,6 +13,7 @@ using CsSsg.Src.Filters;
 using static CsSsg.Src.Media.FilterConfigurationExtensions;
 using CsSsg.Src.Post;
 using static CsSsg.Src.Post.RepositoryExtensions;
+using static CsSsg.Src.Post.SharedContent;
 using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;

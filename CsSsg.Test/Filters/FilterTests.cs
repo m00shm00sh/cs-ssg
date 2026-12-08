@@ -58,7 +58,7 @@ public class FilterTests
         ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _) =>
             new ValueTask<RepositoryExtensions.PostPermissions?>(
                 new RepositoryExtensions.PostPermissions(ownerId, contentTags.ToList(), 
-                    new RepositoryExtensions.ConcurrencyToken()));
+                    new SharedContent.ConcurrencyToken()));
         var cfConfig =
             new ContentAccessPermissionFilterConfigurator("unittest.filter", callback);
 
@@ -90,7 +90,7 @@ public class FilterTests
         {
             var lookup = ++lookups.Value;
             return new ValueTask<RepositoryExtensions.PostPermissions?>(
-                new RepositoryExtensions.PostPermissions(id1, [], new RepositoryExtensions.ConcurrencyToken(lookup)));
+                new RepositoryExtensions.PostPermissions(id1, [], new SharedContent.ConcurrencyToken(lookup)));
         });
         var filter = new ContentAccessPermissionFilter(
             _loggerFactory.CreateLogger<ContentAccessPermissionFilter>(), _cache, null!);

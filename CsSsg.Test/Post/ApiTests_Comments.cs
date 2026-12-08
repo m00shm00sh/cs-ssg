@@ -52,7 +52,7 @@ public partial class ApiTests
         string contents, AppDbContext dbContext, ILogger<Routing> rLogger)
         => (await DoSubmitCommentCreationAsync(slug, uid,
                 new CommentRequest(postId, inReplyToId, uid, contents), false,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                 TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "add-comment");
 
@@ -60,7 +60,7 @@ public partial class ApiTests
         AppDbContext dbContext, ILogger<Routing> rLogger)
     {
         (await DoSubmitCommentEditAsync(slug, uid, new CommentEditRequest(commentId, contents), false,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                 TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "edit-comment");
     }
@@ -69,14 +69,14 @@ public partial class ApiTests
         new(UserId: null, PostGrantsEdit: true, IsCommentEditor: false);
 
     private async Task<PostContents> _fetchPostContentsAsync(string slug, AppDbContext dbContext)
-        => (await FetchMarkdownAsync(slug, new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache,
+        => (await FetchMarkdownAsync(slug, new SharedContent.ConcurrencyToken(), dbContext, _cache,
                 TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "fetch-post");
 
     private async Task<IReadOnlyList<CommentRevision>> _fetchCommentRevisionsAsync(string slug, Guid commentId,
         AppDbContext dbContext, CommentsAccessContext? accessContext = null)
         => (await DoGetRevisionsForCommentAsync(slug, commentId, accessContext ?? _postOverrideCommentsAccess,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache,
                 TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "fetch-comment-revisions")
             .ToList();
@@ -137,7 +137,7 @@ public partial class ApiTests
         await using var dbContext = _contextFactory();
         var rLogger = _loggerFactory.CreateLogger<Routing>();
         var (uid, slug, _) = await _createCommentablePostAsync(dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Create a root comment through the slug-scoped helper");
         var rootId = (await DoSubmitCommentCreationAsync(slug, uid, inReplyToId: null, "root", false, cToken,
@@ -169,7 +169,7 @@ public partial class ApiTests
         _logger.LogInformation("Add comment to a nonexistent post");
         var result = await DoSubmitCommentCreationAsync(IMPOSSIBLE_SLUG, uid,
             new CommentRequest(Guid.NewGuid(), null, uid, "root"), false,
-            new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+            new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                 TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "create-comment", Failure.NotFound);
     }
@@ -180,7 +180,7 @@ public partial class ApiTests
         await using var dbContext = _contextFactory();
         var rLogger = _loggerFactory.CreateLogger<Routing>();
         var (uid, slug, postId) = await _createCommentablePostAsync(dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change post permissions to increment PVer");
         await _changePostTagsAsync(slug, uid, cToken, dbContext, rLogger);
@@ -249,7 +249,7 @@ public partial class ApiTests
         _logger.LogInformation("Edit a nonexistent comment");
         var result = await DoSubmitCommentEditAsync(slug, uid,
             new CommentEditRequest(Guid.NewGuid(), "edited"), false,
-            new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+            new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                 TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "edit-comment", Failure.NotFound);
     }
@@ -263,7 +263,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Add comment");
         var commentId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change post permissions to increment PVer");
         await _changePostTagsAsync(slug, uid, cToken, dbContext, rLogger);
@@ -349,7 +349,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Add root comment");
         var rootId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change post permissions to increment PVer");
         await _changePostTagsAsync(slug, uid, cToken, dbContext, rLogger);
@@ -543,7 +543,7 @@ public partial class ApiTests
         var slug = (await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
             TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "create-post");
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
         var postId = await dbContext.Posts.Where(p => p.Slug == slug).Select(p => p.Id).SingleAsync(
             TestContext.Current.CancellationToken);
 
@@ -615,7 +615,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Delete comment");
         (await DoDeleteCommentAsync(slug, uid, commentId, false,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                     TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "delete-comment");
 
@@ -629,7 +629,7 @@ public partial class ApiTests
         );
         Assert.Empty((await _fetchPostContentsAsync(slug, dbContext)).Comments.Roots);
         (await DoGetRevisionsForCommentAsync(slug, commentId, _postOverrideCommentsAccess,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, TestContext.Current.CancellationToken))
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, TestContext.Current.CancellationToken))
             .RequireFailure(_logger, "fetch-deleted-comment-revisions", Failure.NotFound);
     }
 
@@ -642,7 +642,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Delete a nonexistent comment");
         var result = await DoDeleteCommentAsync(slug, uid, Guid.NewGuid(), false,
-            new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+            new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                 TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "delete-comment", Failure.NotFound);
     }
@@ -656,7 +656,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Add comment");
         var commentId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change post permissions to increment PVer");
         await _changePostTagsAsync(slug, uid, cToken, dbContext, rLogger);
@@ -684,7 +684,7 @@ public partial class ApiTests
         var commentId = await _addCommentAsync(slug, uid, postId, null, "secret", dbContext, rLogger);
         await _editCommentAsync(slug, uid, commentId, "secret edited", dbContext, rLogger);
         (await DoSubmitRedactCommentAsync(slug, uid, commentId, false,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                     TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "redact-comment");
 
@@ -700,7 +700,7 @@ public partial class ApiTests
             () => Assert.Equal(RepositoryExtensions.REDACTED_COMMENT_CONTENTS, fetched.LatestContents)
         );
 
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
         var otherId = Guid.NewGuid();
         var postOverride = new CommentsAccessContext(otherId, PostGrantsEdit: true, IsCommentEditor: false);
         var editor = new CommentsAccessContext(otherId, PostGrantsEdit: false, IsCommentEditor: true);
@@ -737,7 +737,7 @@ public partial class ApiTests
         var rLogger = _loggerFactory.CreateLogger<Routing>();
         var (uid, slug, postId) = await _createCommentablePostAsync(dbContext, rLogger);
         var commentId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         var postOverride = new CommentsAccessContext(Guid.NewGuid(), PostGrantsEdit: true, IsCommentEditor: false);
         var author = new CommentsAccessContext(uid, PostGrantsEdit: false, IsCommentEditor: false);
@@ -794,7 +794,7 @@ public partial class ApiTests
         var (uid, slug, postId) = await _createCommentablePostAsync(dbContext, rLogger);
         var (_, otherSlug, _) = await _createCommentablePostAsync(dbContext, rLogger);
         var commentId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Edit through the wrong post slug is rejected");
         (await DoSubmitCommentEditAsync(otherSlug, uid, new CommentEditRequest(commentId, "hijacked"), false,
@@ -833,7 +833,7 @@ public partial class ApiTests
         _logger.LogInformation("Reply to a comment owned by a different post is rejected");
         var result = await DoSubmitCommentCreationAsync(otherSlug, uid,
             new CommentRequest(otherPostId, rootId, uid, "cross-post reply"), false,
-            new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+            new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                 TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "cross-post-reply", Failure.NotFound);
     }
@@ -879,7 +879,7 @@ public partial class ApiTests
         _logger.LogInformation("Comment redact invalidates IFMS");
         await PrimeAsync();
         (await DoSubmitRedactCommentAsync(slug, uid, commentId, false,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                     TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "redact-comment");
         await AssertInvalidatedAsync();
@@ -887,7 +887,7 @@ public partial class ApiTests
         _logger.LogInformation("Comment delete invalidates IFMS");
         await PrimeAsync();
         (await DoDeleteCommentAsync(slug, uid, commentId, false,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                     TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "delete-comment");
         await AssertInvalidatedAsync();
@@ -930,13 +930,13 @@ public partial class ApiTests
         _logger.LogInformation("Ordinary content edit invalidates IFMS");
         await PrimeAsync();
         (await DoSubmitBlogEntryEditForNameAsync(slug, uid, new Contents("edited", "edited body"), false,
-                new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache, rLogger,
+                new SharedContent.ConcurrencyToken(), dbContext, _cache, rLogger,
                     TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "edit-post");
         await AssertInvalidatedAsync();
 
         _logger.LogInformation("Permission change invalidates IFMS");
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
         await PrimeAsync();
         (await DoSubmitChangeTagsForNameAsync(slug, uid,
                 new SetTags(new PostTags(PostVisibility.Public)), cToken, dbContext, _cache, rLogger,
@@ -946,7 +946,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Author change invalidates IFMS");
         var (newAuthorEmail, _) = await _nextUserAsync(dbContext);
-        var authorToken = new RepositoryExtensions.ConcurrencyToken(2);
+        var authorToken = new SharedContent.ConcurrencyToken(2);
         await PrimeAsync();
         (await DoSubmitSetAuthorForNameAsync(slug, uid, true, new SetAuthor(newAuthorEmail), authorToken,
                 dbContext, _cache, rLogger, TestContext.Current.CancellationToken))
@@ -967,7 +967,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Fetch revisions for a nonexistent comment");
         var result = await DoGetRevisionsForCommentAsync(slug, Guid.NewGuid(),
-            _postOverrideCommentsAccess, new RepositoryExtensions.ConcurrencyToken(), dbContext, _cache,
+            _postOverrideCommentsAccess, new SharedContent.ConcurrencyToken(), dbContext, _cache,
                 TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "fetch-comment-revisions", Failure.NotFound);
     }
@@ -981,7 +981,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Add comment");
         var commentId = await _addCommentAsync(slug, uid, postId, null, "root", dbContext, rLogger);
-        var cToken = new RepositoryExtensions.ConcurrencyToken();
+        var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change post permissions to increment PVer");
         await _changePostTagsAsync(slug, uid, cToken, dbContext, rLogger);
