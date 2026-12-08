@@ -54,12 +54,13 @@ public class ApiTests : IClassFixture<PostgresFixture>
 
     private record struct LoggedInUser(Request Details, string Bearer);
 
-    private async Task<LoggedInUser> _nextSignedUpUserAsync(CancellationToken token)
+    private async Task<LoggedInUser> _nextSignedUpUserAsync()
     {
         var user = _nextDetails();
-        var response = await _client.ApiPostJsonAsync("/auth/signup", user, token: token);
+        var response = await _client.ApiPostJsonAsync("/auth/signup", user,
+            token: TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
-        var body = await response.ReadAsJsonAsync<LoginResponse>(token);
+        var body = await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(body.Token));
         return new LoggedInUser(user, body.Token);
     }
@@ -90,7 +91,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -104,7 +105,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_RequiresContentType()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -118,7 +119,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_RequiresFilename()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -132,7 +133,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenCheckListing()
     {
-        var (user, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (user, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -161,7 +162,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Theory]
     public async Task TestSignup_ThenCreateMedia_ThenViewIt(bool publicFetch, HttpStatusCode expStatus)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -197,7 +198,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestSignup_ThenCreateMedia_ThenViewIt_SkipsConditionally(bool publicRefetch,
         HttpStatusCode expStatus)
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -225,7 +226,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenFetchAfterOutOfBandUpdate_Recovers()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -257,7 +258,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenStatsAfterOutOfBandDelete_ReturnsNotFound()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -292,7 +293,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenUpdatePostWithoutAuth_Fails()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -312,7 +313,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenUpdateIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -332,7 +333,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenUpdateIt_RequiresContentType()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -353,7 +354,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenUpdateIt_ThenCheckListing()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -387,7 +388,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenUpdateIt_ThenViewIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -419,7 +420,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestSignup_ThenCreateMedia_ThenUpdateIt_ThenViewRevisions()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
         var nameRef = RefBox.Create("");
 
         var objs = await AsyncEnumerable.Range(1, 2).Select(async (r, _, _) =>
@@ -431,9 +432,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
                     var stream = new RepeatingByteStream(1, 1);
                     var file = new TestMedia("a/a", stream);
                     var name = $"smiley{_nextFileId}.a";
-                    var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file);
+                    var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file,
+                        TestContext.Current.CancellationToken);
                     response.EnsureSuccessStatusCode();
-                    var slugName = await response.ReadAsJsonAsync<string>();
+                    var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
                     nameRef.Value = slugName!;
                     stream.Seekable = true;
                     stream.Seek(0, SeekOrigin.Begin);
@@ -443,7 +445,8 @@ public class ApiTests : IClassFixture<PostgresFixture>
                     var slug = nameRef.AssertedValue(string.IsNullOrEmpty, invert: true);
                     var stream2 = new RepeatingByteStream(2, 2);
                     var file2 = new TestMedia("a/a", stream2);
-                    response = await _client.ApiPutFileWithBearerAsync($"/media/{slug}", token, file2);
+                    response = await _client.ApiPutFileWithBearerAsync($"/media/{slug}", token, file2,
+                        TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                     return file2;
                 default:
@@ -490,13 +493,14 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreatePost_ThenGetItsStats()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
-        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
+        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file,
+            TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
@@ -513,13 +517,14 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreatePost_ThenGetItsStats_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
-        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
+        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file,
+            TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
@@ -531,13 +536,14 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenMakeItUnlisted_ThenViewItsStatsUnlistedly()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
-        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
+        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file,
+            TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
@@ -560,13 +566,14 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenRenameIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = new TestMedia("a/a", stream);
         var name = $"smiley{_nextFileId}.a";
-        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file, TestContext.Current.CancellationToken);
+        var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file,
+            TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
@@ -580,7 +587,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenRenameIt_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -600,7 +607,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenRename_ThenFetchIt_FailsForOldName()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -624,7 +631,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenRenameIt_ThenViewIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -659,7 +666,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenMakeItUnlisted()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -681,7 +688,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenMakeItUnlisted_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -703,7 +710,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenMakeItUnlisted_ThenViewItUnlistedly()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -729,7 +736,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenMakeItUnlisted_ThenMakeItPrivateAgain()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -760,7 +767,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenSetTags_ThenFilterByExtraTags()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         ICollection<string> auxTags = ["X"];
 
@@ -771,20 +778,22 @@ public class ApiTests : IClassFixture<PostgresFixture>
             await using var stream = new RepeatingByteStream(1, 1);
             var file = new TestMedia("a/a", stream);
             var name = $"smiley{_nextFileId}.a";
-            var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file);
+            var response = await _client.ApiPostFileWithBearerAsync("/media", token, name, file,
+                TestContext.Current.CancellationToken);
             response.EnsureSuccessStatusCode();
-            var slugName = await response.ReadAsJsonAsync<string>();
+            var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
             if (i % 2 == 1)
             {
                 _logger.LogInformation("Change tags");
                 var cmd = new IManageCommand.SetTags(new IManageCommand.PostTags { Tags = auxTags });
-                response = await _client.ApiPostJsonWithBearerAsync($"/media/{slugName}/tags", token, cmd);
+                response = await _client.ApiPostJsonWithBearerAsync($"/media/{slugName}/tags", token, cmd,
+                    token: TestContext.Current.CancellationToken);
                 Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
             }
 
             return slugName;
-        }).ToListAsync(CancellationToken.None);
+        }).ToListAsync(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Fetch listing");
         var utcNow = DateTime.UtcNow;
@@ -805,7 +814,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenChangeAuthor()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -815,7 +824,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
-        var (u2, _) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, _) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Change author");
         var cmd = new MC.SetAuthor(u2.Email);
         response = await _client.ApiPostJsonWithBearerAsync($"/media/{slugName}/chauthor", token, cmd, token: TestContext.Current.CancellationToken);
@@ -825,7 +834,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenChangeAuthor_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -835,7 +844,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         response.EnsureSuccessStatusCode();
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
-        var (u2, _) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, _) = await _nextSignedUpUserAsync();
         _logger.LogInformation("Attempt to change author");
         var cmd = new MC.SetAuthor(u2.Email);
         response = await _client.ApiPostJsonAsync($"/media/{slugName}/chauthor", cmd, token: TestContext.Current.CancellationToken);
@@ -845,7 +854,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenChangeAuthor_FailsForInvalidNewAuthor()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -864,7 +873,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenChangeAuthor_TransfersOwnership()
     {
-        var (_, token1) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token1) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -875,7 +884,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Change author");
-        var (u2, token2) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (u2, token2) = await _nextSignedUpUserAsync();
         var cmd = new MC.SetAuthor(u2.Email);
         response = await _client.ApiPostJsonWithBearerAsync($"/media/{slugName}/chauthor", token1, cmd, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -896,7 +905,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenDeleteIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -914,7 +923,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenDeleteIt_RequiresAuth()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -932,7 +941,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task TestCreateMedia_ThenDeleteIt_DeletesIt()
     {
-        var (_, token) = await _nextSignedUpUserAsync(CancellationToken.None);
+        var (_, token) = await _nextSignedUpUserAsync();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -962,22 +971,20 @@ public class ApiTests : IClassFixture<PostgresFixture>
     {
         var baseContext = new Post.ApiTests.RevisionMakerContextForWebApitest(_logger, _client);
         LibApiTests.RevisionType[] seq = [default, ..revisionSequence];
-        var token = CancellationToken.None;
 
         await LibApiTests.PolymorphicRevisionHistoryWorker(baseContext, CreateNextUser, MakePostRevision, seq,
-            FetchPostRevisionMetadata, null, token);
+            FetchPostRevisionMetadata, null);
         return;
 
-        async Task<(string, LibApiTests.IRevisionMakerUserSession)> CreateNextUser(LibApiTests.IRevisionMakerContext ctx,
-            CancellationToken _)
+        async Task<(string, LibApiTests.IRevisionMakerUserSession)> CreateNextUser(LibApiTests.IRevisionMakerContext ctx)
         {
-            var (email, bearer) = await _nextSignedUpUserAsync(token);
+            var (email, bearer) = await _nextSignedUpUserAsync();
             var userSession = new Post.ApiTests.RevisionMakerJsonApitestUserContext(bearer);
             return (email.Email, userSession);
         }
 
         static async Task<IRevision> MakePostRevision(LibApiTests.RevisionMakerSession sess,
-            LibApiTests.RevisionType revT, int revIdx, CancellationToken token)
+            LibApiTests.RevisionType revT, int revIdx)
         {
             var (logger, client) = (Post.ApiTests.RevisionMakerContextForWebApitest)sess.Context;
             var uSess = (Post.ApiTests.RevisionMakerJsonApitestUserContext)sess.UserSession;
@@ -991,9 +998,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
                 await using var stream = new RepeatingByteStream(1, 1);
                 var file = new TestMedia("a/a", stream);
                 var name = $"smiley{_nextFileId}.a";
-                var response = await client.ApiPostFileWithBearerAsync("/media", bearer, name, file);
+                var response = await client.ApiPostFileWithBearerAsync("/media", bearer, name, file,
+                    TestContext.Current.CancellationToken);
                 response.EnsureSuccessStatusCode();
-                var slugName = await response.ReadAsJsonAsync<string>();
+                var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
                 slugRef.Value = slugName!;
                 return new Src.Media.Revision
                 {
@@ -1010,7 +1018,8 @@ public class ApiTests : IClassFixture<PostgresFixture>
                     logger.LogInformation("Update media");
                     await using var stream2 = new RepeatingByteStream(2, 2);
                     var file = new TestMedia("a/a", stream2);
-                    var response = await client.ApiPutFileWithBearerAsync($"/media/{slug}", bearer, file);
+                    var response = await client.ApiPutFileWithBearerAsync($"/media/{slug}", bearer, file,
+                        TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                     return new Src.Media.Revision
                     {
@@ -1025,7 +1034,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                     {
                         Tags = [$"r{revIdx}"]
                     });
-                    var response = await client.ApiPostJsonWithBearerAsync($"/media/{slug}/tags", bearer, cmd);
+                    var response = await client.ApiPostJsonWithBearerAsync($"/media/{slug}/tags", bearer, cmd, token: TestContext.Current.CancellationToken);
                     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                     return new TagRevision
                     {
@@ -1038,8 +1047,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
             throw new ArgumentOutOfRangeException(nameof(revT), revT, "unhandled case");
         }
 
-        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(LibApiTests.RevisionMakerSession sess,
-            CancellationToken token)
+        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(LibApiTests.RevisionMakerSession sess)
         {
             var (logger, client) = (Post.ApiTests.RevisionMakerContextForWebApitest)sess.Context;
             var uSess = (Post.ApiTests.RevisionMakerJsonApitestUserContext)sess.UserSession;
@@ -1047,10 +1055,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
             var slug = sess.SlugRef.Value;
 
             logger.LogInformation("Fetch stats");
-            var response = await client.ApiGetWithOptionsAsync($"/media/{slug}/stats", 
-                new GetOptions { Bearer = bearer });
+            var response = await client.ApiGetWithOptionsAsync($"/media/{slug}/stats",
+                new GetOptions { Bearer = bearer }, token: TestContext.Current.CancellationToken);
             response.EnsureSuccessStatusCode();
-            var stats = await response.ReadAsJsonAsync<Stats>();
+            var stats = await response.ReadAsJsonAsync<Stats>(TestContext.Current.CancellationToken);
             return stats.Revisions;
         }
     }

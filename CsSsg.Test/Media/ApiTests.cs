@@ -39,27 +39,26 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject("a/a", stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
 
 
         var mediaId = await dbContext.Media
             .Where(m => m.Slug == slug)
             .Select(m => m.Id)
-            .SingleAsync(token);
+            .SingleAsync(TestContext.Current.CancellationToken);
         var revIds = await dbContext.MediaRevisions
             .Where(r => r.MediaId == mediaId)
             .Select(r => r.Id)
-            .ToListAsync(token);
+            .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Single(revIds);
     }
 
@@ -67,17 +66,16 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_EnforcesSizeLimit()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
-        var len = await dbContext.GetUserMediaUploadSizeLimitAsync(user, token);
+        var len = await dbContext.GetUserMediaUploadSizeLimitAsync(user, TestContext.Current.CancellationToken);
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, len + 1);
         var file = _makeMediaObject("a/a", stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "insert-media", Failure.TooLong);
     }
 
@@ -85,32 +83,32 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ResolvesInsertDuplicates()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject("a/a", stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug1 = result.RequireSuccess(_logger, "create-media");
         stream.Seekable = true;
         stream.Seek(0, SeekOrigin.Begin);
-        result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user, new StorageConnections(dbContext), _cache, rLogger, token);
+        result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug2 = result.RequireSuccess(_logger, "create-media");
 
         var slugs = new[] { slug1, slug2 } as IEnumerable<string>;
         var mediaIds = await dbContext.Media
             .Where(p => slugs.Contains(p.Slug))
             .Select(p => p.Id)
-            .ToListAsync(token);
+            .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, mediaIds.Count);
         var revIds = await dbContext.MediaRevisions
             .Where(r => mediaIds.Contains(r.MediaId))
             .Select(r => r.Id)
-            .ToListAsync(token);
+            .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, revIds.Count);
     }
 
@@ -120,9 +118,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenFetchInvalidRevision_Fails(int revNum)
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -130,23 +127,23 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-media");
         stream.Seekable = true;
         stream.Seek(0, SeekOrigin.Begin);
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Attempt to fetch revision");
-        (await MediaRouting.DoGetMediaForNameAsync(inserted, cToken, new StorageConnections(dbContext), _cache, token, revNum))
+        (await MediaRouting.DoGetMediaForNameAsync(inserted, cToken, new StorageConnections(dbContext), _cache,
+            TestContext.Current.CancellationToken, revNum))
             .RequireFailure(_logger, "fetch-media", Failure.NotFound);
     }
     [Fact]
     public async Task TestCreateMedia_ThenFetchIt()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -154,19 +151,20 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-media");
         stream.Seekable = true;
         stream.Seek(0, SeekOrigin.Begin);
-        var fileData = await stream.SaveToArrayAsync(token);
+        var fileData = await stream.SaveToArrayAsync(TestContext.Current.CancellationToken);
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Fetch entry");
         var fetchResult =
-            (await MediaRouting.DoGetMediaForNameAsync(inserted, cToken, new StorageConnections(dbContext), _cache, token))
+            (await MediaRouting.DoGetMediaForNameAsync(inserted, cToken, new StorageConnections(dbContext), _cache,
+                TestContext.Current.CancellationToken))
                 .RequireSuccess(_logger, "fetch-media");
         await using var gotStream = fetchResult.Item2;
-        var gotData = await gotStream.SaveToArrayAsync(token);
+        var gotData = await gotStream.SaveToArrayAsync(TestContext.Current.CancellationToken);
         var gotCType = fetchResult.Item1.ContentType;
         Assert.Equal(fileData, gotData);
         Assert.Equal(cType, gotCType);
@@ -176,9 +174,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenFetchListing()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -186,13 +183,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-media");
 
         _logger.LogInformation("Fetch listing");
         var utcNow = DateTime.UtcNow;
         var entryItr = await DoGetAllAvailableMediaEntriesForUserAsync(user, 2, utcNow,
-            dbContext, _cache, token);
+            dbContext, _cache, TestContext.Current.CancellationToken);
         var entries = entryItr.ToList();
         var entry = entries.Single(e => e.Slug == inserted);
         Assert.Equal(cType, entry.ContentType);
@@ -213,16 +210,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_FailsForInvalidFileSlug(string fileSlug, object /* Failure */ expFailCode)
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var cType = "xxx/yyy";
         var file = _makeMediaObject(cType, stream);
         var result = await MediaRouting.DoSubmitMediaCreationAsync(fileSlug, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "insert-media", (Failure)expFailCode);
     }
 
@@ -237,15 +233,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_FailsForEmptyContentType(string cType, object /* Failure*/ expFailCode)
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject(cType, stream);
         var result = await MediaRouting.DoSubmitMediaCreationAsync(cType, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "insert-media", (Failure)expFailCode);
     }
 
@@ -253,7 +248,6 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_FailsForInvalidUser()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
 
         var nullUser = AuthenticationExtensions.NullUser;
@@ -261,7 +255,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject("a/a", stream);
         var result = await MediaRouting.DoSubmitMediaCreationAsync("a", file, stream, nullUser,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "insert-media", Failure.NotPermitted);
     }
 
@@ -269,9 +263,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenFetchRenderedEntry_FailsForConcurrencyConflict()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -280,17 +273,18 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
         (await MediaRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, new SetTags(new PostTags(PostVisibility.Unlisted)), cToken,
-                dbContext, _cache, rLogger, token))
+                dbContext, _cache, rLogger, TestContext.Current.CancellationToken))
             .IfSome(f => Assert.Fail($"chperm: {f}"));
 
         _logger.LogInformation("Attempt to fetch entry");
-        (await MediaRouting.DoGetMediaForNameAsync(inserted, cToken, new StorageConnections(dbContext), _cache, token))
+        (await MediaRouting.DoGetMediaForNameAsync(inserted, cToken, new StorageConnections(dbContext), _cache,
+            TestContext.Current.CancellationToken))
             .RequireFailure(_logger, "fetch-media", Failure.Conflict);
     }
 
@@ -303,9 +297,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     {
         await using var dbContext = _contextFactory();
         var cToken = new RepositoryExtensions.ConcurrencyToken();
-        var token = CancellationToken.None;
         var entry = await MediaRouting.DoGetMediaForNameAsync(IMPOSSIBLE_SLUG, cToken,
-            new StorageConnections(dbContext), _cache, token);
+            new StorageConnections(dbContext), _cache, TestContext.Current.CancellationToken);
         entry.IfRight(_ => Assert.Fail("got content but shouldn't've"));
     }
 
@@ -317,9 +310,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenUpdateIt()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -327,7 +319,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -336,7 +328,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var cType2 = "xxx/bbb";
         var newFile = _makeMediaObject(cType2, stream2);
         var updateResult = await MediaRouting.DoSubmitMediaEditForNameAsync(slug, user, newFile, stream2, false, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         updateResult.IfSome(failCode => Assert.Fail($"update failed: {failCode}"));
     }
 
@@ -344,9 +336,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenUpdateIt_ThenFetchRevisions()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -354,7 +345,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
         var r1Data = (Revision: 1, CType: cType, Size: 1L);
@@ -364,12 +355,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var cType2 = "xxx/bbb";
         var newFile = _makeMediaObject(cType2, stream2);
         var updateResult = await MediaRouting.DoSubmitMediaEditForNameAsync(slug, user, newFile, stream2, false, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         updateResult.IfSome(failCode => Assert.Fail($"update failed: {failCode}"));
         var r2Data = (Revision: 2, CType:  cType2, Size: 2);
 
         _logger.LogInformation("Fetch revision metadata");
-        var meta = await DoGetManagePageForNameAndPermissionAsync(name, new PostTags(), cToken, dbContext, _cache, token);
+        var meta = await DoGetManagePageForNameAndPermissionAsync(name, new PostTags(), cToken, dbContext, _cache,
+            TestContext.Current.CancellationToken);
         var stats = meta.RequireSuccess(_logger, "manage").Revisions
             .OfType<Revision>()
             .Select(r => (Revision: r.Number, CType: r.ContentType, Size: r.Size))
@@ -382,18 +374,19 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         _logger.LogInformation("Fetch revisions");
         var streamResults = await AsyncEnumerable.Range(1, 2).Select(async (r, _, _) =>
         {
-            var streamR = (await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext), _cache, token, r))
+            var streamR = (await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext),
+                _cache, TestContext.Current.CancellationToken, r))
                 .RequireSuccess(_logger, "fetch-media");
             await using var revStream = streamR.Item2;
-            var bytes = await revStream.SaveToArrayAsync(token);
+            var bytes = await revStream.SaveToArrayAsync(TestContext.Current.CancellationToken);
             return bytes;
-        }).ToListAsync(token);
+        }).ToListAsync(TestContext.Current.CancellationToken);
 
         var expResults = await Task.WhenAll(new[] { stream, stream2 }.Select(async s =>
         {
             s.Seekable = true;
             s.Seek(0, SeekOrigin.Begin);
-            var bytes = await s.SaveToArrayAsync(token);
+            var bytes = await s.SaveToArrayAsync(TestContext.Current.CancellationToken);
             return bytes;
         }));
         Assert.Equal(expResults, streamResults);
@@ -404,9 +397,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenUpdateIt_EnforcesSizeLimit()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -414,17 +406,17 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Update media");
-        var len = await dbContext.GetUserMediaUploadSizeLimitAsync(user, token);
+        var len = await dbContext.GetUserMediaUploadSizeLimitAsync(user, TestContext.Current.CancellationToken);
         await using var stream2 = new RepeatingByteStream(2, len + 1);
         var cType2 = "xxx/bbb";
         var newFile = _makeMediaObject(cType2, stream2);
         var updateResult = await MediaRouting.DoSubmitMediaEditForNameAsync(slug, user, newFile, stream2, false, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         updateResult.RequireFailure(_logger, "update-media", Failure.TooLong);
     }
 
@@ -432,9 +424,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenUpdateIt_ThenFetchIt()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -442,7 +433,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -451,16 +442,17 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         cType = "xxx/bbb";
         var newFile = _makeMediaObject(cType, stream2);
         var updateResult = await MediaRouting.DoSubmitMediaEditForNameAsync(slug, user, newFile, stream2, false, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         updateResult.RequireSuccess(_logger, "update-media");
 
         _logger.LogInformation("Fetch entry");
-        var fetchResult = (await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext), _cache, token))
+        var fetchResult = (await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext),
+            _cache, TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "fetch-media");
         await using var gotStream = fetchResult.Item2;
-        var gotData = await gotStream.SaveToArrayAsync(token);
+        var gotData = await gotStream.SaveToArrayAsync(TestContext.Current.CancellationToken);
         var gotCType = fetchResult.Item1.ContentType;
-        var expData = await (new RepeatingByteStream(2, 2)).SaveToArrayAsync(token);
+        var expData = await (new RepeatingByteStream(2, 2)).SaveToArrayAsync(TestContext.Current.CancellationToken);
         Assert.Equal(expData, gotData);
         Assert.Equal(cType, gotCType);
     }
@@ -469,7 +461,6 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUpdateMedia_FailsForNonexistent()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
         var nullUser = AuthenticationExtensions.NullUser;
 
@@ -479,7 +470,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var newFile = _makeMediaObject(cType, stream);
         var cToken = new RepositoryExtensions.ConcurrencyToken();
         var updateResult = await MediaRouting.DoSubmitMediaEditForNameAsync(IMPOSSIBLE_SLUG, nullUser, newFile, stream, false, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         updateResult.RequireFailure(_logger, "update-media", Failure.NotFound);
     }
 
@@ -487,9 +478,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenUpdateIt_FailsForConcurrencyConflict()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -498,13 +488,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions to increment permissions version on db side");
         (await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, new SetTags(new PostTags(PostVisibility.Unlisted)), cToken,
-                dbContext, _cache, rLogger, token))
+                dbContext, _cache, rLogger, TestContext.Current.CancellationToken))
             .IfSome(f => Assert.Fail($"chperm: {f}"));
 
         _logger.LogInformation("Attempt to update media");
@@ -512,7 +502,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var cType2 = "xxx/bbb";
         var newFile = _makeMediaObject(cType2, stream2);
         var updateResult = await MediaRouting.DoSubmitMediaEditForNameAsync(slug, user, newFile, stream2, false, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         updateResult.RequireFailure(_logger, "update-media", Failure.Conflict);
     }
 
@@ -524,9 +514,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenFetchItsManagePage_PropagatingSuppliedPermissionValues()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -534,7 +523,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -543,16 +532,16 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         {
             Tags = [":a:"]
         };
-        var mResult = await DoGetManagePageForNameAndPermissionAsync(slug, perms, cToken, dbContext, _cache, token);
+        var mResult = await DoGetManagePageForNameAndPermissionAsync(slug, perms, cToken, dbContext, _cache,
+            TestContext.Current.CancellationToken);
         Assert.Equal(perms, mResult.RequireSuccess(_logger, "manage").Tags);
     }
     [Fact]
     public async Task TestCreateMedia_ThenFetchItsManagePage_FetchesRevisions()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
@@ -560,7 +549,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -569,7 +558,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         {
             Tags = [":a:"]
         };
-        var mResult = await DoGetManagePageForNameAndPermissionAsync(slug, perms, cToken, dbContext, _cache, token);
+        var mResult = await DoGetManagePageForNameAndPermissionAsync(slug, perms, cToken, dbContext, _cache,
+            TestContext.Current.CancellationToken);
         var stats = mResult.RequireSuccess(_logger, "manage");
         stream.Seekable = true;
         stream.Seek(0, SeekOrigin.Begin);
@@ -581,12 +571,10 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestManagePage_FailsForMissing()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
-
         var cToken = new RepositoryExtensions.ConcurrencyToken();
         var perms = new PostTags();
         var result = await DoGetManagePageForNameAndPermissionAsync(IMPOSSIBLE_SLUG, perms, cToken, dbContext, _cache,
-            token);
+            TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "manage", Failure.NotFound);
     }
 
@@ -598,9 +586,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenRenameIt()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -609,7 +596,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -617,7 +604,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var newSlug = $"smileyX{_nextFileId}.png";
         var command = new Rename(newSlug);
         var manageResult = await DoSubmitRenameForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "rename-media");
     }
 
@@ -625,9 +612,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreatePost_ThenRename_ThenFetchIt_FailsForOldName()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -636,7 +622,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -644,11 +630,12 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var newSlug = $"smileyX{_nextFileId}.png";
         var command = new Rename(newSlug);
         var manageResult = await DoSubmitRenameForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "rename-media");
 
         _logger.LogInformation("Attempt to fetch by old name");
-        (await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext), _cache, token))
+        (await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext), _cache,
+            TestContext.Current.CancellationToken))
             .RequireFailure(_logger, "fetch-old-name", Failure.NotFound);
     }
 
@@ -656,9 +643,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenRenameIt_ThenFetchIt()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -667,7 +653,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -675,11 +661,12 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var newSlug = $"smileyX{_nextFileId}.png";
         var command = new Rename(newSlug);
         var manageResult = await DoSubmitRenameForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         newSlug = manageResult.RequireSuccess(_logger, "rename");
 
         _logger.LogInformation("Fetch media");
-        var fetchResult = (await MediaRouting.DoGetMediaForNameAsync(newSlug, cToken, new StorageConnections(dbContext), _cache, token))
+        var fetchResult = (await MediaRouting.DoGetMediaForNameAsync(newSlug, cToken, new StorageConnections(dbContext),
+            _cache, TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "fetch-media");
         Assert.Equal(cType, fetchResult.Item1.ContentType);
     }
@@ -688,9 +675,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenCreateAnotherOne_ThenRenameWithSameNameToInvokeDuplicateResolution()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -699,7 +685,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -708,13 +694,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file2 = _makeMediaObject(cType, stream2);
         var name2 = $"smiley{_nextFileId}.png";
         var result2 = await MediaRouting.DoSubmitMediaCreationAsync(name2, file2, stream2, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug2 = result2.RequireSuccess(_logger, "create-media");
 
         _logger.LogInformation("Rename media");
         var command = new Rename(slug2);
         var manageResult = await DoSubmitRenameForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         var newName = manageResult.RequireSuccess(_logger, "rename");
         // one dot for the dup resolution and one dot for the extension
         Assert.Equal(2, newName.Where(c => c == '.').Length());
@@ -724,7 +710,6 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestRenameMedia_FailsForMissing()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
 
         _logger.LogInformation("Rename entry");
@@ -732,7 +717,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var cToken = new RepositoryExtensions.ConcurrencyToken();
         var command = new Rename(newSlug);
         var manageResult = await DoSubmitRenameForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "rename-media", Failure.NotFound);
     }
 
@@ -744,9 +729,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenMakeItUnlisted()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -755,14 +739,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: PostVisibility.Unlisted));
         var manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
     }
 
@@ -770,9 +754,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenMakeItUnlisted_ThenCheckTags()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -781,19 +764,19 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: PostVisibility.Unlisted));
         var manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
         cToken = cToken.Next();
 
         _logger.LogInformation("Fetch entry public perms");
-        var perms = await dbContext.GetMetadataForMediaAsync(slug, token);
+        var perms = await dbContext.GetMetadataForMediaAsync(slug, TestContext.Current.CancellationToken);
         Assert.NotNull(perms);
         Assert.Contains(RepositoryExtensions.TAG_UNLISTED, perms.Value.Item1.Tags);
         Assert.Equal(cToken, perms.Value.Item2);
@@ -804,9 +787,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenMakeItUnlisted_ThenMakeItPrivateAgain()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -815,21 +797,21 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: PostVisibility.Unlisted));
         var manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
         cToken = cToken.Next();
 
         _logger.LogInformation("Change permissions back");
         command = new SetTags(new PostTags());
         manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
     }
 
@@ -837,13 +819,12 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestChangeMediaPermissions_FailsForMissing()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
 
         var cToken = new RepositoryExtensions.ConcurrencyToken();
         var command = new SetTags(new PostTags());
         var manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chtag", Failure.NotFound);
     }
 
@@ -852,9 +833,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreatePost_ThenSetTags_ThenFilterByExtraTags()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
         IList<string> auxTags = ["X"];
 
@@ -866,7 +846,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             var file = _makeMediaObject(cType, stream);
             var name = $"smiley{_nextFileId}.png";
             var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-                new StorageConnections(dbContext), _cache, rLogger, token);
+                new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
             var inserted = result.RequireSuccess(_logger, "create-media");
             var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -875,17 +855,18 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
                 _logger.LogInformation("Change tags");
                 var command = new SetTags(new PostTags { Tags = auxTags });
                 var manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-                    dbContext, _cache, rLogger, token);
+                    dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
                 manageResult.RequireSuccess(_logger, "chtag");
             }
 
             return inserted;
-        }).ToListAsync(token);
+        }).ToListAsync(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Fetch listing");
         var utcNow = DateTime.UtcNow;
         var entryTitles =
-            (await DoGetAllAvailableMediaEntriesForUserAsync(user, 1, utcNow, dbContext, _cache, token, auxTags))
+            (await DoGetAllAvailableMediaEntriesForUserAsync(user, 1, utcNow, dbContext, _cache,
+                TestContext.Current.CancellationToken, auxTags))
             .Select(entry => entry.Slug)
             .ToList();
         Assert.Contains(entries[1], entryTitles);
@@ -899,10 +880,9 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenChangeAuthor()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
-        var (email2, _) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
+        var (email2, _) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -911,14 +891,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change entry author");
         var command = new SetAuthor(email2);
         var manageResult = await DoSubmitSetAuthorForNameAsync(slug, uid, false, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chauthor");
     }
 
@@ -926,10 +906,9 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenChangeAuthor_ThenCheckPermissions()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
-        var (email2, uid2) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
+        var (email2, uid2) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -938,21 +917,21 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Change entry author");
         var command = new SetAuthor(email2);
         var manageResult = await DoSubmitSetAuthorForNameAsync(slug, uid, false, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.Match(
             newName => _logger.LogInformation("change author success: {newName}", newName),
             failCode => Assert.Fail($"change author failed: {failCode}"));
         cToken = cToken.Next();
 
         _logger.LogInformation("Fetch entry perms");
-        var perms = await dbContext.GetMetadataForMediaAsync(slug, token);
+        var perms = await dbContext.GetMetadataForMediaAsync(slug, TestContext.Current.CancellationToken);
         Assert.NotNull(perms);
         Assert.Equal(uid2.RequireUid(), perms?.Item1.AuthorId);
     }
@@ -961,14 +940,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestChangeMediaAuthor_FailsForMissing()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
 
         _logger.LogInformation("Attempt to set author");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
         var command = new SetAuthor("-");
         var manageResult = await DoSubmitSetAuthorForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, false, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chauthor", Failure.NotFound);
     }
 
@@ -976,9 +954,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreatePost_ThenChangeAuthor_FailsForInvalidNewAuthor()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -987,14 +964,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Attempt to change entry author");
         var command = new SetAuthor("-");
         var manageResult = await DoSubmitSetAuthorForNameAsync(slug, uid, false, command, cToken,
-            dbContext, _cache, rLogger, token);
+            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chauthor", Failure.NotFound);
     }
 
@@ -1008,7 +985,6 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         IList<PostApi.RevisionType> revisionSequence)
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
 
         // the first revision in the sequence is the create-post one
@@ -1017,14 +993,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var baseContext = new PostApi.RevisionMakerContextForApitest<Routing>(_logger, dbContext, rLogger, _cache);
 
         await Post.ApiTests.PolymorphicRevisionHistoryWorker(baseContext, CreateNextUser, MakeMediaRevision, seq,
-            FetchPostRevisionMetadata, CompareTypeAndBaseMetadataEquality, token);
+            FetchPostRevisionMetadata, CompareTypeAndBaseMetadataEquality);
         return;
 
-        async Task<(string, PostApi.IRevisionMakerUserSession)> CreateNextUser(PostApi.IRevisionMakerContext ctx,
-            CancellationToken _)
+        async Task<(string, PostApi.IRevisionMakerUserSession)> CreateNextUser(PostApi.IRevisionMakerContext ctx)
         {
             var context = (PostApi.RevisionMakerContextForApitest<Routing>)ctx;
-            var (email, user) = await _nextUserAsync(context.DbContext, token);
+            var (email, user) = await _nextUserAsync(context.DbContext);
             var userSession = new PostApi.RevisionMakerApitestUserContext
             {
                 User = user,
@@ -1034,7 +1009,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         }
 
         async Task<IRevision> MakeMediaRevision(PostApi.RevisionMakerSession sess, PostApi.RevisionType revT,
-            int revIdx, CancellationToken token)
+            int revIdx)
         {
             var (logger, dbContext, rLogger, cache) = (PostApi.RevisionMakerContextForApitest<Routing>)sess.Context;
             var (user, cTokenRef) = (PostApi.RevisionMakerApitestUserContext)sess.UserSession;
@@ -1050,7 +1025,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
                 var file = _makeMediaObject(cType, stream);
                 var name = $"smiley{_nextFileId}.png";
                 var insertResult = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-                    new StorageConnections(dbContext), cache, rLogger, token);
+                    new StorageConnections(dbContext), cache, rLogger, TestContext.Current.CancellationToken);
                 slugRef.Value = insertResult.RequireSuccess(logger, "create-media");
                 return new Revision
                 {
@@ -1069,7 +1044,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
                     var cType = "xxx/bbb";
                     var newFile = _makeMediaObject(cType, stream2);
                     var updateResult = await MediaRouting.DoSubmitMediaEditForNameAsync(slug, user, newFile, stream2, false,
-                        cTokenRef.Value, new StorageConnections(dbContext), cache, rLogger, token);
+                        cTokenRef.Value, new StorageConnections(dbContext), cache, rLogger,
+                            TestContext.Current.CancellationToken);
                     updateResult.RequireSuccess(logger, $"update-media r{revIdx}");
                     return new Revision
                     {
@@ -1080,7 +1056,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
                 case PostApi.RevisionType.Tag:
                     var tags = new PostTags { Tags = [$"r{revIdx}"] };
                     var tagsResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, new SetTags(tags),
-                        cTokenRef.Value, dbContext, cache, rLogger, token);
+                        cTokenRef.Value, dbContext, cache, rLogger, TestContext.Current.CancellationToken);
                     tagsResult.RequireSuccess(logger, $"update-tags r{revIdx}");
                     cTokenRef.Value = cTokenRef.Value.Next();
                     return new TagRevision
@@ -1093,8 +1069,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             throw new ArgumentOutOfRangeException(nameof(revT), revT, "unhandled case");
         }
 
-        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(Post.ApiTests.RevisionMakerSession sess,
-            CancellationToken token)
+        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(Post.ApiTests.RevisionMakerSession sess)
         {
             var slug = sess.SlugRef.Value;
             var (_, dbContext, _, cache) = (PostApi.RevisionMakerContextForApitest<Routing>)sess.Context;
@@ -1102,7 +1077,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             var cToken = userSession.CTokenRef.Value;
 
             var page = await DoGetManagePageForNameAndPermissionAsync(slug, default, cToken,
-                dbContext, cache, token);
+                dbContext, cache, TestContext.Current.CancellationToken);
             return page.Match(meta => meta.Revisions, f => throw new InvalidOperationException($"manage failed: {f}"));
         }
 
@@ -1121,9 +1096,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenDeleteIt()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -1132,7 +1106,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
@@ -1140,20 +1114,21 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var mediaId = await dbContext.Media
             .Where(p => p.Slug == slug)
             .Select(p => p.Id)
-            .SingleAsync(token);
+            .SingleAsync(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Delete media");
-        var manageResult = await MediaRouting.DoDeleteMediumAsync(slug, false, uid, cToken, new StorageConnections(dbContext), _cache, rLogger, token);
+        var manageResult = await MediaRouting.DoDeleteMediumAsync(slug, false, uid, cToken,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "delete");
         Assert.Equal(Guid.Empty, await dbContext.Media
             .Where(p => p.Id == mediaId)
             .Select(p => p.Id)
-            .FirstOrDefaultAsync(token)
+            .FirstOrDefaultAsync(TestContext.Current.CancellationToken)
         );
         var revIds = await dbContext.MediaRevisions
             .Where(r => r.MediaId == mediaId)
             .Select(r => r.Id)
-            .ToListAsync(token);
+            .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Empty(revIds);
     }
 
@@ -1161,9 +1136,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreateMedia_ThenDelete_ThenFetchItFails()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
@@ -1171,15 +1145,18 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
         var cType = "xxx/aaa";
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
-        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user, new StorageConnections(dbContext), _cache, rLogger, token);
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
         _logger.LogInformation("Delete media");
-        var manageResult = await MediaRouting.DoDeleteMediumAsync(slug, false, uid, cToken, new StorageConnections(dbContext), _cache, rLogger, token);
+        var manageResult = await MediaRouting.DoDeleteMediumAsync(slug, false, uid, cToken,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "delete");
 
-        var fetchResult = await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext), _cache, token);
+        var fetchResult = await MediaRouting.DoGetMediaForNameAsync(slug, cToken, new StorageConnections(dbContext),
+            _cache, TestContext.Current.CancellationToken);
         fetchResult.RequireFailure(_logger, "fetch-media", Failure.NotFound);
     }
 
@@ -1187,13 +1164,12 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestDeleteMedia_FailsForMissing()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
 
         _logger.LogInformation("Delete media");
         var cToken = new RepositoryExtensions.ConcurrencyToken();
         var manageResult = await MediaRouting.DoDeleteMediumAsync(IMPOSSIBLE_SLUG, false, Guid.Empty, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, token);
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "delete-media", Failure.NotFound);
     }
 
@@ -1214,35 +1190,36 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestManageAfterOutOfBandUpdate_ThroughAccessFilter_Recovers()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject("a/a", stream);
         var name = $"smiley{_nextFileId}.png";
-        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user, new StorageConnections(dbContext), _cache, rLogger, token);
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
 
         // Prime access-media/{slug} with the current pver, then advance pver behind the server's back.
         var config = CsSsg.Src.Media.FilterConfigurationExtensions.ContentAccessFilterConfig;
         var filter = new ContentAccessPermissionFilter(
             _loggerFactory.CreateLogger<ContentAccessPermissionFilter>(), _cache, dbContext);
-        var primed = await filter.GetPermissionsAsync(config, slug, user, token);
+        var primed = await filter.GetPermissionsAsync(config, slug, user, TestContext.Current.CancellationToken);
         var staleToken = primed.Match(p => p.Item3.Value,
             () => throw new InvalidOperationException("expected permissions"));
 
         _logger.LogInformation("Advance pver out-of-band");
         await dbContext.Media
             .Where(m => m.Slug == slug)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.PVer, m => m.PVer + 1), token);
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.PVer, m => m.PVer + 1),
+                TestContext.Current.CancellationToken);
         dbContext.ChangeTracker.Clear();
         var freshToken = await dbContext.Media
             .Where(m => m.Slug == slug)
             .Select(m => m.PVer)
-            .SingleAsync(token);
+            .SingleAsync(TestContext.Current.CancellationToken);
         Assert.Equal(staleToken + 1, freshToken);
 
         var context = _makeFilterContext(HttpMethods.Get, slug, user);
@@ -1256,7 +1233,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             var cToken = c.HttpContext.RequireConcurrencyToken();
             seenTokens.Add(cToken.Value);
             var stats = await DoGetManagePageForNameAndPermissionAsync(slug, new PostTags(), cToken,
-                dbContext, _cache, token);
+                dbContext, _cache, TestContext.Current.CancellationToken);
             return stats.Match<IResult>(s => TypedResults.Ok(s), FailureExtensions.AsResult);
         }
 
@@ -1273,15 +1250,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestManageAfterOutOfBandDelete_ThroughStaleAccessCache_ReturnsNotFound()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject("a/a", stream);
         var name = $"smiley{_nextFileId}.png";
-        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user, new StorageConnections(dbContext), _cache, rLogger, token);
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
 
         var config = CsSsg.Src.Media.FilterConfigurationExtensions.ContentAccessFilterConfig;
@@ -1289,17 +1266,18 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             _loggerFactory.CreateLogger<ContentAccessPermissionFilter>(), _cache, dbContext);
 
         _logger.LogInformation("Prime access cache");
-        var primed = await filter.GetPermissionsAsync(config, slug, user, token);
+        var primed = await filter.GetPermissionsAsync(config, slug, user, TestContext.Current.CancellationToken);
         Assert.True(primed.IsSome);
 
         // Delete without going through DoDeleteMediumAsync: that would invalidate access-media/{slug}, which is
         // exactly the stale state a concurrent delete leaves for a request that already passed the filter.
         _logger.LogInformation("Delete media out-of-band without invalidating the access cache");
         dbContext.ChangeTracker.Clear();
-        await dbContext.Media.Where(m => m.Slug == slug).ExecuteDeleteAsync(token);
+        await dbContext.Media.Where(m => m.Slug == slug).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
 
         // the stale access entry still lets the request through the filter
-        var stalePermissions = await filter.GetPermissionsAsync(config, slug, user, token);
+        var stalePermissions = await filter.GetPermissionsAsync(config, slug, user,
+            TestContext.Current.CancellationToken);
         Assert.True(stalePermissions.IsSome);
 
         var context = _makeFilterContext(HttpMethods.Get, slug, user);
@@ -1310,7 +1288,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
             handlerCalls++;
             var cToken = c.HttpContext.RequireConcurrencyToken();
             var stats = await DoGetManagePageForNameAndPermissionAsync(slug, new PostTags(), cToken,
-                dbContext, _cache, token);
+                dbContext, _cache, TestContext.Current.CancellationToken);
             return stats.Match<IResult>(s => TypedResults.Ok(s), FailureExtensions.AsResult);
         }
 
@@ -1326,20 +1304,20 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestManageAfterOutOfBandDelete_WithColdAccessCache_FilterShortCircuits()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(dbContext, token);
+        var (_, user) = await _nextUserAsync(dbContext);
 
         _logger.LogInformation("Create media");
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject("a/a", stream);
         var name = $"smiley{_nextFileId}.png";
-        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user, new StorageConnections(dbContext), _cache, rLogger, token);
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
 
         _logger.LogInformation("Delete media out-of-band before priming the access cache");
         dbContext.ChangeTracker.Clear();
-        await dbContext.Media.Where(m => m.Slug == slug).ExecuteDeleteAsync(token);
+        await dbContext.Media.Where(m => m.Slug == slug).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
 
         var config = CsSsg.Src.Media.FilterConfigurationExtensions.ContentAccessFilterConfig;
         var filter = new ContentAccessPermissionFilter(

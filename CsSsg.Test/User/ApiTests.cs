@@ -44,14 +44,15 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignupThenLoginFlow()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = _nextDetails();
-        var (signupResult, signupUid) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, signupUid) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
-        var (loginResult, loginUid) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (loginResult, loginUid) = await DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as RedirectHttpResult);
         
         Assert.Equal(signupUid, loginUid, UserClaimsEqualityComparer.Instance);
@@ -61,14 +62,15 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignup_ForbidsDoubleRegistration()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = _nextDetails();
-        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         
         _logger.LogInformation("Attempt to create duplicate user");
-        var (signupResult2, _) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult2, _) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         var signupResult2BrF = signupResult2 as BadRequest<Failure>;
         Assert.Equal(Failure.Conflict, signupResult2BrF?.Value);
     }
@@ -77,11 +79,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignup_ForbidsEmptyEmail()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = new Request(Email: "", Password: "test02a");
         Assert.False(user.IsValid());
-        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -89,11 +91,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignup_ForbidsEmptyPassword()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = new Request(Email: "a", Password: "");
         Assert.False(user.IsValid());
-        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -101,10 +103,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignup_ForbidsTooLongEmail()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = new Request(Email: new string('a', 260), Password: "test02a");
-        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest<Failure>);
     }
 
@@ -112,11 +114,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserLogin_ForbidsFailedLogin_MissingUser()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var user = _nextDetails();
 
         _logger.LogInformation("Login user");
-        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as ForbidHttpResult);
     }
     
@@ -124,11 +125,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserLogin_ForbidsEmptyEmail()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = new Request(Email: "", Password: "test02a");
         Assert.False(user.IsValid());
-        var (signupResult, _) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (signupResult, _) = await DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -136,11 +137,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserLogin_ForbidsEmptyPassword()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = new Request(Email: "a", Password: "");
         Assert.False(user.IsValid());
-        var (signupResult, _) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (signupResult, _) = await DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as BadRequest);
     }
     
@@ -148,15 +149,15 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignupThenLogin_ForbidsFailedLogin_BadPassword()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = _nextDetails();
-        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, _) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
         var (loginResult, _) = await DoPostUserLoginActionAsync(
-            dbContext, user with { Password = "test04b" }, token);
+            dbContext, user with { Password = "test04b" }, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as ForbidHttpResult);
     }
 #endregion
@@ -167,21 +168,22 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var utcNow = DateTime.UtcNow;
         
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = _nextDetails();
-        var (signupResult, signupUser) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, signupUser) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
-        var (loginResult, loginUser) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (loginResult, loginUser) = await DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as RedirectHttpResult);
         var loginUid = loginUser.Id;
         
         Assert.Equal(signupUser, loginUser, UserClaimsEqualityComparer.Instance);
         
         _logger.LogInformation("Get user details");
-        var detailsResult = await DoGetUserModifyPageAsync(loginUid, dbContext, token);
+        var detailsResult = await DoGetUserModifyPageAsync(loginUid, dbContext, TestContext.Current.CancellationToken);
         var detailsEntry = (detailsResult.Result as Ok<UserEntry>)?.Value;
         Assert.NotNull(detailsEntry);
         
@@ -195,7 +197,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         
         _logger.LogInformation("Modify user");
         var modifyResult = await DoPostUserModifyActionAsync(loginUid, user with { Password = "test04a" },
-            dbContext, token);
+            dbContext, TestContext.Current.CancellationToken);
         Assert.NotNull(modifyResult.Result as RedirectHttpResult);
     }
     
@@ -205,15 +207,16 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var utcNow = DateTime.UtcNow;
         
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = _nextDetails();
-        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         signupUC.Roles.Sort();
         Assert.NotNull(signupResult as RedirectHttpResult);
 
         _logger.LogInformation("Login user");
-        var (loginResult, loginUC) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (loginResult, loginUC) = await DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as RedirectHttpResult);
         loginUC.Roles.Sort();
         var uid = loginUC.Id;
@@ -221,7 +224,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.Equal(signupUC, loginUC, UserClaimsEqualityComparer.Instance);
         
         _logger.LogInformation("Get user details");
-        var detailsResult = await DoGetUserModifyPageAsync(uid, dbContext, token);
+        var detailsResult = await DoGetUserModifyPageAsync(uid, dbContext, TestContext.Current.CancellationToken);
         var detailsEntry = (detailsResult.Result as Ok<UserEntry>)?.Value;
         Assert.NotNull(detailsEntry);
         
@@ -235,16 +238,17 @@ public class ApiTests : IClassFixture<PostgresFixture>
         
         _logger.LogInformation("Modify user");
         var u2 = _nextDetails();
-        var modifyResult = await DoPostUserModifyActionAsync(uid, u2, dbContext, token);
+        var modifyResult = await DoPostUserModifyActionAsync(uid, u2, dbContext, TestContext.Current.CancellationToken);
         Assert.NotNull(modifyResult.Result as RedirectHttpResult);
         
         _logger.LogInformation("Login as new user");
-        var (loginResult2, loginUC2) = await DoPostUserLoginActionAsync(dbContext, u2, token);
+        var (loginResult2, loginUC2) = await DoPostUserLoginActionAsync(dbContext, u2,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult2 as RedirectHttpResult);
         Assert.Equal(signupUC, loginUC2, UserClaimsEqualityComparer.Instance);
         
         _logger.LogInformation("Attempt login as old user");
-        var (login3, _) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (login3, _) = await DoPostUserLoginActionAsync(dbContext, user, TestContext.Current.CancellationToken);
         Assert.NotNull(login3 as ForbidHttpResult);
     }
 
@@ -252,10 +256,10 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestGetUserDetails_FailsForMissingUser()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var invalidUser = Guid.Empty;
 
-        var detailsResult = await DoGetUserModifyPageAsync(invalidUser, dbContext, token);
+        var detailsResult = await DoGetUserModifyPageAsync(invalidUser, dbContext,
+            TestContext.Current.CancellationToken);
         var exp403 = detailsResult.Result as ForbidHttpResult;
         Assert.NotNull(exp403);
     }
@@ -264,11 +268,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestSetUserDetails_ForbidsTooLongEmail()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var uid = Guid.Empty;
         var user = new Request(Email: new string('b', 260), Password: "test06");
         _logger.LogInformation("Modify user");
-        var detailsResult = await DoPostUserModifyActionAsync(uid, user, dbContext, token);
+        var detailsResult = await DoPostUserModifyActionAsync(uid, user, dbContext,
+            TestContext.Current.CancellationToken);
         var exp400 = detailsResult.Result as BadRequest;
         Assert.NotNull(exp400);
     }  
@@ -277,11 +281,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestSetUserDetails_ForbidsInvalidUid()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var uid = Guid.Empty;
         _logger.LogInformation("Modify user");
         var user = _nextDetails();
-        var detailsResult = await DoPostUserModifyActionAsync(uid, user, dbContext, token);
+        var detailsResult = await DoPostUserModifyActionAsync(uid, user, dbContext,
+            TestContext.Current.CancellationToken);
         var exp400 = detailsResult.Result as BadRequest;
         Assert.NotNull(exp400);
     }
@@ -291,15 +295,15 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestCreatedUser_ShouldBeAbleToCreateNewPost()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var uReq = _nextDetails();
-        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, uReq, token);
+        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, uReq,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         var user = signupUC.ToIdentity();
             
         _logger.LogInformation("Check perms");
-        var perms = await dbContext.DoesUserHaveCreatePermissionAsync(user, token);
+        var perms = await dbContext.DoesUserHaveCreatePermissionAsync(user, TestContext.Current.CancellationToken);
         Assert.True(perms);
     }
     
@@ -307,9 +311,8 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestEmptyUser_ShouldNotBeAbleToCreateNewPost()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         var nullUser = AuthenticationExtensions.NullUser;
-        var perms = await dbContext.DoesUserHaveCreatePermissionAsync(nullUser, token);
+        var perms = await dbContext.DoesUserHaveCreatePermissionAsync(nullUser, TestContext.Current.CancellationToken);
         Assert.False(perms);
     }
 #endregion
@@ -318,13 +321,14 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignup_ThenDeletionFlow()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var uReq = _nextDetails();
-        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, uReq, token);
+        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, uReq,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
                 
-        var deleteResult = await DoDeleteUserAsync(signupUC.Id, uReq.Email, dbContext, token);
+        var deleteResult = await DoDeleteUserAsync(signupUC.Id, uReq.Email, dbContext,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NoContent);
     }
     
@@ -332,16 +336,17 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserSignup_ThenDeletion_Commits()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = _nextDetails();
-        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, signupUC) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         _logger.LogInformation("Delete user");
-        var deleteResult = await DoDeleteUserAsync(signupUC.Id, user.Email, dbContext, token);
+        var deleteResult = await DoDeleteUserAsync(signupUC.Id, user.Email, dbContext,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NoContent);
         _logger.LogInformation("Attempt login");
-        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, token);
+        var (loginResult, _) = await DoPostUserLoginActionAsync(dbContext, user, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as ForbidHttpResult);
     }
     
@@ -349,8 +354,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserDelete_FailsForMissingEmail()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
-        var deleteResult = await DoDeleteUserAsync(Guid.Empty, "@/", dbContext, token);
+        var deleteResult = await DoDeleteUserAsync(Guid.Empty, "@/", dbContext, TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NotFound);
     }
     
@@ -358,13 +362,14 @@ public class ApiTests : IClassFixture<PostgresFixture>
     public async Task TestUserDelete_FailsForInvalidUid()
     {
         await using var dbContext = _contextFactory();
-        var token = CancellationToken.None;
         _logger.LogInformation("Create user");
         var user = _nextDetails();
-        var (signupResult, signupUid) = await DoPostUserSignupActionAsync(dbContext, user, token);
+        var (signupResult, signupUid) = await DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
             
-        var deleteResult = await DoDeleteUserAsync(Guid.Empty, user.Email, dbContext, token);
+        var deleteResult = await DoDeleteUserAsync(Guid.Empty, user.Email, dbContext,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as ForbidHttpResult);
     }
 #endregion

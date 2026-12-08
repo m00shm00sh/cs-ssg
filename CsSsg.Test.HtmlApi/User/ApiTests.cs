@@ -60,7 +60,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
             }, token: TestContext.Current.CancellationToken);
         Assert.NotNull(response.TryGetSessionCookie());
     }
-    
+
     [Fact]
     public async Task TestUserSignup_DoesNotSetCookieOnFailure()
     {
@@ -75,7 +75,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Null(response.TryGetSessionCookie());
     }
-    
+
     [Fact]
     public async Task TestUserSignup_RequiresAntiforgery()
     {
@@ -90,7 +90,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("antiforgery", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
-    
+
     [Fact]
     public async Task TestUserSignup_ThenLogin()
     {
@@ -104,7 +104,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
                 ["password"] =  user.Password,
             }, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        
+
         _logger.LogInformation("Do login");
         response = await _client.PostProtectedFormAsync(
             "/auth/login", "name=loginButton".AsFormSubmitSelector(),
@@ -116,7 +116,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var sessionCookie = response.TryGetSessionCookie();
         Assert.NotNull(sessionCookie);
     }
-    
+
     [Fact]
     public async Task TestLogin_DoesNotSetCookieOnFailure()
     {
@@ -131,7 +131,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Null(response.TryGetSessionCookie());
     }
-    
+
     [Fact]
     public async Task TestUserLogin_RequiresAntiforgery()
     {
@@ -142,7 +142,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("antiforgery", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
-    
+
     [Fact]
     public async Task TestUserSignup_ThenSignout()
     {
@@ -314,11 +314,12 @@ public class ApiTests : IClassFixture<PostgresFixture>
             .FirstOrDefault(s => s.Contains(".AspNetCore.Cookies"))
             ?.Let(s => s.Split(';')[0]);
         Assert.NotNull(sessionCookie);
-        
+
         _logger.LogInformation("Use update form to fetch first antiforgery set");
-        response = await _client.GetWithOptionsAsync("/user/details", new GetOptions { Cookie = sessionCookie}, token: TestContext.Current.CancellationToken);
+        response = await _client.GetWithOptionsAsync("/user/details", new GetOptions { Cookie = sessionCookie},
+            token: TestContext.Current.CancellationToken);
         var (doc, antiforgery1) = await response.ParseAntiforgeryForm(token: TestContext.Current.CancellationToken);
-        
+
         _logger.LogInformation("Create next user");
         user = _nextDetails();
         response = await _client.PostProtectedFormAsync("/auth/login", "name=signupButton".AsFormSubmitSelector(),
@@ -355,7 +356,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
             .FirstOrDefault(s => s.Contains(".AspNetCore.Cookies"))
             ?.Let(s => s.Split(';')[0]);
         Assert.NotNull(sessionCookie);
-        
+
         _logger.LogInformation("Update email");
         var u2 = _nextDetails();
         response = await _client.PostProtectedFormAsync("/user/details", "name=updateButton".AsFormSubmitSelector(),

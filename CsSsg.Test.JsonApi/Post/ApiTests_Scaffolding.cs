@@ -44,12 +44,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>
 
     private record struct LoggedInUser(Request Details, string Bearer);
 
-    private async Task<LoggedInUser> _nextSignedUpUserAsync(CancellationToken token)
+    private async Task<LoggedInUser> _nextSignedUpUserAsync()
     {
         var user = _nextDetails();
-        var response = await _client.ApiPostJsonAsync("/auth/signup", user, token: token);
+        var response = await _client.ApiPostJsonAsync("/auth/signup", user,
+            token: TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
-        var body = await response.ReadAsJsonAsync<LoginResponse>(token);
+        var body = await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(body.Token));
         return new LoggedInUser(user, body.Token);
     }

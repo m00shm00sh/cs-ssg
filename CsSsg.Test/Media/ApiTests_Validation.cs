@@ -22,14 +22,13 @@ public partial class ApiTests
     private async Task _assertCreateRejectedAsync(MObject contents, Failure expected)
     {
         await using var db = _contextFactory();
-        var token = CancellationToken.None;
-        var (_, user) = await _nextUserAsync(db, token);
+        var (_, user) = await _nextUserAsync(db);
         var uid = user.RequireUid();
         var slug = $"invalid-{_nextFileId}.a";
 
-        var result = await db.CreateNewMediaAsync(uid, slug, contents, token);
+        var result = await db.CreateNewMediaAsync(uid, slug, contents, TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "create-media", expected);
-        Assert.False(await db.Media.AnyAsync(m => m.Slug == slug, token));
+        Assert.False(await db.Media.AnyAsync(m => m.Slug == slug, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -64,32 +63,35 @@ public partial class ApiTests
     public async Task TestUpdateMedia_RejectsInvalidMetadataWithoutAddingRevision()
     {
         await using var db = _contextFactory();
-        var token = CancellationToken.None;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var (_, user) = await _nextUserAsync(db, token);
+        var (_, user) = await _nextUserAsync(db);
         var uid = user.RequireUid();
 
         await using var stream = new RepeatingByteStream(1, 1);
         var file = _makeMediaObject("a/a", stream);
         var name = $"validation{_nextFileId}.a";
         var created = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(db), _cache, rLogger, token);
+            new StorageConnections(db), _cache, rLogger, TestContext.Current.CancellationToken);
         var slug = created.RequireSuccess(_logger, "create-media");
-        var mediaId = await db.Media.Where(m => m.Slug == slug).Select(m => m.Id).SingleAsync(token);
+        var mediaId = await db.Media.Where(m => m.Slug == slug).Select(m => m.Id).SingleAsync(
+            TestContext.Current.CancellationToken);
         var cToken = new RepositoryExtensions.ConcurrencyToken();
 
-        var updateResult = await db.UpdateMediaObjectAsync(uid, slug, new MObject("", ":inline:", 1), cToken, token);
+        var updateResult = await db.UpdateMediaObjectAsync(uid, slug, new MObject("", ":inline:", 1), cToken,
+            TestContext.Current.CancellationToken);
         Failure? got = null;
         updateResult.IfSome(f => got = f);
         Assert.Equal(Failure.Conflict, got);
-        Assert.Equal(1, await db.MediaRevisions.CountAsync(r => r.MediaId == mediaId, token));
+        Assert.Equal(1, await db.MediaRevisions.CountAsync(r => r.MediaId == mediaId,
+            TestContext.Current.CancellationToken));
 
         var oversizedResult = await db.UpdateMediaObjectAsync(uid, slug,
-            new MObject("a/a", OversizedString, 1), cToken, token);
+            new MObject("a/a", OversizedString, 1), cToken, TestContext.Current.CancellationToken);
         got = null;
         oversizedResult.IfSome(f => got = f);
         Assert.Equal(Failure.TooLong, got);
-        Assert.Equal(1, await db.MediaRevisions.CountAsync(r => r.MediaId == mediaId, token));
+        Assert.Equal(1, await db.MediaRevisions.CountAsync(r => r.MediaId == mediaId,
+            TestContext.Current.CancellationToken));
     }
 
     #endregion

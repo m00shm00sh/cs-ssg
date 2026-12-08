@@ -18,7 +18,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
 #region scaffolding
     private readonly ILogger<ApiTests> _logger;
     private readonly HttpClient _client;
-    
+
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
 
@@ -33,9 +33,9 @@ public class ApiTests : IClassFixture<PostgresFixture>
         // the logger for the test function itself, not to be confused with the logger configured for asp.net up above
         _logger = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper)).CreateLogger<ApiTests>();
     }
-    
+
     private static int _nextUserId =>  Interlocked.Increment(ref _userCounter);
-    
+
     private Request _nextDetails()
     {
         var next = _nextUserId;
@@ -55,7 +55,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var body = await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(body.Token));
     }
-    
+
     [Fact]
     public async Task TestUserSignup_PropagatesFailure()
     {
@@ -64,7 +64,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var response = await _client.ApiPostJsonAsync("/auth/signup", user, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
-    
+
     [Fact]
     public async Task TestUserSignup_ThenLogin()
     {
@@ -77,7 +77,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var body = await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(body.Token));
     }
-    
+
     [Fact]
     public async Task TestUserLogin_PropagatesFailure()
     {
@@ -86,7 +86,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var response = await _client.ApiPostJsonAsync("/auth/login", user, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
-    
+
 #endregion
 #region Delete user tests
     [Fact]
@@ -102,7 +102,7 @@ public class ApiTests : IClassFixture<PostgresFixture>
         response = await _client.ApiDeleteAsync($"/user/{user.Email}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
-    
+
     [Fact]
     public async Task TestSignup_ThenDelete()
     {
@@ -111,10 +111,11 @@ public class ApiTests : IClassFixture<PostgresFixture>
         var response = await _client.ApiPostJsonAsync("/auth/signup", user, token: TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var body = await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
-        var token = body.Token;
-        Assert.False(string.IsNullOrWhiteSpace(token));
+        var authToken = body.Token;
+        Assert.False(string.IsNullOrWhiteSpace(authToken));
         _logger.LogInformation("Delete user");
-        response = await _client.ApiDeleteWithBearerAsync($"/user/{user.Email}", token, TestContext.Current.CancellationToken);
+        response = await _client.ApiDeleteWithBearerAsync($"/user/{user.Email}", authToken,
+            TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 #endregion

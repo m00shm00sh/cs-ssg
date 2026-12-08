@@ -40,7 +40,6 @@ public class FilterTests
     public async Task TestContentAccessFilter_UsesConfiguratorCallback(string slug, AccessLevel expAccess, int whichUid,
         string[] contentTags)
     {
-        var token = CancellationToken.None;
         var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
         var ownerId = whichUid switch
         {
@@ -65,7 +64,7 @@ public class FilterTests
 
         _logger.LogInformation("Query filter");
         var filter = new ContentAccessPermissionFilter(cfLogger, _cache, null!);
-        var perms = await filter.GetPermissionsAsync(cfConfig, slug, user, token);
+        var perms = await filter.GetPermissionsAsync(cfConfig, slug, user, TestContext.Current.CancellationToken);
         perms.IfNone(() => Assert.Fail("unexpected: did not get permissions tuple"));
         var (level, gotTags, _) = perms.ToNullable()!.Value;
         Assert.Multiple(
@@ -276,7 +275,6 @@ public class FilterTests
     public async Task TestWritePermissionFilter_UsesConfiguratorCallback(object? oExistingAccessLevel, bool createUser,
         Type? expectedResult)
     {
-        var token = CancellationToken.None;
         var wfLogger = _loggerFactory.CreateLogger<WritePermissionFilter>();
         var filter = new WritePermissionFilter(wfLogger, null!);
         
@@ -289,7 +287,7 @@ public class FilterTests
         
         var existingAccessLevel = (AccessLevel?)oExistingAccessLevel;
         var result = await filter.VerifyPermissionAsync(wfConfig, existingAccessLevel,
-            "unittest.", AuthenticationExtensions.NullUser, token);
+            "unittest.", AuthenticationExtensions.NullUser, TestContext.Current.CancellationToken);
         if (expectedResult is null)
             result.IfSome(r => Assert.Fail($"expected None but got {r}"));
         else
