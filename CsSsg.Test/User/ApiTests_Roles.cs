@@ -1,0 +1,156 @@
+using Microsoft.Extensions.Logging;
+
+using CsSsg.Src.Db;
+using CsSsg.Src.Filters;
+using CsSsg.Src.Media;
+using CsSsg.Src.Post;
+using static CsSsg.Src.Post.IManageCommand;
+using static CsSsg.Src.Post.RoutingExtensions;
+using CsSsg.Src.SharedTypes;
+using CsSsg.Src.User;
+using static CsSsg.Src.User.RoutingExtensions;
+
+using CsSsg.Test.Media;
+using CsSsg.Test.Post;
+using CsSsg.Test.StreamSupport;
+
+using PostRouting = CsSsg.Src.Post.Routing;
+using MediaRouteLogger = CsSsg.Src.Media.Routing;
+using MediaRoutingBuilder = CsSsg.Test.Media.MediaRouting;
+using MObject = CsSsg.Src.Media.Object;
+
+namespace CsSsg.Test.User;
+
+public partial class ApiTests
+{
+    [Fact]
+    public void TestRoleCommand_ParsesStrictNamespaceTokensAndNormalizesTags()
+    {
+        var parsed = ReplaceUserRoles.FromAssignments([
+            new RoleAssignment("view", "T"),
+            new RoleAssignment("edit-comment", "X")
+        ]);
+        var roles = parsed.Match(command => command.Roles,
+            error => throw new InvalidOperationException(error.Message));
+        Assert.Contains((RoleNamespace.View, "t"), roles);
+        Assert.Contains((RoleNamespace.EditComment, "x"), roles);
+
+        Assert.True(ReplaceUserRoles.FromAssignments([new RoleAssignment("read", "public")]).IsLeft);
+        Assert.True(ReplaceUserRoles.FromAssignments([new RoleAssignment("write", "public")]).IsLeft);
+    }
+
+    [Fact]
+    public async Task TestAdminUsers_RoleTagGrantsAndRevokesPostAccess()
+    {
+        await using var dbContext = _contextFactory();
+        var rLogger = _loggerFactory.CreateLogger<PostRouting>();
+        var (_, ownerClaims) = await _signupUserAsync(dbContext);
+        var (readerRequest, readerClaims) = await _signupUserAsync(dbContext);
+        var (_, adminClaims) = await _signupUserAsync(dbContext);
+        var owner = ownerClaims.ToIdentity();
+        var reader = readerClaims.ToIdentity();
+        var readerUid = readerClaims.Id;
+
+        _logger.LogInformation("Create a tagged post as the owner");
+        var post = new Contents($"Hello-{Guid.NewGuid():N}", "# World");
+        var insertResult = await CsSsg.Src.Post.RoutingExtensions.DoSubmitBlogEntryCreationAsync(post,
+            ownerClaims.Id, dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var slug = insertResult.RequireSuccess(_logger, "create-post");
+        var cToken = new SharedContent.ConcurrencyToken();
+        (await DoSubmitChangeTagsForNameAsync(slug, ownerClaims.Id,
+                new SetTags(new PostTags(PostVisibility.Tags, ["T"])), cToken, dbContext, _cache, rLogger,
+                TestContext.Current.CancellationToken))
+            .RequireSuccess(_logger, "chtag");
+
+        var filter = new ContentAccessPermissionFilter(
+            _loggerFactory.CreateLogger<ContentAccessPermissionFilter>(), _cache, dbContext);
+        var config = CsSsg.Src.Post.FilterConfigurationExtensions.ContentAccessFilterConfig;
+
+        _logger.LogInformation("Reader without the role tag cannot access the post");
+        var denied = await filter.GetPermissionsAsync(config, slug, reader, TestContext.Current.CancellationToken);
+        denied.Match(p => Assert.Equal(AccessLevel.None, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_USERS));
+        var grantResult = await DoReplaceUserRolesAsync(admin, readerRequest.Email, [(RoleNamespace.View, "t")],
+            dbContext, TestContext.Current.CancellationToken);
+        Assert.True(grantResult.IsNone, $"role grant failed: {grantResult}");
+
+        _logger.LogInformation("Reader with view:t can access the post");
+        reader = await dbContext.RefreshClaimsAsync(readerUid, TestContext.Current.CancellationToken);
+        var allowed = await filter.GetPermissionsAsync(config, slug, reader, TestContext.Current.CancellationToken);
+        allowed.Match(p => Assert.Equal(AccessLevel.Read, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+
+        _logger.LogInformation("Removing view:t revokes access");
+        var revokeResult = await DoReplaceUserRolesAsync(admin, readerRequest.Email, [], dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.True(revokeResult.IsNone, $"role revoke failed: {revokeResult}");
+        reader = await dbContext.RefreshClaimsAsync(readerUid, TestContext.Current.CancellationToken);
+        var deniedAgain = await filter.GetPermissionsAsync(config, slug, reader,
+            TestContext.Current.CancellationToken);
+        deniedAgain.Match(p => Assert.Equal(AccessLevel.None, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+    }
+
+    [Fact]
+    public async Task TestAdminUsers_RoleTagGrantsAndRevokesMediaAccess()
+    {
+        await using var dbContext = _contextFactory();
+        var mediaRouting = new MediaRoutingBuilder(_loggerFactory).Shared;
+        var rLogger = _loggerFactory.CreateLogger<MediaRouteLogger>();
+        var (_, ownerClaims) = await _signupUserAsync(dbContext);
+        var (readerRequest, readerClaims) = await _signupUserAsync(dbContext);
+        var (_, adminClaims) = await _signupUserAsync(dbContext);
+        var owner = ownerClaims.ToIdentity();
+        var reader = readerClaims.ToIdentity();
+        var readerUid = readerClaims.Id;
+
+        _logger.LogInformation("Create a tagged medium as the owner");
+        await using var stream = new RepeatingByteStream(1, 1);
+        var file = new MObject("xxx/aaa", ":inline:", stream.DeclaredLength);
+        var name = $"smiley{Guid.NewGuid():N}.png";
+        var createResult = await mediaRouting.DoSubmitMediaCreationAsync(name, file, stream, owner,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+        var slug = createResult.RequireSuccess(_logger, "create-media");
+        var cToken = new SharedContent.ConcurrencyToken();
+        (await mediaRouting.DoSubmitChangeTagsForNameAsync(slug, ownerClaims.Id,
+                new SetTags(new PostTags(PostVisibility.Tags, ["T"])), cToken, dbContext, _cache, rLogger,
+                TestContext.Current.CancellationToken))
+            .RequireSuccess(_logger, "chtag");
+
+        var filter = new ContentAccessPermissionFilter(
+            _loggerFactory.CreateLogger<ContentAccessPermissionFilter>(), _cache, dbContext);
+        var config = CsSsg.Src.Media.FilterConfigurationExtensions.ContentAccessFilterConfig;
+
+        _logger.LogInformation("Reader without the role tag cannot access the medium");
+        var denied = await filter.GetPermissionsAsync(config, slug, reader, TestContext.Current.CancellationToken);
+        denied.Match(p => Assert.Equal(AccessLevel.None, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_USERS));
+        var grantResult = await DoReplaceUserRolesAsync(admin, readerRequest.Email, [(RoleNamespace.View, "t")],
+            dbContext, TestContext.Current.CancellationToken);
+        Assert.True(grantResult.IsNone, $"role grant failed: {grantResult}");
+
+        _logger.LogInformation("Reader with view:t can access the medium");
+        reader = await dbContext.RefreshClaimsAsync(readerUid, TestContext.Current.CancellationToken);
+        var allowed = await filter.GetPermissionsAsync(config, slug, reader, TestContext.Current.CancellationToken);
+        allowed.Match(p => Assert.Equal(AccessLevel.Read, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+
+        _logger.LogInformation("Removing view:t revokes access");
+        var revokeResult = await DoReplaceUserRolesAsync(admin, readerRequest.Email, [], dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.True(revokeResult.IsNone, $"role revoke failed: {revokeResult}");
+        reader = await dbContext.RefreshClaimsAsync(readerUid, TestContext.Current.CancellationToken);
+        var deniedAgain = await filter.GetPermissionsAsync(config, slug, reader,
+            TestContext.Current.CancellationToken);
+        deniedAgain.Match(p => Assert.Equal(AccessLevel.None, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+    }
+}

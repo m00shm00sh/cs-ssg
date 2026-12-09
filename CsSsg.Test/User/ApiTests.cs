@@ -13,11 +13,12 @@ using CsSsg.Test.Fixtures;
 
 namespace CsSsg.Test.User;
 
-public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
 #region scaffolding
     private readonly Func<AppDbContext> _contextFactory;
     private readonly PasswordHasherRegistry _passwordSvc;
+    private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ApiTests> _logger;
     private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
@@ -26,11 +27,11 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
     public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)
     {
-        var loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
-        fixture.DbContextOptionsBuilder.UseLoggerFactory(loggerFactory);
+        _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
+        fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
         _contextFactory = fixture.CreateContext;
         _passwordSvc = hashingFixture.PasswordSvc;
-        _logger = loggerFactory.CreateLogger<ApiTests>();
+        _logger = _loggerFactory.CreateLogger<ApiTests>();
     }
     
     private static int _nextUserId =>  Interlocked.Increment(ref _userCounter);

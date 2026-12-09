@@ -123,69 +123,6 @@ public partial class ApiTests
         }
     }
 
-    [Fact]
-    public async Task TestAdminContent_CanListAnotherUsersPrivatePosts()
-    {
-        var (target, targetToken) = await _nextSignedUpUserAsync();
-        var admin = await _nextSignedUpUserAsync();
-
-        _logger.LogInformation("Create a private post as the target user");
-        var post = new Contents($"Hello {_nextPostId}", "# World");
-        var response = await _client.ApiPostJsonWithBearerAsync("/blog", targetToken, post,
-            token: TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-        var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
-
-        admin = await _grantRoleAndReloginAsync(admin,
-            (RoleNamespace.Special, CsSsg.Test.User.AdminRoleTestSupport.TAG_ADMIN_CONTENT));
-
-        _logger.LogInformation("Fetch target user's listing as admin-content");
-        response = await _client.ApiGetWithOptionsAsync(
-            "/blog?user=" + WebUtility.UrlEncode(target.Email),
-            new GetOptions { Bearer = admin.Bearer }, token: TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-        var listing = await response.ReadAsJsonAsync<List<Entry>>(TestContext.Current.CancellationToken);
-        var entry = Assert.Single(listing!, e => e.Slug == slugName);
-        Assert.Equal(AccessLevel.FullControl, entry.AccessLevel);
-    }
-
-    [Fact]
-    public async Task TestRoleChange_InvalidatesTargetTokenForContentEndpoint()
-    {
-        var (target, targetToken) = await _nextSignedUpUserAsync();
-        var admin = await _nextSignedUpUserAsync();
-
-        var post = new Contents($"Hello {_nextPostId}", "# World");
-        var response = await _client.ApiPostJsonWithBearerAsync("/blog", targetToken, post,
-            token: TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-        var slugName = await response.ReadAsJsonAsync<string>(TestContext.Current.CancellationToken);
-
-        _logger.LogInformation("Prime the content access cache with the target's valid token");
-        response = await _client.ApiGetWithOptionsAsync($"/blog/{slugName}",
-            new GetOptions { Bearer = targetToken }, token: TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        admin = await _grantRoleAndReloginAsync(admin,
-            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_USERS));
-        response = await _client.ApiPutJsonWithBearerAsync($"/user/{target.Email}/roles", admin.Bearer,
-            new[] { new RoleAssignment("view", "public") },
-            token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-
-        response = await _client.ApiGetWithOptionsAsync($"/blog/{slugName}",
-            new GetOptions { Bearer = targetToken }, token: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-
-        response = await _client.ApiPostJsonAsync("/auth/login", target,
-            token: TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-        targetToken = (await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken)).Token;
-        response = await _client.ApiGetWithOptionsAsync($"/blog/{slugName}",
-            new GetOptions { Bearer = targetToken }, token: TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-    }
-
     [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.Forbidden)]
     [Theory]

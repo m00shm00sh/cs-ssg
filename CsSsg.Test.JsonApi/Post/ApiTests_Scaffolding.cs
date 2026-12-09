@@ -2,12 +2,10 @@ using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
 
-using CsSsg.Src.Db;
 using CsSsg.Src.Post;
 using static CsSsg.Src.Post.IManageCommand;
 using CsSsg.Src.User;
 using Request = CsSsg.Src.User.Request;
-using Role = (CsSsg.Src.Db.RoleNamespace, string);
 
 using CsSsg.Test.Fixtures;
 using CsSsg.Test.JsonApi.Fixture;
@@ -64,20 +62,6 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var nextUserId = $"{next:00}";
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         return new Request(Email: $"{nextUserId}@test!json!post", Password: $"test{nextUserId}");
-    }
-
-    private async Task<LoggedInUser> _grantRoleAndReloginAsync(LoggedInUser user, params Role[] roles)
-    {
-        await using var db = _dbFixture.CreateContext();
-        foreach (var role in roles)
-            await CsSsg.Test.User.AdminRoleTestSupport.GrantRoleAsync(db, user.Details.Email, role,
-                TestContext.Current.CancellationToken);
-
-        var response = await _client.ApiPostJsonAsync("/auth/login", user.Details,
-            token: TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-        var body = await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
-        return user with { Bearer = body.Token };
     }
 
     private async Task _setVisibilityAsync(string bearer, string slug, PostVisibility visibility)

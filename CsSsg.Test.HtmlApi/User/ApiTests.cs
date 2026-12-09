@@ -19,7 +19,7 @@ using static CsSsg.Test.HtmlApi.Http.RequestUtils;
 
 namespace CsSsg.Test.HtmlApi.User;
 
-public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
 #region scaffolding
     private readonly ILogger<ApiTests> _logger;
