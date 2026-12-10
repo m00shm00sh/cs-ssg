@@ -12,6 +12,11 @@
 - Sign up: http://127.0.0.1:8888/user/signup
 - Log in: http://127.0.0.1:8888/user/login
 
+## Testing:
+- `dotnet test`
+- `./inspect-code.sh` (after a build/test) runs ReSharper InspectCode and writes SARIF and
+  text reports to `artifacts/inspectcode/`; only ERROR-level findings fail the run
+
 ## TODO:
 - implement non-static functionality for static content (media, styling, etc)
 - document the rest+json api
