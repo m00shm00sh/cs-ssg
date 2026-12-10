@@ -71,6 +71,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             TestContext.Current.CancellationToken);
         var slug2 = result.RequireSuccess(_logger, "create-post");
 
+        Assert.NotEqual(slug1, slug2);
+
+        // the database resolves the conflict with a version 7 UUID suffix
+        var suffix = slug2[(slug2.LastIndexOf('.') + 1)..];
+        Assert.Matches("^[0-9a-f]{32}$", suffix);
+        Assert.Equal('7', suffix[12]);
+
         var slugs = new[] { slug1, slug2 } as IEnumerable<string>;
 
         var postIds = await dbContext.Posts
@@ -83,6 +90,33 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             .Select(r => r.Id)
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, revIds.Count);
+    }
+
+    [Fact]
+    public async Task TestCreatePost_ConcurrentIdenticalSlugs_ResolveWithoutConflict()
+    {
+        await using var dbContext1 = _contextFactory();
+        await using var dbContext2 = _contextFactory();
+        var (_, user) = await _nextUserAsync(dbContext1);
+        var uid = user.RequireUid();
+
+        var post = new Contents($"Hello concurrent {_nextPostId}", "# World");
+        var token = TestContext.Current.CancellationToken;
+
+        _logger.LogInformation("Create the same slug through two database contexts");
+        var results = await Task.WhenAll(
+            dbContext1.CreateContentAsync(uid, post, token),
+            dbContext2.CreateContentAsync(uid, post, token));
+
+        var slug1 = results[0].RequireSuccess(_logger, "create-post-1").InsertedName;
+        var slug2 = results[1].RequireSuccess(_logger, "create-post-2").InsertedName;
+        Assert.NotEqual(slug1, slug2);
+
+        var storedSlugs = await dbContext1.Posts
+            .Where(p => p.Slug == slug1 || p.Slug == slug2)
+            .Select(p => p.Slug)
+            .ToListAsync(token);
+        Assert.Equal(2, storedSlugs.Count);
     }
 
     [Fact]
@@ -693,6 +727,9 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             dbContext, TestContext.Current.CancellationToken);
         var newName = manageResult.RequireSuccess(_logger, "rename");
         Assert.Contains(".", newName);
+        var suffix = newName[(newName.LastIndexOf('.') + 1)..];
+        Assert.Matches("^[0-9a-f]{32}$", suffix);
+        Assert.Equal('7', suffix[12]);
     }
 
     [Fact]

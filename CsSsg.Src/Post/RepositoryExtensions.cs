@@ -332,8 +332,9 @@ internal static partial class RepositoryExtensions
         }
 
         /// <summary>
-        /// Creates a new blog post in the database. On slug name conflict, a second attempt is made by appending
-        /// a UUID to the slug name and retrying. Constraint failure errors are propagated in the return value.
+        /// Creates a new blog post in the database. A slug conflict is resolved by a database trigger that
+        /// appends a V7 UUID; the resolved slug is read back before returning. Constraint failure errors are
+        /// propagated in the return value.
         /// </summary>
         /// <param name="userId">user id of author</param>
         /// <param name="contents">post contents</param>
@@ -352,35 +353,32 @@ internal static partial class RepositoryExtensions
 
             var insertResult = await ctx.ExecuteFailableTransactionAsync(async _ =>
             {
-                didResolveDuplicate = await DoCreateSlugInsideTransactionAsync(ctx.Posts, userId, toInsert,
-                    ctx.TryToInsertContentAsync, RepositorySupport.AddV7UuidToSlugForConflictResolution,
-                    token);
+                didResolveDuplicate = await DoCreateSlugInsideTransactionAsync(toInsert,
+                    ctx.TryToInsertContentAsync, token);
             }, token);
 
             return insertResult.ToEither(new InsertResult(toInsert.Slug, didResolveDuplicate)).Swap();
         }
 
         /// <summary>
-        /// Tries to insert a Post (with cancellation) and roll back the entity tracking on failure if desired.
+        /// Tries to insert a Post (with cancellation).
         /// </summary>
         /// <param name="post">the post to insert</param>
         /// <param name="token">async cancellation token</param>
-        /// <param name="rollbackOnFailure">if true, simulate a rollback on failure by discarding the attempt</param>
-        /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        private async Task<Option<Failure>> TryToInsertContentAsync(Src.Db.Post post, CancellationToken token,
-            bool rollbackOnFailure = false)
+        /// <returns>a <see cref="Failure"/>, if any occurred; otherwise <c>None</c> with the slug resolved</returns>
+        private async Task<Option<Failure>> TryToInsertContentAsync(Src.Db.Post post, CancellationToken token)
         {
             if (post.ContentRevisions.Count != 1)
                 throw new InvalidOperationException("an initial revision must be supplied");
-            var rowMeta = await ctx.Posts.AddAsync(post, token);
+            await ctx.Posts.AddAsync(post, token);
             var result = await ctx.TryToCommitChangesAsync(token);
-            if (result.Case != null)
+            if (result.IsNone)
             {
-                // if desired, roll back on failure so that the next call to DbContext.SaveChangesAsync doesn't try
-                // to insert the failing value again
-                if (rollbackOnFailure)
-                    rowMeta.State = EntityState.Detached;
-                return result;
+                // the slug conflict trigger may have changed the slug; read the winning value back
+                post.Slug = await ctx.Posts
+                    .Where(p => p.Id == post.Id)
+                    .Select(p => p.Slug)
+                    .SingleAsync(token);
             }
 
             // the revision insert trigger points the post at this revision and updates num_revs
@@ -441,7 +439,7 @@ internal static partial class RepositoryExtensions
         public Task<Either<Failure, string>> UpdateSlugAsync(Guid userId, string oldSlug, string newSlug,
             ConcurrencyToken cToken, CancellationToken token)
             =>  ctx.DoUpdateSlugAsync(ctx.Posts, userId, oldSlug, newSlug,
-                    RepositorySupport.AddV7UuidToSlugForConflictResolution, cToken, token);
+                    cToken, token);
 
         /// <summary>
         ///     Modifies the tags of a post.

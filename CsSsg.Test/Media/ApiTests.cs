@@ -109,6 +109,41 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         Assert.Equal(2, revIds.Count);
     }
 
+    [Fact]
+    public async Task TestCreateMedia_ResolvesInsertDuplicates_WithoutExtension_OmitsTrailingDot()
+    {
+        await using var dbContext = _contextFactory();
+        var (_, user) = await _nextUserAsync(dbContext);
+        var token = TestContext.Current.CancellationToken;
+        const string cType = "xxx/aaa";
+
+        _logger.LogInformation("Create two extensionless media entries");
+        var firstName = $"smiley{_nextFileId}";
+        await using var firstStream = new RepeatingByteStream(1, 1);
+        var firstResult = await MediaRouting.DoSubmitMediaCreationAsync(firstName,
+            _makeMediaObject(cType, firstStream), firstStream, user,
+            new StorageConnections(dbContext), token);
+        var firstSlug = firstResult.RequireSuccess(_logger, "create-media-1");
+
+        var secondName = $"smiley{_nextFileId}";
+        await using var secondStream = new RepeatingByteStream(1, 1);
+        var secondResult = await MediaRouting.DoSubmitMediaCreationAsync(secondName,
+            _makeMediaObject(cType, secondStream), secondStream, user,
+            new StorageConnections(dbContext), token);
+        var secondSlug = secondResult.RequireSuccess(_logger, "create-media-2");
+
+        _logger.LogInformation("Rename the first entry to the second entry's slug");
+        var renameResult = await MediaRouting.DoSubmitRenameForNameAsync(firstSlug, user.RequireUid(),
+            new Rename(secondSlug), new SharedContent.ConcurrencyToken(), dbContext, token);
+        var resolvedSlug = renameResult.RequireSuccess(_logger, "rename-media");
+
+        Assert.False(resolvedSlug.EndsWith('.'));
+        Assert.Equal(1, resolvedSlug.Count(c => c == '.'));
+        var suffix = resolvedSlug[(resolvedSlug.LastIndexOf('.') + 1)..];
+        Assert.Matches("^[0-9a-f]{32}$", suffix);
+        Assert.Equal('7', suffix[12]);
+    }
+
     [InlineData(-1)]
     [InlineData(2)]
     [Theory]

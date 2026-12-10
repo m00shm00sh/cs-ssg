@@ -101,16 +101,6 @@ internal static class RepositorySupport
         }
     }
 
-    internal static void AddV7UuidToSlugForConflictResolution(Db.Post post)
-    {
-        var uuid = Guid.CreateVersion7();
-        var uuidStr = $".{uuid:N}"; // hex digits, no punctuation
-        // trim slug enough to prevent DB insert string length error
-        // NOTE: this is a short string; no point in complexity of spans to remove just one alloc
-        post.Slug = post.Slug[..Math.Min(RepositoryConstants.POST_SLUG_MAXLEN - uuidStr.Length, post.Slug.Length)]
-                    + uuidStr;
-    }
-
     extension(CommentRequest commentRequest)
     {
         internal PostComment ToDbRow(Guid authorId)

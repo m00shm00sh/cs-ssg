@@ -31,11 +31,11 @@ internal static class SharedContent
     extension(AppDbContext ctx)
     {
         internal async Task<Either<Failure, string>> DoUpdateSlugAsync<TTable>(
-            DbSet<TTable> table, Guid userId, string oldSlug, string newSlug, Action<TTable> conflictRenamer,
+            DbSet<TTable> table, Guid userId, string oldSlug, string newSlug,
             ConcurrencyToken cToken, CancellationToken token)
-            where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion
+            where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion, IIdTable
         {
-            var slugConflict = false;
+            var resolvedSlug = newSlug;
             var updateResult = await ctx.ExecuteFailableTransactionAsync(async ct =>
             {
                 var row = await table
@@ -49,33 +49,14 @@ internal static class SharedContent
 
                 row.Slug = newSlug;
                 if ((await ctx.TryToCommitChangesAsync(ct)).ToNullable() is { } failure)
-                {
-                    slugConflict = failure == Failure.Conflict;
                     throw new FailureException(failure);
-                }
-            }, token);
-            // same retry-with-uuid logic as with CreateContentAsync, but for update
-            if (updateResult.ToNullable() != Failure.Conflict || !slugConflict)
-                return updateResult.ToEither(newSlug).Swap();
 
-            // the unique violation rolled the first transaction back; start a clean second attempt
-            ctx.ChangeTracker.Clear();
-            var resolvedSlug = newSlug;
-            updateResult = await ctx.ExecuteFailableTransactionAsync(async ct =>
-            {
-                var row = await table
-                    .Where(p => p.Slug == oldSlug)
-                    .ForUpdate()
-                    .SingleOrDefaultAsync(ct);
-                if (row is null)
-                    throw new FailureException(Failure.NotFound);
-                if (row.PVer != cToken.Value)
-                    throw new FailureException(Failure.Conflict);
-
-                conflictRenamer(row);
-                resolvedSlug = row.Slug;
-                if ((await ctx.TryToCommitChangesAsync(ct)).ToNullable() is { } failure)
-                    throw new FailureException(failure);
+                // the database's slug trigger may have appended a V7 UUID; read the final value back
+                resolvedSlug = await table
+                    .Where(p => p.Id == row.Id)
+                    .Select(p => p.Slug)
+                    .SingleAsync(ct);
+                ctx.ChangeTracker.Clear();
             }, token);
             return updateResult.ToEither(resolvedSlug).Swap();
         }
@@ -164,45 +145,18 @@ internal static class SharedContent
         }
     }
 
+    /// <summary>
+    /// Inserts a content row, letting the database resolve a conflicting slug.
+    /// </summary>
+    /// <returns><c>true</c> if the database changed the requested slug</returns>
     internal static async Task<bool> DoCreateSlugInsideTransactionAsync<TTable>(
-        DbSet<TTable> table, Guid authorId, TTable toInsert,
-        Func<TTable, CancellationToken, bool, Task<Option<Failure>>> attemptInsert, Action<TTable> conflictRenamer,
+        TTable toInsert, Func<TTable, CancellationToken, Task<Option<Failure>>> attemptInsert,
         CancellationToken token)
         where TTable : class, IHasAuthorAndSlug
     {
-        var insertResult = await attemptInsert(toInsert, token, /* rollBackOnFailure */ true);
-        var retryWithUuid = insertResult.Match(
-            failCode =>
-                failCode switch
-                {
-                    Failure.Conflict => true,
-                    _ => false
-                },
-            () => false
-        );
-
-        if (!retryWithUuid)
-        {
-            insertResult.IfSome(f => throw new FailureException(f));
-            return false;
-        }
-
-        conflictRenamer(toInsert);
-        insertResult = await attemptInsert(toInsert, token, /* rollBackOnFailure */ false);
-        insertResult.IfSome(failCode =>
-            {
-                var exceptionMessage = failCode switch
-                {
-                    Failure.Conflict =>
-                        "We have a UNIQUE conflict after appending a V7 UUID. This should not happen.",
-                    Failure.TooLong =>
-                        "We have a string length conflict after appending a UUID. This should not happen.",
-                    _ => null
-                };
-                if (exceptionMessage != null)
-                    throw new InvalidOperationException(exceptionMessage);
-            }
-        );
-        return true;
+        var requestedSlug = toInsert.Slug;
+        var insertResult = await attemptInsert(toInsert, token);
+        insertResult.IfSome(f => throw new FailureException(f));
+        return toInsert.Slug != requestedSlug;
     }
 }
