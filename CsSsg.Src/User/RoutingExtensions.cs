@@ -87,6 +87,6 @@ internal static class RoutingExtensions
     public static Task<Option<Failure>> DoReplaceUserRolesAsync(ClaimsPrincipal auth, string targetEmail,
         IReadOnlyCollection<(RoleNamespace, string)> roles, AppDbContext dbRepo, CancellationToken token)
         => auth.HasAdminUsersPermission()
-            ? dbRepo.ReplaceUserRolesAsync(targetEmail, roles, token)
+            ? dbRepo.ReplaceUserRolesAsync(targetEmail, roles, auth.RequireUid(), token)
             : Task.FromResult<Option<Failure>>(Failure.NotPermitted);
 }

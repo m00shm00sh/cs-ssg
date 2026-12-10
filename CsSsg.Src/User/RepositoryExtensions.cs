@@ -44,12 +44,16 @@ internal static class RepositoryExtensions
             row.PVer = 1;
             var result = await ctx.ExecuteFailableTransactionAsync(async ct =>
             {
-                // seeding the default roles is part of creating the user, not a permission change; without this
-                // flag the role trigger would advance the initial pver from 1 to 2
+                // seeding the default roles is part of creating the user, not a permission change; without these
+                // flags the role triggers would advance pver to 2 and record one revision per inserted role
                 await ctx.SetTransactionConfigAsync("cs_sg.suppress_role_pver_bump", "on", ct);
+                await ctx.SetTransactionConfigAsync("cs_sg.suppress_role_history", "on", ct);
                 await ctx.Users.AddAsync(row, ct);
                 if ((await ctx.TryToCommitChangesAsync(ct)).ToNullable() is { } failure)
                     throw new FailureException(failure);
+
+                await ctx.Database.ExecuteSqlAsync(
+                    $"SELECT csssg_seed_user_role_history({row.Id}, NULL)", ct);
             }, token);
             var claims = new UserClaims(row.Id, row.Tags.Select(r => (r.Namespace, r.Tag)).ToList(), row.PVer);
             return result.ToEither(claims).Swap();
@@ -148,9 +152,21 @@ internal static class RepositoryExtensions
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
         public Task<Option<Failure>> SetUserRolesAsync(Guid userId, IReadOnlyCollection<Role> roles,
             CancellationToken token)
+            => ctx.SetUserRolesAsync(userId, roles, actorId: null, token);
+
+        /// <summary>
+        /// Replaces all roles of a user and records the acting user in the role revision history.
+        /// </summary>
+        /// <param name="userId">user id whose roles will be replaced</param>
+        /// <param name="roles">complete desired role set</param>
+        /// <param name="actorId">user id of the admin performing the change, if any</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+        public Task<Option<Failure>> SetUserRolesAsync(Guid userId, IReadOnlyCollection<Role> roles,
+            Guid? actorId, CancellationToken token)
             => ctx.ExecuteFailableTransactionAsync(async ct =>
             {
-                var result = await ctx._replaceUserRolesInDatabaseAsync(userId, roles, ct);
+                var result = await ctx._replaceUserRolesInDatabaseAsync(userId, roles, actorId, ct);
                 result.IfSome(failure => throw new FailureException(failure));
             }, token);
 
@@ -159,15 +175,17 @@ internal static class RepositoryExtensions
         /// Must be called inside an existing transaction.
         /// </summary>
         private async Task<Option<Failure>> _replaceUserRolesInDatabaseAsync(Guid userId,
-            IReadOnlyCollection<Role> roles, CancellationToken token)
+            IReadOnlyCollection<Role> roles, Guid? actorId, CancellationToken token)
         {
             var normalized = roles.Select(RoleTokens.Normalize).Distinct().ToArray();
             var namespaces = normalized.Select(role => _toDbRoleNamespace(role.Item1)).ToArray();
             var tags = normalized.Select(role => role.Item2).ToArray();
             var conn = await ctx.GetPostgresConnectionAsync(token);
             await using var cmd = new NpgsqlCommand(
-                "SELECT csssg_replace_user_roles(@user_id, @namespaces, @tags)", conn);
+                "SELECT csssg_replace_user_roles(@user_id, @actor, @namespaces, @tags)", conn);
             cmd.Parameters.AddWithValue("user_id", userId);
+            cmd.Parameters.AddWithValue("actor", NpgsqlDbType.Uuid,
+                actorId is { } id ? id : DBNull.Value);
             cmd.Parameters.AddWithValue("namespaces",
                 NpgsqlDbType.Array | NpgsqlDbType.Text, namespaces);
             cmd.Parameters.AddWithValue("tags", NpgsqlDbType.Array | NpgsqlDbType.Text, tags);
@@ -199,10 +217,11 @@ internal static class RepositoryExtensions
         /// </summary>
         /// <param name="targetEmail">email of the user whose roles will be replaced</param>
         /// <param name="desiredRoles">new non-admin roles</param>
+        /// <param name="actorId">user id of the admin performing the change</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
         public Task<Option<Failure>> ReplaceUserRolesAsync(string targetEmail,
-            IReadOnlyCollection<Role> desiredRoles, CancellationToken token)
+            IReadOnlyCollection<Role> desiredRoles, Guid actorId, CancellationToken token)
             => ctx.ExecuteFailableTransactionAsync(async ct =>
             {
                 var row = await ctx.Users
@@ -220,7 +239,7 @@ internal static class RepositoryExtensions
                         .Select(RoleTokens.Normalize)
                         .Where(role => !IsAdminRole(role)))
                     .ToHashSet();
-                var result = await ctx._replaceUserRolesInDatabaseAsync(row.Id, finalRoles, ct);
+                var result = await ctx._replaceUserRolesInDatabaseAsync(row.Id, finalRoles, actorId, ct);
                 result.IfSome(failure => throw new FailureException(failure));
             }, token);
 

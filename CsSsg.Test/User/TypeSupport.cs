@@ -33,7 +33,7 @@ internal static class TypeSupport
             var uid = user.RequireUid();
             var current = (await db.FindEntryForUserAsync(uid, token))
                 .Match(e => e.Roles, () => throw new InvalidOperationException("user disappeared"));
-            var result = await db.SetUserRolesAsync(uid, [.. current, .. roles], token);
+            var result = await db.SetUserRolesAsync(uid, [.. current, .. roles], uid, token);
             Assert.True(result.IsNone, $"failed to set roles: {result}");
 
             var entry = (await db.FindEntryForUserAsync(uid, token))

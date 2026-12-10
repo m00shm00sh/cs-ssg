@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using CsSsg.Src.Db;
@@ -150,5 +151,43 @@ public partial class ApiTests
             TestContext.Current.CancellationToken);
         deniedAgain.Match(p => Assert.Equal(AccessLevel.None, p.Item1),
             () => Assert.Fail("expected permissions but got none"));
+    }
+
+    [Fact]
+    public async Task TestAdminUsers_RoleHistoryRecordsInitialAndAdminRevisions()
+    {
+        await using var dbContext = _contextFactory();
+        var (_, adminClaims) = await _signupUserAsync(dbContext);
+        var (targetRequest, targetClaims) = await _signupUserAsync(dbContext);
+
+        var initial = await dbContext.UserRoleHistories.AsNoTracking()
+            .Where(h => h.UserId == targetClaims.Id)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Multiple(
+            () => Assert.Equal(1, initial.RevisionNumber),
+            () => Assert.Null(initial.AuthorId));
+
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryConstants.TAG_ADMIN_USERS));
+        var updateResult = await DoReplaceUserRolesAsync(admin, targetRequest.Email,
+            [(RoleNamespace.View, "history")], dbContext, TestContext.Current.CancellationToken);
+        Assert.True(updateResult.IsNone, $"role update failed: {updateResult}");
+
+        var history = await dbContext.UserRoleHistories.AsNoTracking()
+            .Where(h => h.UserId == targetClaims.Id)
+            .OrderByDescending(h => h.RevisionNumber)
+            .Select(h => new
+            {
+                h.AuthorId,
+                h.RevisionNumber,
+                Items = h.Items.Select(i => new { i.Namespace, i.Tag }).ToList()
+            })
+            .FirstAsync(TestContext.Current.CancellationToken);
+        Assert.Multiple(
+            () => Assert.Equal(2, history.RevisionNumber),
+            () => Assert.Equal(adminClaims.Id, history.AuthorId),
+            () => Assert.Contains((RoleNamespace.View, "history"),
+                history.Items.Select(i => (i.Namespace, i.Tag))));
     }
 }

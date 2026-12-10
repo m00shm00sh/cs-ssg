@@ -40,6 +40,10 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<UserRole> UserRoles { get; set; }
 
+    public virtual DbSet<UserRoleHistory> UserRoleHistories { get; set; }
+
+    public virtual DbSet<UserRoleHistoryItem> UserRoleHistoryItems { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder
