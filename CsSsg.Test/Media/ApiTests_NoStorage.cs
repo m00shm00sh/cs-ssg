@@ -28,7 +28,7 @@ public partial class ApiTests
         var slug = Entry.SlugifyFilename(name);
 
         var result = await MediaRoutingNoStorage.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
 
         Assert.True(result.IsLeft);
         result.IfLeft(f => Assert.Equal(Failure.NoHandler, f));
@@ -49,7 +49,7 @@ public partial class ApiTests
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var createResult = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
         var slug = createResult.RequireSuccess(_logger, "create-media");
         var cToken = new SharedContent.ConcurrencyToken();
 
@@ -57,14 +57,14 @@ public partial class ApiTests
         await using var stream2 = new RepeatingByteStream(2, 2);
         var newFile = _makeMediaObject("xxx/bbb", stream2);
         var updateResult = await MediaRoutingNoStorage.DoSubmitMediaEditForNameAsync(slug, user, newFile, stream2,
-            false, cToken, new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            false, cToken, new StorageConnections(dbContext), TestContext.Current.CancellationToken);
 
         Assert.True(updateResult.IsSome);
         updateResult.IfSome(f => Assert.Equal(Failure.NoHandler, f));
 
         _logger.LogInformation("Verify original media is unchanged");
         var fetchResult = (await MediaRouting.DoGetMediaForNameAsync(slug, cToken,
-            new StorageConnections(dbContext), _cache,
+            new StorageConnections(dbContext),
                 TestContext.Current.CancellationToken)).RequireSuccess(_logger, "fetch-media");
         await using var gotStream = fetchResult.Item2;
         var gotData = await gotStream.SaveToArrayAsync(TestContext.Current.CancellationToken);
@@ -87,7 +87,7 @@ public partial class ApiTests
         var file = _makeMediaObject(cType, stream);
         var name = $"smiley{_nextFileId}.png";
         var createResult = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
         var slug = createResult.RequireSuccess(_logger, "create-media");
         var cToken = new SharedContent.ConcurrencyToken();
         var mediaId = await dbContext.Media
@@ -97,7 +97,7 @@ public partial class ApiTests
 
         _logger.LogInformation("Delete media without storage handler");
         var deleteResult = await MediaRoutingNoStorage.DoDeleteMediumAsync(slug, false, uid, cToken,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
 
         Assert.True(deleteResult.IsSome);
         deleteResult.IfSome(f => Assert.Equal(Failure.NoHandler, f));
@@ -110,7 +110,7 @@ public partial class ApiTests
         Assert.Equal(mediaId, gotMediaId);
 
         var fetchResult = (await MediaRouting.DoGetMediaForNameAsync(slug, cToken,
-            new StorageConnections(dbContext), _cache,
+            new StorageConnections(dbContext),
                 TestContext.Current.CancellationToken)).RequireSuccess(_logger, "fetch-media");
         Assert.Equal(cType, fetchResult.Item1.ContentType);
     }
@@ -127,13 +127,13 @@ public partial class ApiTests
         var file = _makeMediaObject("xxx/aaa", stream);
         var name = $"smiley{_nextFileId}.png";
         var createResult = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
         var slug = createResult.RequireSuccess(_logger, "create-media");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Get media without storage handler");
         var fetchResult = await MediaRoutingNoStorage.DoGetMediaForNameAsync(slug, cToken,
-            new StorageConnections(dbContext), _cache, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
 
         Assert.True(fetchResult.IsLeft);
         fetchResult.IfLeft(f => Assert.Equal(Failure.NoHandler, f));

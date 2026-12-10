@@ -41,7 +41,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-post");
 
@@ -64,10 +64,10 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug1 = result.RequireSuccess(_logger, "create-post");
-        result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug2 = result.RequireSuccess(_logger, "create-post");
 
@@ -95,13 +95,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
 
         _logger.LogInformation("Fetch entry");
         var cToken = new SharedContent.ConcurrencyToken();
-        var entry = await DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext, _cache,
+        var entry = await PostRouting.DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext,
             TestContext.Current.CancellationToken);
         entry.IfLeft(f => Assert.Fail($"failed to fetch: {f}"));
     }
@@ -118,13 +118,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
 
         _logger.LogInformation("Attempt to fetch invalid revision");
         var cToken = new SharedContent.ConcurrencyToken();
-        var entry = await FetchMarkdownAsync(inserted, cToken, dbContext, _cache,
+        var entry = await PostRouting.FetchMarkdownAsync(inserted, cToken, dbContext,
             TestContext.Current.CancellationToken, revNum);
         entry.IfRight(_ => Assert.Fail("expected to fail"));
     }
@@ -140,14 +140,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
 
         _logger.LogInformation("Fetch listing");
         var utcNow = DateTime.UtcNow;
-        var entryItr = await DoGetAllAvailableBlogEntriesAsync(user, flag_User, 2, utcNow,
-            dbContext, _cache, TestContext.Current.CancellationToken);
+        var entryItr = await PostRouting.DoGetAllAvailableBlogEntriesAsync(user, flag_User, 2, utcNow,
+            dbContext, TestContext.Current.CancellationToken);
         var entries = entryItr.ToList();
         Assert.Single(entries);
         var entry = entries.First();
@@ -169,14 +169,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         result.RequireSuccess(_logger, "create-post");
 
         _logger.LogInformation("Fetch public listing");
         var utcNow = DateTime.UtcNow;
         var entryTitles =
-            (await DoGetAllAvailableBlogEntriesAsync(nullUser, flag_User, 1, utcNow, dbContext, _cache,
+            (await PostRouting.DoGetAllAvailableBlogEntriesAsync(nullUser, flag_User, 1, utcNow, dbContext,
                 TestContext.Current.CancellationToken))
             .Select(entry => entry.LatestTitle);
         Assert.DoesNotContain(post.Title, entryTitles);
@@ -197,7 +197,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             var whichUid = ((i & 2) == 0 ? user1 : user2).RequireUid();
             _logger.LogInformation("post {}: create", i);
             var post = new Contents($"Hello {_nextPostId}", "# World");
-            var result = await DoSubmitBlogEntryCreationAsync(post, whichUid, dbContext, _cache, rLogger,
+            var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, whichUid, dbContext,
                 TestContext.Current.CancellationToken);
             var slug = result.RequireSuccess(_logger, "create-post");
             var cToken = new SharedContent.ConcurrencyToken();
@@ -236,8 +236,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         await Assert.AllAsync(tab, async arg =>
         {
             // Assert.AllAsync has a `foreach () { await }` so we don't need a critical section here
-            var got = (await DoGetAllAvailableBlogEntriesAsync(arg.user, arg.flags, tab.Length, utcNow,
-                    dbContext, _cache, TestContext.Current.CancellationToken))
+            var got = (await PostRouting.DoGetAllAvailableBlogEntriesAsync(arg.user, arg.flags, tab.Length, utcNow,
+                    dbContext, TestContext.Current.CancellationToken))
                 .Select(entry => entry.Slug)
                 .Where(allSlugs.Contains);
             var exp = allSlugs.SelectIndices(arg.expIndices);
@@ -264,7 +264,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents(newTitle, "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "insert", (Failure)expFailCode);
     }
@@ -278,7 +278,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Create post");
         var post = new Contents($"hello {_nextPostId}", "world");
         var badUid = Guid.Empty;
-        var result = await DoSubmitBlogEntryCreationAsync(post, badUid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, badUid, dbContext,
             TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "create-post", Failure.NotPermitted);
     }
@@ -293,7 +293,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
 
@@ -302,7 +302,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger);
 
         _logger.LogInformation("Fetch entry");
-        var entry = await DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext, _cache,
+        var entry = await PostRouting.DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext,
             TestContext.Current.CancellationToken);
         entry.IfRight(_ => Assert.Fail("got content but shouldn't've"));
     }
@@ -316,7 +316,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     {
         await using var dbContext = _contextFactory();
         var cToken = new SharedContent.ConcurrencyToken();
-        var entry = await DoGetRenderedBlogEntryForNameAsync(IMPOSSIBLE_SLUG, cToken, dbContext, _cache,
+        var entry = await PostRouting.DoGetRenderedBlogEntryForNameAsync(IMPOSSIBLE_SLUG, cToken, dbContext,
             TestContext.Current.CancellationToken);
         entry.IfRight(_ => Assert.Fail("got content but shouldn't've"));
     }
@@ -336,15 +336,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Update post");
         var newContents = new Contents($"Goodbye {_nextPostId}", "# Planet");
-        var updateResult = await DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var updateResult = await PostRouting.DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         updateResult.IfSome(failCode => Assert.Fail($"update failed: {failCode}"));
 
         var postId = await dbContext.Posts
@@ -368,7 +368,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -376,13 +376,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Update post");
         // change not just the body but the title too to ensure the slug doesn't change on update
         var newContents = new Contents($"Goodbye {_nextPostId}", "# Planet");
-        var updateResult = await DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var updateResult = await PostRouting.DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         updateResult.IfSome(failCode => Assert.Fail($"update failed: {failCode}"));
 
         _logger.LogInformation("Fetch entry");
         // cTok only changes on permission update so no need to increment it for normal update
-        var entry = await DoGetRenderedBlogEntryForNameAsync(slug, cToken, dbContext, _cache,
+        var entry = await PostRouting.DoGetRenderedBlogEntryForNameAsync(slug, cToken, dbContext,
             TestContext.Current.CancellationToken);
         entry.Match(
             contents =>
@@ -405,7 +405,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -414,13 +414,13 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Update post");
         // change not just the body but the title too to ensure the slug doesn't change on update
         var newContents = new Contents($"Goodbye {_nextPostId}", "# Planet");
-        var updateResult = await DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var updateResult = await PostRouting.DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         updateResult.IfSome(failCode => Assert.Fail($"update failed: {failCode}"));
         var r2Lengths = (Revision: 2, Title: newContents.Title.Length, Body: newContents.Body.Length);
 
         _logger.LogInformation("Fetch revision summaries");
-        var revsResult = await DoGetRevisionsForContentAsync(slug, cToken, dbContext, _cache,
+        var revsResult = await PostRouting.DoGetRevisionsForContentAsync(slug, cToken, dbContext,
             TestContext.Current.CancellationToken);
         var revs = revsResult.RequireSuccess(_logger, "fetch-revisions");
 
@@ -432,7 +432,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Fetch revision data");
         var revContents = await AsyncEnumerable.Range(1, 2).Select(async (r, _, _) =>
-                (await FetchMarkdownAsync(slug, cToken, dbContext, _cache, TestContext.Current.CancellationToken, r))
+                (await PostRouting.FetchMarkdownAsync(slug, cToken, dbContext, TestContext.Current.CancellationToken,
+                    r))
                 .Match(c => c,
                     f => throw new InvalidOperationException($"rev {r} fetch failed: {f}")
                 ))
@@ -452,8 +453,9 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Update post");
         var newContents = new Contents($"Goodbye {_nextPostId}", "# Planet");
-        var updateResult = await DoSubmitBlogEntryEditForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, newContents, false,
-            cToken, dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var updateResult = await PostRouting.DoSubmitBlogEntryEditForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty,
+            newContents, false,
+            cToken, dbContext, TestContext.Current.CancellationToken);
         updateResult.RequireFailure(_logger, "update", Failure.NotFound);
     }
 
@@ -467,7 +469,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -477,8 +479,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Update post");
         var newContents = new Contents($"Goodbye {_nextPostId}", "# Planet");
-        var updateResult = await DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var updateResult = await PostRouting.DoSubmitBlogEntryEditForNameAsync(slug, uid, newContents, false, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         updateResult.RequireFailure(_logger, "update", Failure.Conflict);
     }
 
@@ -497,7 +499,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -506,8 +508,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         {
             Visibility = PostVisibility.Public // this contradicts defaults but is useful for verifying propagation
         };
-        var mResult = await DoGetManagePageForNameAndPermissionAsync(inserted, perms, cToken,
-            dbContext, _cache, TestContext.Current.CancellationToken);
+        var mResult = await PostRouting.DoGetManagePageForNameAndPermissionAsync(inserted, perms, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         Assert.Equal(perms, mResult.RequireSuccess(_logger, "manage").Tags);
     }
 
@@ -521,7 +523,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -530,8 +532,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         {
             Visibility = PostVisibility.Public // this contradicts defaults but is useful for verifying propagation
         };
-        var mResult = await DoGetManagePageForNameAndPermissionAsync(inserted, perms, cToken,
-            dbContext, _cache, TestContext.Current.CancellationToken);
+        var mResult = await PostRouting.DoGetManagePageForNameAndPermissionAsync(inserted, perms, cToken,
+            dbContext, TestContext.Current.CancellationToken);
 
         // reminder: revision fetch has order by descending
         var lastRev = mResult.RequireSuccess(_logger, "manage").Revisions.OfType<Revision>().First();
@@ -545,8 +547,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         await using var dbContext = _contextFactory();
         var cToken = new SharedContent.ConcurrencyToken();
         var perms = new IManageCommand.PostTags();
-        var result = await DoGetManagePageForNameAndPermissionAsync(IMPOSSIBLE_SLUG, perms, cToken,
-            dbContext, _cache, TestContext.Current.CancellationToken);
+        var result = await PostRouting.DoGetManagePageForNameAndPermissionAsync(IMPOSSIBLE_SLUG, perms, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         result.RequireFailure(_logger, "manage", Failure.NotFound);
     }
 
@@ -560,7 +562,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -569,8 +571,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger);
 
         var perms = new PostTags();
-        var manageResult = await DoGetManagePageForNameAndPermissionAsync(inserted, perms, cToken,
-            dbContext, _cache, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoGetManagePageForNameAndPermissionAsync(inserted, perms, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "manage", Failure.Conflict);
     }
 
@@ -588,7 +590,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -596,8 +598,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Rename entry");
         var newSlug = $"<Hello -{_nextPostId}>";
         var command = new IManageCommand.Rename(newSlug);
-        var manageResult = await DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "rename");
     }
 
@@ -611,7 +613,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -619,12 +621,12 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Rename entry");
         var newSlug = $"<Hello -{_nextPostId}>";
         var command = new IManageCommand.Rename(newSlug);
-        var manageResult = await DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "rename");
 
         _logger.LogInformation("Attempt to fetch old entry");
-        var entry = await DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext, _cache,
+        var entry = await PostRouting.DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext,
             TestContext.Current.CancellationToken);
         entry.IfRight(_ => Assert.Fail("fetched by old name without error"));
     }
@@ -639,7 +641,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -647,12 +649,12 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Rename entry");
         var newSlug = $"<Hello -{_nextPostId}>";
         var command = new IManageCommand.Rename(newSlug);
-        var manageResult = await DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         var renamed = manageResult.RequireSuccess(_logger, "rename");
 
         _logger.LogInformation("Fetch entry");
-        var entry = await DoGetRenderedBlogEntryForNameAsync(renamed, cToken, dbContext, _cache,
+        var entry = await PostRouting.DoGetRenderedBlogEntryForNameAsync(renamed, cToken, dbContext,
             TestContext.Current.CancellationToken);
         entry.Match(
             contents =>
@@ -674,21 +676,21 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Create second post");
         post = new Contents($"Hello {_nextPostId}", "# World");
-        insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted2 = insertResult.RequireSuccess(_logger, "create-post");
 
         _logger.LogInformation("Rename entry");
         var command = new IManageCommand.Rename(inserted2);
-        var manageResult = await DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         var newName = manageResult.RequireSuccess(_logger, "rename");
         Assert.Contains(".", newName);
     }
@@ -703,8 +705,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var newSlug = $"<Hello -{_nextPostId}>";
         var cToken = new SharedContent.ConcurrencyToken();
         var command = new IManageCommand.Rename(newSlug);
-        var manageResult = await DoSubmitRenameForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitRenameForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "rename", Failure.NotFound);
     }
 
@@ -718,7 +720,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -729,8 +731,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Attempt to rename entry");
         var newSlug = $"<Hello -{_nextPostId}>";
         var command = new Rename(newSlug);
-        var manageResult = await DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitRenameForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "rename", Failure.Conflict);
     }
 
@@ -748,15 +750,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: PostVisibility.Public));
-        var manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
     }
 
@@ -770,15 +772,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: PostVisibility.Public));
-        var manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
         cToken = cToken.Next();
 
@@ -800,22 +802,22 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: PostVisibility.Public));
-        var manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
         cToken = cToken.Next();
 
         _logger.LogInformation("Reset permissions");
         command = new SetTags(new PostTags());
-        manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
         cToken = cToken.Next();
 
@@ -833,8 +835,9 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         var cToken = new SharedContent.ConcurrencyToken();
         var command = new SetTags(new PostTags());
-        var manageResult = await DoSubmitChangeTagsForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, command,
+            cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chtag", Failure.NotFound);
     }
 
@@ -848,21 +851,21 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: PostVisibility.Public));
-        var manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
 
         _logger.LogInformation("Attempt to reset permissions");
         command = new SetTags(new PostTags());
-        manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chtag", Failure.Conflict);
     }
 
@@ -880,7 +883,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var entries = await AsyncEnumerable.Range(0, 2).Select(async (i, _, _) =>
         {
             var post = new Contents($"Hello {_nextPostId}", "# World");
-            var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+            var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
                 TestContext.Current.CancellationToken);
             var inserted = result.RequireSuccess(_logger, "create-post");
             var cToken = new SharedContent.ConcurrencyToken();
@@ -889,8 +892,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             {
                 _logger.LogInformation("Change tags");
                 var command = new SetTags(new PostTags { Tags = auxTags });
-                var manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-                    dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+                var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+                    dbContext, TestContext.Current.CancellationToken);
                 manageResult.RequireSuccess(_logger, "chtag");
             }
 
@@ -900,7 +903,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Fetch listing");
         var utcNow = DateTime.UtcNow;
         var entryTitles =
-            (await DoGetAllAvailableBlogEntriesAsync(user, flag_User, 1, utcNow, dbContext, _cache,
+            (await PostRouting.DoGetAllAvailableBlogEntriesAsync(user, flag_User, 1, utcNow, dbContext,
                 TestContext.Current.CancellationToken, auxTags))
             .Select(entry => entry.LatestTitle)
             .ToList();
@@ -922,21 +925,21 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = result.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var command = new SetTags(new PostTags(visibility: newVisibility));
-        var manageResult = await DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chtag");
 
         _logger.LogInformation("Fetch public listing");
         var utcNow = DateTime.UtcNow;
         var entryTitles =
-            (await DoGetAllAvailableBlogEntriesAsync(user, flag_UserTag, 1, utcNow, dbContext, _cache,
+            (await PostRouting.DoGetAllAvailableBlogEntriesAsync(user, flag_UserTag, 1, utcNow, dbContext,
                 TestContext.Current.CancellationToken))
             .Select(entry => entry.LatestTitle);
         if (shouldExistInListing)
@@ -960,15 +963,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change entry author");
         var command = new IManageCommand.SetAuthor(email2);
-        var manageResult = await DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chauthor");
     }
 
@@ -984,15 +987,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change entry author");
         var command = new IManageCommand.SetAuthor(email2);
-        var manageResult = await DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "chauthor");
         cToken = cToken.Next();
 
@@ -1012,8 +1015,9 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Rename entry");
         var command = new IManageCommand.SetAuthor("-");
         var cToken = new SharedContent.ConcurrencyToken();
-        var manageResult = await DoSubmitSetAuthorForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, false, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitSetAuthorForNameAsync(IMPOSSIBLE_SLUG, Guid.Empty, false, command,
+            cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chauthor", Failure.NotFound);
     }
 
@@ -1027,15 +1031,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Attempt to change entry author");
         var command = new IManageCommand.SetAuthor("-");
-        var manageResult = await DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chauthor", Failure.NotFound);
     }
 
@@ -1050,7 +1054,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -1060,8 +1064,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Attempt to change author");
         var command = new SetAuthor(u2);
-        var manageResult = await DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoSubmitSetAuthorForNameAsync(inserted, uid, false, command, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "chauthor", Failure.Conflict);
     }
 
@@ -1079,7 +1083,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -1091,8 +1095,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             .SingleAsync(TestContext.Current.CancellationToken);
 
         _logger.LogInformation("Delete post");
-        var manageResult = await DoDeleteBlogEntryAsync(inserted, false, uid, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoDeleteBlogEntryAsync(inserted, false, uid, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "delete");
 
         Assert.Equal(Guid.Empty, await dbContext.Posts
@@ -1117,16 +1121,16 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Delete post");
-        var manageResult = await DoDeleteBlogEntryAsync(inserted, false, uid, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoDeleteBlogEntryAsync(inserted, false, uid, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireSuccess(_logger, "delete");
-        var fetchResult = await DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext, _cache,
+        var fetchResult = await PostRouting.DoGetRenderedBlogEntryForNameAsync(inserted, cToken, dbContext,
             TestContext.Current.CancellationToken);
         fetchResult.IfRight(_ => Assert.Fail("fetch succeeded when it shouldn't've"));
     }
@@ -1139,8 +1143,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Delete post");
         var cToken = new SharedContent.ConcurrencyToken();
-        var manageResult = await DoDeleteBlogEntryAsync(IMPOSSIBLE_SLUG, false, Guid.Empty, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoDeleteBlogEntryAsync(IMPOSSIBLE_SLUG, false, Guid.Empty, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "delete", Failure.NotFound);
     }
 
@@ -1154,7 +1158,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var inserted = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
@@ -1163,8 +1167,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         await _changePostTagsAsync(inserted, uid, cToken, dbContext, rLogger);
 
         _logger.LogInformation("Delete post");
-        var manageResult = await DoDeleteBlogEntryAsync(inserted, false, uid, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var manageResult = await PostRouting.DoDeleteBlogEntryAsync(inserted, false, uid, cToken,
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.RequireFailure(_logger, "delete", Failure.Conflict);
     }
 
@@ -1287,7 +1291,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             return (email, userSession);
         }
 
-        static async Task<IRevision> MakePostRevision(RevisionMakerSession sess, RevisionType revT, int revIdx)
+        async Task<IRevision> MakePostRevision(RevisionMakerSession sess, RevisionType revT, int revIdx)
         {
             var (logger, dbContext, rLogger, cache) = (RevisionMakerContextForApitest<Routing>)sess.Context;
             var (user, cTokenRef) = (RevisionMakerApitestUserContext)sess.UserSession;
@@ -1299,7 +1303,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             {
                 logger.LogInformation("Create post");
                 var post = new Contents($"Hello {_nextPostId}", "# World");
-                var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, cache, rLogger,
+                var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
                     TestContext.Current.CancellationToken);
                 slugRef.Value = insertResult.RequireSuccess(logger, "create-post");
                 return new Revision
@@ -1314,14 +1318,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             {
                 case RevisionType.Content:
                     var post = new Contents($"Hello {_nextPostId}", $"# {_nextPostId}");
-                    var updateResult = await DoSubmitBlogEntryEditForNameAsync(slug, uid, post, default,
-                        cTokenRef.Value, dbContext, cache, rLogger, TestContext.Current.CancellationToken);
+                    var updateResult = await PostRouting.DoSubmitBlogEntryEditForNameAsync(slug, uid, post, default,
+                        cTokenRef.Value, dbContext, TestContext.Current.CancellationToken);
                     updateResult.RequireSuccess(logger, $"update-post r{revIdx}");
                     return new Revision { AuthorHandle = userEmail, Number = revIdx + 1 };
                 case RevisionType.Tag:
                     var tags = new PostTags { Tags = [$"r{revIdx}"] };
-                    var tagsResult = await DoSubmitChangeTagsForNameAsync(slug, uid, new SetTags(tags), cTokenRef.Value,
-                        dbContext, cache, rLogger, TestContext.Current.CancellationToken);
+                    var tagsResult = await PostRouting.DoSubmitChangeTagsForNameAsync(slug, uid, new SetTags(tags),
+                        cTokenRef.Value,
+                        dbContext, TestContext.Current.CancellationToken);
                     tagsResult.RequireSuccess(logger, $"update-tags r{revIdx}");
                     cTokenRef.Value = cTokenRef.Value.Next();
                     return new TagRevision
@@ -1334,15 +1339,15 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             throw new ArgumentOutOfRangeException(nameof(revT), revT, "unhandled case");
         }
 
-        static async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(RevisionMakerSession sess)
+        async Task<IEnumerable<IRevision>> FetchPostRevisionMetadata(RevisionMakerSession sess)
         {
             var slug = sess.SlugRef.Value;
             var (_, dbContext, _, cache) = (RevisionMakerContextForApitest<Routing>)sess.Context;
             var userSession = (RevisionMakerApitestUserContext)sess.UserSession;
             var cToken = userSession.CTokenRef.Value;
 
-            var page = await DoGetManagePageForNameAndPermissionAsync(slug, default, cToken,
-                dbContext, cache, TestContext.Current.CancellationToken);
+            var page = await PostRouting.DoGetManagePageForNameAndPermissionAsync(slug, default, cToken,
+                dbContext, TestContext.Current.CancellationToken);
             return page.Match(revisions => revisions.Revisions, f => throw new FailureException(f));
         }
 
@@ -1371,7 +1376,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-post");
 
@@ -1416,7 +1421,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             handlerCalls++;
             var cToken = c.HttpContext.RequireConcurrencyToken();
             seenTokens.Add(cToken.Value);
-            var entry = await DoGetRenderedBlogEntryForNameAsync(slug, cToken, dbContext, _cache,
+            var entry = await PostRouting.DoGetRenderedBlogEntryForNameAsync(slug, cToken, dbContext,
                 TestContext.Current.CancellationToken);
             return entry.Match<IResult>(contents => TypedResults.Ok(contents), FailureExtensions.AsResult);
         }
@@ -1452,7 +1457,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             handlerCalls++;
             var cToken = c.HttpContext.RequireConcurrencyToken();
             seenTokens.Add(cToken.Value);
-            var revisions = await DoGetRevisionsForContentAsync(slug, cToken, dbContext, _cache,
+            var revisions = await PostRouting.DoGetRevisionsForContentAsync(slug, cToken, dbContext,
                 TestContext.Current.CancellationToken);
             return revisions.Match<IResult>(r => TypedResults.Ok(r), FailureExtensions.AsResult);
         }
@@ -1476,7 +1481,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var result = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var result = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-post");
 
@@ -1501,8 +1506,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         {
             handlerCalls++;
             var cToken = c.HttpContext.RequireConcurrencyToken();
-            var stats = await DoGetManagePageForNameAndPermissionAsync(slug, new PostTags(), cToken,
-                dbContext, _cache, TestContext.Current.CancellationToken);
+            var stats = await PostRouting.DoGetManagePageForNameAndPermissionAsync(slug, new PostTags(), cToken,
+                dbContext, TestContext.Current.CancellationToken);
             return stats.Match<IResult>(s => TypedResults.Ok(s), FailureExtensions.AsResult);
         }
 

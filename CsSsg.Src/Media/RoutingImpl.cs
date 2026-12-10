@@ -19,10 +19,11 @@ using CsSsg.Src.User;
 
 namespace CsSsg.Src.Media;
 
-internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
+internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory, IFusionCache cache)
 {
     private readonly ILogger<Routing> _logger = loggerFactory.CreateLogger<Routing>();
     private readonly Resolver _resolver = new(flags, loggerFactory.CreateLogger<Resolver>());
+    private readonly IFusionCache _cache = cache;
 
     internal void AddMediaRoutes(WebApplication app, string apiPrefix)
     {
@@ -72,11 +73,11 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// </exception>
     private async Task<Results<FileStreamHttpResult, ForbidHttpResult, NotFound, Conflict, StatusCodeHttpResult>>
     InvokeDoGetMediaAsync(
-        string name, HttpContext ctx, StorageConnections conns, IFusionCache cache, CancellationToken token,
+        string name, HttpContext ctx, StorageConnections conns, CancellationToken token,
         int revision = 0)
     {
         var cToken = ctx.RequireConcurrencyToken();
-        var result = await DoGetMediaForNameAsync(name, cToken, conns, cache, token, revision);
+        var result = await DoGetMediaForNameAsync(name, cToken, conns, token, revision);
         return result.Match<Results<FileStreamHttpResult, ForbidHttpResult, NotFound, Conflict, StatusCodeHttpResult>>(
             os =>
             {
@@ -106,7 +107,6 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// </summary>
     /// <param name="slug">slug name</param>
     /// <param name="conns">request's connections</param>
-    /// <param name="cache">shared cache</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="token">async cancellation token</param>
     /// <param name="revision">optional revision number</param>
@@ -118,9 +118,9 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     ///     fetched through the resolver on every request.
     /// </remarks>
     public async Task<Either<Failure, (Object, Stream)>> DoGetMediaForNameAsync(string slug, ConcurrencyToken cToken,
-        StorageConnections conns, IFusionCache cache, CancellationToken token, int revision = 0)
+        StorageConnections conns, CancellationToken token, int revision = 0)
     {
-        var locationResult = await cache.GetOrSetAsync<Either<Failure, Object>>(
+        var locationResult = await _cache.GetOrSetAsync<Either<Failure, Object>>(
             CacheHelpers.LocationKey(slug, revision), async (ctx, _) =>
             {
                 var result = await conns.DbContext.GetObjectLocationForSlug(slug, cToken, token, revision);
@@ -161,13 +161,11 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="conns">request's connections</param>
-    /// <param name="cache">shared cache</param>
-    /// <param name="logger">routing class logger</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
     public async Task<Option<Failure>> DoSubmitMediaEditForNameAsync(
         string name, ClaimsPrincipal user, Object contents, Stream data, bool isPublic, ConcurrencyToken cToken,
-        StorageConnections conns, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        StorageConnections conns, CancellationToken token)
     {
         var repo = conns.DbContext;
 
@@ -194,7 +192,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
             switch (locResult.Case)
             {
                 case Failure f:
-                    RoutingLogging.LogSubmit_OperationFailed(logger, "saveFile", f);
+                    RoutingLogging.LogSubmit_OperationFailed(_logger, "saveFile", f);
                     return f;
                 case string loc:
                     contents = contents with { ContentLocation = loc };
@@ -204,25 +202,25 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
             switch ((await repo.UpdateMediaObjectAsync(uid, name, contents, cToken, token)).Case)
             {
                 case Failure f:
-                    RoutingLogging.LogSubmit_OperationFailed(logger, "update", f);
+                    RoutingLogging.LogSubmit_OperationFailed(_logger, "update", f);
                     var result = (await _resolver.DeleteBlobsAsync(conns, [contents.ContentLocation], token)).ToList();
                     if (result.Count != 1)
                         throw new InvalidOperationException(
                             $"unexpected: we had one blob to delete but {result.Count} were returned");
                     var delF = result.First().Item2;
                     if (delF != default)
-                        RoutingLogging.LogSubmit_OperationFailed(logger, "deleteFile", delF);
+                        RoutingLogging.LogSubmit_OperationFailed(_logger, "deleteFile", delF);
                     // retire the journal row when the compensating delete finished; failures stay for the collector
                     await repo.RemoveCompletedInflightBlobsAsync(result, token);
                     return f;
             }
 
-            RoutingLogging.LogUpdater_CommitBySlugName(logger, name);
-            RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger, "updater",
+            RoutingLogging.LogUpdater_CommitBySlugName(_logger, name);
+            RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger, "updater",
                 name, uid, isPublic);
             await Task.WhenAll(
-                _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token),
-                cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token).AsTask());
+                _clearCacheEntriesAsync(new InsertResult(name, false), token),
+                _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token).AsTask());
             return Option<Failure>.None;
         }
         finally
@@ -241,15 +239,13 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="data">file data stream</param>
     /// <param name="user">author identity</param>
     /// <param name="conns">request's connections</param>
-    /// <param name="cache">shared cache</param>
-    /// <param name="logger">routing class logger</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>the result of creating, <see cref="Either"/> <see cref="Failure"/> or inserted slug name</returns>
     /// <remarks>
     ///     This function slugifies the filename parameter. There is no need to supply a pre-slugified name.
     /// </remarks>
     public async Task<Either<Failure, string>> DoSubmitMediaCreationAsync(string filename, Object mEntry, Stream data,
-        ClaimsPrincipal user, StorageConnections conns, IFusionCache cache, ILogger<Routing> logger,
+        ClaimsPrincipal user, StorageConnections conns,
         CancellationToken token)
     {
         var repo = conns.DbContext;
@@ -273,14 +269,14 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
             mEntry = mEntry with { Size = contentLength };
 
             filename = SlugifyFilename(filename);
-            RoutingLogging.LogSubmitNew_ForNameWithUidAndPublic(logger, filename, uid);
+            RoutingLogging.LogSubmitNew_ForNameWithUidAndPublic(_logger, filename, uid);
 
             var locResult = await _resolver.SaveBlobAsync(conns,
                 new BlobStoreRequest(contentLength, mEntry.ContentType), data, token);
             switch (locResult.Case)
             {
                 case Failure f:
-                    RoutingLogging.LogSubmit_OperationFailed(logger, "saveFile", f);
+                    RoutingLogging.LogSubmit_OperationFailed(_logger, "saveFile", f);
                     return f;
                 case string loc:
                     mEntry = mEntry with { ContentLocation = loc };
@@ -288,7 +284,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
             }
 
             var insertStatus = await repo.CreateNewMediaAsync(uid, filename, mEntry, token);
-            RoutingLogging.LogSubmitNew_InsertResultByStatus(logger, insertStatus);
+            RoutingLogging.LogSubmitNew_InsertResultByStatus(_logger, insertStatus);
             var insertResult = default(InsertResult);
 
             switch (insertStatus.Case)
@@ -303,15 +299,15 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
                             $"unexpected: we had one blob to delete but {result.Count} were returned");
                     var delF = result.First().Item2;
                     if (delF != default)
-                        RoutingLogging.LogSubmit_OperationFailed(logger, "deleteFile", delF);
+                        RoutingLogging.LogSubmit_OperationFailed(_logger, "deleteFile", delF);
                     // retire the journal row when the compensating delete finished; failures stay for the collector
                     await repo.RemoveCompletedInflightBlobsAsync(result, token);
                     return f;
             }
 
-            await _clearCacheEntriesAsync(cache, logger, insertResult, token);
+            await _clearCacheEntriesAsync(insertResult, token);
             if (!insertResult.DidDuplicateResolution)
-                await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache,
+                await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
                     ContentAccessFilterConfig, "insert", insertResult.InsertedName, token);
             // we don't invalidate the listing caches because the insert won't cause the cached snapshot to become invalid
             // (unlike temporal or permissions update)
@@ -332,15 +328,14 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="tags">medium's current permission tags (to be supplied by caller)</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="repo">request's database context</param>
-    /// <param name="cache">shared cache</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>the <see cref="Stats"/> for the post referenced by slug</returns>
     /// <exception cref="InvalidOperationException">if there was an internal error due to missing middleware filtering</exception>
-    public static async Task<Either<Failure, Stats>> DoGetManagePageForNameAndPermissionAsync(
+    public async Task<Either<Failure, Stats>> DoGetManagePageForNameAndPermissionAsync(
         string name, IManageCommand.PostTags tags, ConcurrencyToken cToken,
-        AppDbContext repo, IFusionCache cache, CancellationToken token)
+        AppDbContext repo, CancellationToken token)
     {
-        var xmeta = await cache.GetOrSetAsync(CacheHelpers.RevisionsKey(name),
+        var xmeta = await _cache.GetOrSetAsync(CacheHelpers.RevisionsKey(name),
             _ => repo.GetMetadataForMediaAsync(name, token, expandRevisions: true),
             token: token);
         if (xmeta is null)
@@ -365,28 +360,26 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="renameCommand">rename destination details</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="repo">request's database context</param>
-    /// <param name="cache">shared cache</param>
-    /// <param name="logger">routing class logger</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>
     ///     the result of renaming with duplicate slug resolution,
     ///     <see cref="Either"/> <see cref="Failure"/> or new slug name
     /// </returns>
-    public static async Task<Either<Failure, string>> DoSubmitRenameForNameAsync(
+    public async Task<Either<Failure, string>> DoSubmitRenameForNameAsync(
         string name, Guid uid, IManageCommand.Rename renameCommand, ConcurrencyToken cToken,
-        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        AppDbContext repo, CancellationToken token)
     {
         var newSlug = SlugifyFilename(renameCommand.RenameTo);
-        RoutingLogging.LogSubmitManage_RenameBySlug(logger, name, uid, newSlug);
+        RoutingLogging.LogSubmitManage_RenameBySlug(_logger, name, uid, newSlug);
         var renameResult = await repo.RenameMediaSlugAsync(uid, name, newSlug, cToken, token);
-        RoutingLogging.LogSubmitManage_RenameResultByStatus(logger, renameResult);
+        RoutingLogging.LogSubmitManage_RenameResultByStatus(_logger, renameResult);
 
         if (renameResult.IsRight)
             // invalidate cache entries related to old name
             await Task.WhenAll(
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache,
+                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                         ContentAccessFilterConfig, "manager:rename", token),
-                    _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token));
+                    _clearCacheEntriesAsync(new InsertResult(name, false), token));
         return renameResult;
     }
 
@@ -398,32 +391,30 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="tagsCommand">new permissions</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="repo">request's database context</param>
-    /// <param name="cache">shared cache</param>
-    /// <param name="logger">routing class logger</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
     public async Task<Option<Failure>> DoSubmitChangeTagsForNameAsync(
         string name, Guid uid, IManageCommand.SetTags tagsCommand, ConcurrencyToken cToken,
-        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        AppDbContext repo, CancellationToken token)
     {
         var newTags = tagsCommand.Tags;
         if (newTags.Visibility == IManageCommand.PostVisibility.Public)
             throw new ArgumentOutOfRangeException(nameof(tagsCommand), "invalid: media && visibility=public");
-        RoutingLogging.LogSubmitManage_ChangeTagsBySlug(logger, name, uid, newTags);
+        RoutingLogging.LogSubmitManage_ChangeTagsBySlug(_logger, name, uid, newTags);
         var changeTagsResult = await repo.UpdateMediaTagsAsync(uid, name, newTags, cToken, token);
-        RoutingLogging.LogSubmitManage_ChangeTagsResultByStatus(logger, changeTagsResult);
+        RoutingLogging.LogSubmitManage_ChangeTagsResultByStatus(_logger, changeTagsResult);
 
         if (changeTagsResult.IsNone)
         {
-            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(logger, cache,
+            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
                 ContentAccessFilterConfig, "manager:chperm", name, token);
-            await cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token);
+            await _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token);
             if (newTags.Visibility != IManageCommand.PostVisibility.Public)
             {
                 await Task.WhenAll(
-                    cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token)
+                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token)
                         .AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache,
+                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                         ContentAccessFilterConfig, "manager:chperm -public", token)
                 );
             }
@@ -440,36 +431,34 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="authorCommand">new author details</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="repo">request's database context</param>
-    /// <param name="cache">shared cache</param>
-    /// <param name="logger">routing class logger</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>
     ///     the result of changing author,
     ///     <see cref="Either"/> <see cref="Failure"/> or new author's <see cref="Guid"/>
     /// </returns>
-    public static async Task<Either<Failure, Guid>> DoSubmitSetAuthorForNameAsync(
+    public async Task<Either<Failure, Guid>> DoSubmitSetAuthorForNameAsync(
         string name, Guid uid, bool isPublic, IManageCommand.SetAuthor authorCommand, ConcurrencyToken cToken,
-        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        AppDbContext repo, CancellationToken token)
     {
         var newAuthor = authorCommand.NewAuthor;
-        RoutingLogging.LogSubmitManage_ChangeAuthorBySlug(logger, name, uid, newAuthor);
+        RoutingLogging.LogSubmitManage_ChangeAuthorBySlug(_logger, name, uid, newAuthor);
         var changeAuthorResult = await repo.UpdateMediaAuthorAsync(uid, name, newAuthor, cToken, token);
-        RoutingLogging.LogSubmitManage_ChangeAuthorResultByStatus(logger, changeAuthorResult);
+        RoutingLogging.LogSubmitManage_ChangeAuthorResultByStatus(_logger, changeAuthorResult);
         if (changeAuthorResult.IsRight)
         {
             var newAuthorId = (Guid)changeAuthorResult.Case;
             // we only need to invalidate the perms and listing caches if author changes for private post
             if (!isPublic)
             {
-                RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger,
+                RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
                     "manager:chauthor", name, uid, false);
                 await Task.WhenAll(
-                    cache.RemoveByTagAsync(
+                    _cache.RemoveByTagAsync(
                     [
                         ..CacheHelpers.ListingTags(uid, false),
                         ..CacheHelpers.ListingTags(newAuthorId, false)
                     ], token: token).AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache,
+                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                         ContentAccessFilterConfig, "manager:chauthor", token));
             }
         }
@@ -484,23 +473,21 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="uid">author id</param>
     /// <param name="cToken">concurrent change detection token</param>
     /// <param name="conns">request's connections</param>
-    /// <param name="cache">shared cache</param>
-    /// <param name="logger">routing class logger</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
     public async Task<Option<Failure>> DoDeleteMediumAsync(
         string name, bool isPublic, Guid uid, ConcurrencyToken cToken,
-        StorageConnections conns, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        StorageConnections conns, CancellationToken token)
     {
         var repo = conns.DbContext;
         var resolver = _resolver;
 
-        RoutingLogging.LogSubmitManage_ExecuteDeleteForSlug(logger, name, uid);
+        RoutingLogging.LogSubmitManage_ExecuteDeleteForSlug(_logger, name, uid);
         // preflight inside the delete transaction: locations are read before the metadata delete, so an
         // unavailable handler aborts without orphaning the revisions
         var execDeleteResult = await repo.DeleteMediaAsync(uid, name, cToken,
             resolver.CheckHandlersAvailable, token);
-        RoutingLogging.LogSubmitManage_DeleteResultByStatus(logger, execDeleteResult);
+        RoutingLogging.LogSubmitManage_DeleteResultByStatus(_logger, execDeleteResult);
         switch (execDeleteResult.Case)
         {
             case Failure f:
@@ -512,31 +499,31 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
                 {
                     // an already-missing blob is not an error
                     if (f != default && f != Failure.NotFound)
-                        RoutingLogging.LogSubmit_OperationFailedForUri(logger, "deleteFile", f, s);
+                        RoutingLogging.LogSubmit_OperationFailedForUri(_logger, "deleteFile", f, s);
                 }
                 // retire rows whose delete succeeded or found nothing; transient failures remain for the collector
                 await repo.RemoveCompletedInflightBlobsAsync(storageDeleteResult, token);
                 break;
         }
-        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(logger,
+        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
             "manager:delete", name, uid, false);
         await Task.WhenAll(
-            cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token)
+            _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token)
                 .AsTask(),
-            ContentAccessPermissionFilter.InvalidateAccessCacheAsync(logger, cache,
+            ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                 ContentAccessFilterConfig,"manager:delete", token),
-            _clearCacheEntriesAsync(cache, logger, new InsertResult(name, false), token)
+            _clearCacheEntriesAsync(new InsertResult(name, false), token)
         );
         return Option<Failure>.None;
     }
 
     // the HtmlApi and JsonApi versions differ only in terms of output rendering and have the same logic in the middle
     // so wrap the unified path in a function
-    private static Func<ClaimsPrincipal, AppDbContext, IFusionCache, CancellationToken, int, string?, string[],
+    private Func<ClaimsPrincipal, AppDbContext, CancellationToken, int, string?, string[],
             string?, Task<IResult>>
     ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
         Func<IEnumerable<Entry>, IResult> renderer)
-        => async (ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, CancellationToken token,
+        => async (ClaimsPrincipal auth, AppDbContext repo, CancellationToken token,
                 // suppress CS9099 because ASP.NET's reflection scans the lambda type not the delegate type for binding
                 // and optionals
                 #pragma warning disable CS9099
@@ -551,7 +538,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
                 : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
 
             var listing = await DoGetAllAvailableMediaEntriesForUserAsync(auth, limit, date,
-                repo, cache, token, xtags, user);
+                repo, token, xtags, user);
             return listing.Match(renderer, FailureExtensions.AsResult);
         };
 
@@ -562,13 +549,12 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
     /// <param name="limit">(pagination) maximum number of posts</param>
     /// <param name="beforeOrAtUtc">(pagination) timestamp to not query more recent than</param>
     /// <param name="repo">request's database context</param>
-    /// <param name="cache">shared cache</param>
     /// <param name="token">async cancellation token</param>
     /// <param name="xTags">secondary filtering tags</param>
     /// <param name="userEmail">optional email of the user whose media should be listed</param>
     /// <returns>a List of <see cref="Entry"/></returns>
-    public static async Task<Either<Failure, IEnumerable<Entry>>> DoGetAllAvailableMediaEntriesForUserAsync(
-        ClaimsPrincipal user, int limit, DateTimeOffset beforeOrAtUtc, AppDbContext repo, IFusionCache cache,
+    public async Task<Either<Failure, IEnumerable<Entry>>> DoGetAllAvailableMediaEntriesForUserAsync(
+        ClaimsPrincipal user, int limit, DateTimeOffset beforeOrAtUtc, AppDbContext repo,
         CancellationToken token, IList<string> xTags = null!, string? userEmail = null)
     {
         var uid = user.RequireUid();
@@ -592,7 +578,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
         for (var i = 0; i < xTags.Count; i++)
             xTags[i] = xTags[i].ToLower();
 
-        var listing = await cache.GetOrSetAsync(CacheHelpers.ListingKey(uid, beforeOrAtUtc, limit),
+        var listing = await _cache.GetOrSetAsync(CacheHelpers.ListingKey(uid, beforeOrAtUtc, limit),
             _ => repo.GetAllMediaForOwnerAsync(user, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(uid, false), token: token);
         return Either<Failure, IEnumerable<Entry>>.Right(listing);
@@ -607,16 +593,16 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
         options.SkipDistributedCacheWrite = true;
     }
 
-    private static async Task _clearCacheEntriesAsync(IFusionCache cache, ILogger<Routing> logger,
+    private async Task _clearCacheEntriesAsync(
         InsertResult insertResult, CancellationToken token)
     {
         var name = insertResult.InsertedName;
-        RoutingLogging.LogMediaCacher_ClearForSlug(logger, name);
+        RoutingLogging.LogMediaCacher_ClearForSlug(_logger, name);
         await Task.WhenAll(
-            cache.RemoveAsync(CacheHelpers.LocationKey(name, 0), token: token).AsTask(),
+            _cache.RemoveAsync(CacheHelpers.LocationKey(name, 0), token: token).AsTask(),
             // also drop every revision-specific location entry for this slug
-            cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token).AsTask(),
-            cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
+            _cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token).AsTask(),
+            _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
     }
 
     internal static (string, string) SplitFilenameComponents(string filename)

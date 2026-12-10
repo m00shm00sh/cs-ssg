@@ -71,7 +71,7 @@ public partial class ApiTests
         var file = _makeMediaObject("a/a", stream);
         var name = $"validation{_nextFileId}.a";
         var created = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(db), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(db), TestContext.Current.CancellationToken);
         var slug = created.RequireSuccess(_logger, "create-media");
         var mediaId = await db.Media.Where(m => m.Slug == slug).Select(m => m.Id).SingleAsync(
             TestContext.Current.CancellationToken);
