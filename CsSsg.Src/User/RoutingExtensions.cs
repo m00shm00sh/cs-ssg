@@ -9,7 +9,7 @@ using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
-using static RepositoryExtensions;
+using static RepositorySupport;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static class RoutingExtensions
@@ -21,7 +21,7 @@ internal static class RoutingExtensions
         public void AddUserRoutes(Features featureFlags, EnvironmentFeature envFlags,
             PasswordHasherRegistry passwordSvc, string apiPrefix)
         {
-            var impl = new RoutingExtensionsImpl(featureFlags, envFlags, passwordSvc);
+            var impl = new RoutingImpl(featureFlags, envFlags, passwordSvc);
             impl.AddUserRoutes(app, apiPrefix);
         }
     }
@@ -46,7 +46,7 @@ internal static class RoutingExtensions
         if (!req.IsValid())
             return (TypedResults.BadRequest(), EmptyClaims);
         return (await dbRepo.LoginUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
-            uc => (TypedResults.Redirect(Post.RoutingExtensions.BLOG_PREFIX), uc),
+            uc => (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc),
             /* Failure */ _ => (TypedResults.Forbid(), EmptyClaims));
     }
     
@@ -70,7 +70,7 @@ internal static class RoutingExtensions
         if (!req.IsValid())
             return (TypedResults.BadRequest(), EmptyClaims);
         return (await dbRepo.CreateUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
-            uc => (TypedResults.Redirect(Post.RoutingExtensions.BLOG_PREFIX), uc),
+            uc => (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc),
             failCode => (TypedResults.BadRequest(failCode), EmptyClaims));
     }
 
@@ -120,7 +120,7 @@ internal static class RoutingExtensions
         return updateResult.ToNullable() switch
         {
             null =>
-                TypedResults.Redirect(Post.RoutingExtensions.BLOG_PREFIX),
+                TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX),
             Failure.NotPermitted =>
                 TypedResults.Forbid(),
             Failure.NotFound or Failure.Conflict or Failure.TooLong =>
@@ -172,31 +172,4 @@ internal static class RoutingExtensions
         => auth.HasAdminUsersPermission()
             ? dbRepo.ReplaceUserRolesAsync(targetEmail, roles, token)
             : Task.FromResult<Option<Failure>>(Failure.NotPermitted);
-}
-
-[SuppressMessage("ReSharper", "InconsistentNaming")]
-internal partial class RoutingExtensionsImpl(
-    Features flags, EnvironmentFeature envGate, PasswordHasherRegistry passwordSvc)
-{
-    private const string CHECK_AUTH_ENDPOINT = "/user/checkauth";
-
-    internal void AddUserRoutes(WebApplication app, string apiPrefix)
-    {
-        flags.Gate(Features.HtmlApi, () => AddUserHtmlRoutes(app));
-        flags.Gate(Features.JsonApi, () => AddUserJsonRoutes(app, apiPrefix));
-
-        // UnauthorizedHttpResult has no OpenAPI metadata provider, so annotate 401 explicitly
-        envGate.Gate(EnvironmentFeature.Dev, () =>
-            app.MapGet(CHECK_AUTH_ENDPOINT, CheckAuthentication)
-                .Produces(StatusCodes.Status401Unauthorized));
-    }
-
-    /// Extract authentication extracted by middleware, if such exists.
-    private static Results<UnauthorizedHttpResult, Ok> CheckAuthentication(ClaimsPrincipal? auth)
-    {
-        var uid = auth.TryGetUid();
-        if (uid is null || uid == Guid.Empty)
-            return TypedResults.Unauthorized();
-        return TypedResults.Ok();
-    }
 }

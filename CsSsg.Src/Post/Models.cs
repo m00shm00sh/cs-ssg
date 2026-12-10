@@ -106,9 +106,9 @@ public readonly record struct Revision(
 public static class EntryExtensions
 {
     public static bool HasPublicTag(IReadOnlyCollection<string> tags)
-        => tags.Contains(RepositoryExtensions.TAG_PUBLIC);
+        => tags.Contains(RepositoryConstants.TAG_PUBLIC);
     public static bool HasUnlistedTag(IReadOnlyCollection<string> tags)
-        => tags.Contains(RepositoryExtensions.TAG_UNLISTED);
+        => tags.Contains(RepositoryConstants.TAG_UNLISTED);
 
     extension<TEntry>(TEntry entry) where TEntry : IHasTags
     {

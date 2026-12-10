@@ -44,7 +44,7 @@ internal class TokenService
         (_issuer, _key) = _fetchFromConfig(configuration);
     }
 
-    internal string GenerateToken(RepositoryExtensions.UserClaims uc)
+    internal string GenerateToken(RepositorySupport.UserClaims uc)
         => GenerateToken(uc.Id, uc.Roles, uc.PVer);
     
     public string GenerateToken(Guid userId, IEnumerable<(RoleNamespace, string)> roles, int authVersion)

@@ -27,7 +27,7 @@ public readonly record struct Entry(
 {
     /// Computes slug (link) name from filename
     public static string SlugifyFilename(string fileName)
-        => RoutingExtensionsImpl.SlugifyFilename(fileName);
+        => RoutingImpl.SlugifyFilename(fileName);
 }
 
 /// <summary>

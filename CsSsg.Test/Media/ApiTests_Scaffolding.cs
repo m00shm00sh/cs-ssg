@@ -36,12 +36,12 @@ public partial class ApiTests
     /// <summary>
     /// Media routing with database-backed storage enabled.
     /// </summary>
-    private CsSsg.Src.Media.RoutingExtensionsImpl MediaRouting { get; }
+    private CsSsg.Src.Media.RoutingImpl MediaRouting { get; }
 
     /// <summary>
     /// Media routing without any storage handler available.
     /// </summary>
-    private CsSsg.Src.Media.RoutingExtensionsImpl MediaRoutingNoStorage { get; }
+    private CsSsg.Src.Media.RoutingImpl MediaRoutingNoStorage { get; }
 
     public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)

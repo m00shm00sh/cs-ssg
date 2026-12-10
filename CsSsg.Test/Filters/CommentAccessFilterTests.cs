@@ -67,7 +67,7 @@ public class CommentAccessFilterTests
     [Fact]
     public async Task TestCommentsFilter_DerivesContextFromPostAccessAndTags()
     {
-        var user = new Src.User.RepositoryExtensions.UserClaims(_otherId, [
+        var user = new Src.User.RepositorySupport.UserClaims(_otherId, [
             (RoleNamespace.View, "public"),
             (RoleNamespace.EditComment, "public"),
             (RoleNamespace.EditComment, "private")
@@ -104,7 +104,7 @@ public class CommentAccessFilterTests
     [Fact]
     public async Task TestCommentsFilter_NullTagsAreTreatedAsEmpty()
     {
-        var user = new Src.User.RepositoryExtensions.UserClaims(_otherId, [
+        var user = new Src.User.RepositorySupport.UserClaims(_otherId, [
             (RoleNamespace.EditComment, "public")
         ]).ToIdentity();
         var (http, _) = _makeFilterContext(user);
@@ -120,7 +120,7 @@ public class CommentAccessFilterTests
     [Fact]
     public async Task TestCommentsFilter_MissingPostAccessLevelThrows()
     {
-        var user = new Src.User.RepositoryExtensions.UserClaims(_otherId, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(_otherId, []).ToIdentity();
         var (_, context) = _makeFilterContext(user);
 
         var config = new CommentsAccessPermissionFilterConfigurator("unittest.comments",
@@ -138,7 +138,7 @@ public class CommentAccessFilterTests
     [Fact]
     public async Task TestCommentsFilter_PostAccessNoneForbids()
     {
-        var user = new Src.User.RepositoryExtensions.UserClaims(_otherId, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(_otherId, []).ToIdentity();
         var (http, context) = _makeFilterContext(user);
         http.SetAccessLevel(AccessLevel.None);
         http.SetTags([]);
@@ -165,7 +165,7 @@ public class CommentAccessFilterTests
     [Fact]
     public async Task TestCommentsFilter_UsesConfiguratorCallback()
     {
-        var user = new Src.User.RepositoryExtensions.UserClaims(_otherId, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(_otherId, []).ToIdentity();
         var (http, context) = _makeFilterContext(user);
         http.SetAccessLevel(AccessLevel.Read);
 

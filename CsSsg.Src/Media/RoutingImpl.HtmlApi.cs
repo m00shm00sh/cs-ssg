@@ -12,27 +12,20 @@ using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
-using static CsSsg.Src.Post.RepositoryExtensionsSharedHelpers;
+using static CsSsg.Src.Post.RepositorySupport;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.Slices.Media;
 using CsSsg.Src.Slices.ViewModels.Media;
 using CsSsg.Src.Slices.ViewModels.Post;
 
 namespace CsSsg.Src.Media;
+using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal partial class RoutingExtensionsImpl
+internal partial class RoutingImpl
 {
     private static readonly IManageCommand.PostVisibility[] ForbiddenVisibilities =
         [IManageCommand.PostVisibility.Public];
-    internal const string LIST_SUFFIX = "/-list";
-    private const string EDIT_SUFFIX = "/edit";
-    private const string NEW_SLUG = "/-new";
-    private const string MANAGE_SUFFIX = "/manage";
-    private const string SUBMIT_RENAME_SUFFIX = "/rename";
-    private const string SUBMIT_TAGS_SUFFIX = "/tags";
-    private const string SUBMIT_AUTHOR_SUFFIX = "/author";
-    private const string SUBMIT_DELETE_SUFFIX = "/delete";
 
     private static string LinkForName(string? name)
         => $"{MEDIA_PREFIX}/{name}";
@@ -136,7 +129,7 @@ internal partial class RoutingExtensionsImpl
         string name, [FromForm] IFormFile upload, HttpContext ctx, ClaimsPrincipal auth, StorageConnections conns,
         IFusionCache cache, IAntiforgery af, ILogger<Routing> logger, CancellationToken token)
     {
-        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var cToken = ctx.RequireConcurrencyToken();
 
         var(uObject, uStream) = upload.ToObject();
@@ -175,7 +168,7 @@ internal partial class RoutingExtensionsImpl
         var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
         var tags = ctx.TryGetTags() ?? [];
-        var perms = RepositoryExtensionsSharedHelpers.StringListToTags(tags);
+        var perms = Post.RepositorySupport.StringListToTags(tags);
         var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, cache, token);
         if (statsResult.IsLeft)
             return statsResult.Match<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>(
@@ -249,7 +242,7 @@ internal partial class RoutingExtensionsImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Author);
         return await formParseResult.MatchAsync(async mc =>
         {
@@ -267,7 +260,7 @@ internal partial class RoutingExtensionsImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Delete);
         return await formParseResult.MatchAsync(async mc =>
         {
@@ -280,9 +273,9 @@ internal partial class RoutingExtensionsImpl
 
     private static PostLayout _makeHeader()
         => new PostLayout(
-            NewPostLink: Post.RoutingExtensions.LinkForName(Post.RoutingExtensions.NEW_SLUG),
+            NewPostLink: Post.RoutingExtensions.LinkForName(Post.RoutingConstants.NEW_SLUG),
             MediaHomeLink: MEDIA_PREFIX + LIST_SUFFIX,
-            UserLink: User.RoutingExtensionsImpl.USER_PREFIX
+            UserLink: User.RoutingConstants.USER_PREFIX
         );
 }
 

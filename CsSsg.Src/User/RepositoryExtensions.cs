@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using CsSsg.Src.Auth;
 using LanguageExt;
@@ -8,30 +7,12 @@ using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
+using static RepositoryConstants;
+using static RepositorySupport;
 using Role = (RoleNamespace, string);
 
 internal static class RepositoryExtensions
 {
-    internal record UserClaims(Guid Id, List<Role> Roles, int PVer = 1);
-
-    internal const string TAG_SPECIAL_CREATE_POST = "create-post";
-    internal const string TAG_SPECIAL_CREATE_MEDIA = "create-media";
-
-    internal const string TAG_SPECIAL_BIG_UPLOAD = "big-upload/";
-
-    internal const string TAG_ADMIN_CONTENT = "admin-content";
-    internal const string TAG_ADMIN_USERS = "admin-users";
-
-    private static readonly IReadOnlyList<Role> DefaultRoles =
-    [
-        (RoleNamespace.View, Post.RepositoryExtensions.TAG_PUBLIC),
-        (RoleNamespace.View, Post.RepositoryExtensions.TAG_UNLISTED),
-        (RoleNamespace.Search, Post.RepositoryExtensions.TAG_PUBLIC),
-        (RoleNamespace.EditComment, Post.RepositoryExtensions.TAG_PUBLIC),
-        (RoleNamespace.Special, TAG_SPECIAL_CREATE_POST),
-        (RoleNamespace.Special, TAG_SPECIAL_CREATE_MEDIA),
-    ];
-
     extension(AppDbContext ctx)
     {
         /// <summary>
@@ -288,63 +269,4 @@ internal static class RepositoryExtensions
             return s != null ? int.Parse(s) : 50 * (1024 * 1024);
         }
     }
-
-    extension(ClaimsPrincipal user)
-    {
-        /// <summary>
-        /// Checks whether the user may act as the owner of any post or medium.
-        /// </summary>
-        public bool HasAdminContentPermission()
-            => user.GetRoles(RoleNamespace.Special).Contains(TAG_ADMIN_CONTENT);
-
-        /// <summary>
-        /// Checks whether the user may change roles of or delete other users.
-        /// </summary>
-        public bool HasAdminUsersPermission()
-            => user.GetRoles(RoleNamespace.Special).Contains(TAG_ADMIN_USERS);
-    }
-
-    internal static bool IsAdminRole(Role role)
-        => role.Item1 == RoleNamespace.Special
-           && role.Item2 is TAG_ADMIN_CONTENT or TAG_ADMIN_USERS;
-
-    private static UserEntry _toUserEntry(Src.Db.User user)
-        => new()
-        {
-            Email = user.Email,
-            Roles = user.Tags.Select(Role (r) => (r.Namespace, r.Tag)).ToList(),
-            CreatedAt = user.CreatedAt,
-            UpdatedAt = user.UpdatedAt
-        };
-}
-
-[SuppressMessage("ReSharper", "InconsistentNaming")]
-file static class RepositoryExtensionsHelpers
-{
-    extension(Request req)
-    {
-        internal async Task<Src.Db.User> ToDbRow(PasswordHasherRegistry passwordSvc)
-            => new()
-            {
-                Email = req.Email,
-                PassV2 = await passwordSvc.CreateHashString(req.Password)
-            };
-    }
-
-    extension(Src.Db.User user)
-    {
-        internal Failure? CheckValidity(PasswordHasherRegistry passwordSvc)
-        {
-            if (user.Email.Length is < 1 or > USER_EMAIL_MAXLEN)
-                return Failure.TooLong;
-            if (user.PassV2.Length > USER_PASSV2_MAXLEN)
-                throw new InvalidOperationException("Unexpected password hash length.");
-            if (!passwordSvc.CanHandleHashString(user.PassV2))
-                throw new InvalidOperationException("couldn't find hash handler");
-            return null;
-        }
-    }
-
-    private const int USER_EMAIL_MAXLEN = 256;
-    private const int USER_PASSV2_MAXLEN = 256;
 }

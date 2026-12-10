@@ -2,7 +2,7 @@ using System.Security.Claims;
 using static CsSsg.Src.Auth.AuthenticationExtensions;
 using CsSsg.Src.Db;
 using CsSsg.Src.User;
-using static CsSsg.Src.User.RepositoryExtensions;
+using static CsSsg.Src.User.RepositorySupport;
 
 namespace CsSsg.Test.User;
 using Role = (RoleNamespace, string);

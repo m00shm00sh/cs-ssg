@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
 using ZiggyCreatures.Caching.Fusion;
-using PostRepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using PostRepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 
 namespace CsSsg.Src.Auth;
 
@@ -54,9 +54,9 @@ internal static class AuthenticationExtensions
     private static ClaimsPrincipal CreateNullUser()
     {
         Claim[] claims = EncodeRoles(
-            (RoleNamespace.Search, PostRepositoryExtensions.TAG_PUBLIC),
-            (RoleNamespace.View, PostRepositoryExtensions.TAG_PUBLIC),
-            (RoleNamespace.View, PostRepositoryExtensions.TAG_UNLISTED)
+            (RoleNamespace.Search, PostRepositoryConstants.TAG_PUBLIC),
+            (RoleNamespace.View, PostRepositoryConstants.TAG_PUBLIC),
+            (RoleNamespace.View, PostRepositoryConstants.TAG_UNLISTED)
         );
         return new ClaimsPrincipal([
             new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme),
@@ -108,7 +108,7 @@ internal static class AuthenticationExtensions
 
     extension(HttpContext ctx)
     {
-        internal Task CreateSignedInUidCookie(User.RepositoryExtensions.UserClaims uc)
+        internal Task CreateSignedInUidCookie(User.RepositorySupport.UserClaims uc)
             => ctx.CreateSignedInUidCookie(uc.Id, uc.Roles, uc.PVer);
         
         public Task CreateSignedInUidCookie(Guid uid, IEnumerable<(RoleNamespace, string)> roles, int authVersion)

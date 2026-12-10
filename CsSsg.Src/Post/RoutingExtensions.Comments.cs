@@ -1,5 +1,4 @@
 using LanguageExt;
-using LanguageExt.UnsafeValueAccess;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Blog;
@@ -12,16 +11,10 @@ using static CsSsg.Src.Post.SharedContent;
 
 namespace CsSsg.Src.Post;
 
+using static RepositoryConstants;
+
 internal static partial class RoutingExtensions
 {
-    internal const string COMMENTS_SUFFIX = "/comments";
-    internal const string COMMENT_ID_SUFFIX = COMMENTS_SUFFIX + "/{commentId:guid}";
-    internal const string COMMENT_EDIT_SUFFIX = "/edit";
-    internal const string COMMENT_REPLY_SUFFIX = "/reply";
-    internal const string COMMENT_REVISIONS_SUFFIX = "/revisions";
-    internal const string COMMENT_REDACT_SUFFIX = "/redact";
-    internal const string COMMENT_DELETE_SUFFIX = "/delete";
-
     private static partial class CacheHelpers
     {
         internal static string CommentRevisionsKey(Guid commentId)

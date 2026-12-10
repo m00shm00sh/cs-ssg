@@ -14,7 +14,7 @@ using static CsSsg.Src.User.RoutingExtensions;
 
 using CsSsg.Test.Fixtures;
 using CsSsg.Test.User;
-using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 
 namespace CsSsg.Test.Post;
 
@@ -79,7 +79,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         perms.Match(
             p => Assert.Multiple(
                 () => Assert.Equal(AccessLevel.FullControl, p.Item1),
-                () => Assert.DoesNotContain(RepositoryExtensions.TAG_PUBLIC, p.Item2)),
+                () => Assert.DoesNotContain(RepositoryConstants.TAG_PUBLIC, p.Item2)),
             () => Assert.Fail("expected permissions but got none"));
         
         _logger.LogInformation("Fetch public permissions");
@@ -119,7 +119,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         perms. Match(
             p => Assert.Multiple(
                 () =>  Assert.Equal(AccessLevel.FullControl, p.Item1),
-                () => Assert.Contains(RepositoryExtensions.TAG_PUBLIC, p.Item2)),
+                () => Assert.Contains(RepositoryConstants.TAG_PUBLIC, p.Item2)),
             () => Assert.Fail("expected permissions but got none"));
         
         _logger.LogInformation("Fetch public permissions");
@@ -127,7 +127,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         perms2.Match(
             p => Assert.Multiple(
                 () =>  Assert.Equal(AccessLevel.Read, p.Item1),
-                () => Assert.Contains(RepositoryExtensions.TAG_PUBLIC, p.Item2)),
+                () => Assert.Contains(RepositoryConstants.TAG_PUBLIC, p.Item2)),
             () => Assert.Fail("expected permissions but got none"));
     }
 #endregion

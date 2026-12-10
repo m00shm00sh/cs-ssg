@@ -6,7 +6,7 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Post;
 using CsSsg.Src.User;
-using PostRepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using PostRepositorySupport = CsSsg.Src.Post.RepositorySupport;
 
 namespace CsSsg.Src.Filters;
 
@@ -20,7 +20,7 @@ internal record ContentAccessPermissionFilterConfigurator(
     ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync GetPermissionsAsync)
     : IEndpointFilter
 {
-    internal delegate ValueTask<(PostRepositoryExtensions.PostPermissions? Permissions, int? ViewerPVer)>
+    internal delegate ValueTask<(PostRepositorySupport.PostPermissions? Permissions, int? ViewerPVer)>
         GetPermissionsFromDatabaseAsync(AppDbContext db, string slug, Guid viewerUid, CancellationToken token);
 
     /// <summary>

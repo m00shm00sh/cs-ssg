@@ -1,28 +1,20 @@
-using System.Diagnostics.CodeAnalysis;
-using System.Security.Claims;
 using LanguageExt;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MoreLinq;
-using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
-using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 using static CsSsg.Src.Post.IManageCommand;
 using static CsSsg.Src.Post.FilterConfigurationExtensions;
-using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.RoutingExtensions;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
-
-using CsSsg.Test.Fixtures;
 using CsSsg.Test.SharedTypes;
 using CsSsg.Test.User;
 
@@ -697,7 +689,7 @@ public partial class ApiTests
         Assert.Multiple(
             () => Assert.True(isRedacted),
             () => Assert.True(fetched.IsRedacted),
-            () => Assert.Equal(RepositoryExtensions.REDACTED_COMMENT_CONTENTS, fetched.LatestContents)
+            () => Assert.Equal(RepositoryConstants.REDACTED_COMMENT_CONTENTS, fetched.LatestContents)
         );
 
         var cToken = new SharedContent.ConcurrencyToken();

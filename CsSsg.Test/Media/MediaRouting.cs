@@ -18,13 +18,13 @@ internal sealed class MediaRouting(ILoggerFactory loggerFactory)
     /// <summary>
     /// Routing implementation with <see cref="Features.DbMediaStorage"/> enabled.
     /// </summary>
-    internal RoutingExtensionsImpl Shared { get; } =
+    internal RoutingImpl Shared { get; } =
         new(Features.ParseFeatureFlagsString(Features.DbMediaStorage), loggerFactory);
 
     /// <summary>
     /// Routing implementation without <see cref="Features.DbMediaStorage"/> enabled, so the resolver
     /// has no storage handlers available.
     /// </summary>
-    internal RoutingExtensionsImpl NoStorage { get; } =
+    internal RoutingImpl NoStorage { get; } =
         new(Features.ParseFeatureFlagsString(""), loggerFactory);
 }

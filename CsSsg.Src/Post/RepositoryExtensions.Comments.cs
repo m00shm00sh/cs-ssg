@@ -8,19 +8,11 @@ using CsSsg.Src.SharedTypes;
 using static CsSsg.Src.Post.SharedContent;
 
 namespace CsSsg.Src.Post;
+using static RepositoryConstants;
+using static RepositorySupport;
 
 internal static partial class RepositoryExtensions
 {
-    internal const string REDACTED_COMMENT_CONTENTS = "[redacted]";
-
-    /// <summary>
-    /// The comment fields needed to evaluate per-comment permissions.
-    /// </summary>
-    /// <param name="AuthorId">comment author id</param>
-    /// <param name="IsRedacted">whether the comment has been redacted</param>
-    /// <param name="LatestContents">latest raw (markdown) contents</param>
-    internal readonly record struct CommentAccessInfo(Guid AuthorId, bool IsRedacted, string LatestContents);
-
     extension(AppDbContext ctx)
     {
         /// <summary>
@@ -53,7 +45,7 @@ internal static partial class RepositoryExtensions
                 return Failure.Conflict;
             return new CommentAccessInfo(row.AuthorId, row.IsRedacted,
                 row.LatestContents
-                ?? throw CommentRepositoryHelpers.UnexpectedNullCommentLatestRevision(commentId));
+                ?? throw RepositorySupport.UnexpectedNullCommentLatestRevision(commentId));
         }
 
         /// <summary>
@@ -101,7 +93,7 @@ internal static partial class RepositoryExtensions
         public async Task<Either<Failure, IEnumerable<CommentRevision>>> GetHistoryForCommentAsync(Guid id,
             ConcurrencyToken cToken, CancellationToken token)
         {
-            var postPVer = await CommentRepositoryHelpers.GetPostPVerForCommentAsync(ctx, id, token);
+            var postPVer = await RepositorySupport.GetPostPVerForCommentAsync(ctx, id, token);
             if (postPVer is null)
                 return Failure.NotFound;
             if (postPVer != cToken.Value)
@@ -259,77 +251,5 @@ internal static partial class RepositoryExtensions
                 // use a database-level delete so the reply chain and revisions cascade without EF tracking
                 await ctx.Database.ExecuteSqlAsync($"DELETE FROM post_comments WHERE id={commentId}", token);
             }, token);
-    }
-}
-
-internal static class CommentRepositoryHelpers
-{
-    extension(CommentRequest commentRequest)
-    {
-        internal PostComment ToDbRow(Guid authorId)
-            => new()
-            {
-                AuthorId = authorId,
-                PostId = commentRequest.PostId,
-                InReplyToId = commentRequest.InReplyToId,
-                ContentRevisions =
-                [
-                    new PostCommentRevision
-                    {
-                        Contents = commentRequest.Contents,
-                    }
-                ]
-            };
-    }
-
-    internal static InvalidOperationException UnexpectedNullCommentLatestRevision(Guid id)
-        => new($"unexpected: comment {id} has unexpected null latest revision");
-
-    /// <summary>
-    /// Gets the permissions version of the post that owns a comment.
-    /// </summary>
-    /// <returns>the post's <c>PVer</c>, or <c>null</c> if the comment does not exist</returns>
-    internal static Task<int?> GetPostPVerForCommentAsync(AppDbContext ctx, Guid commentId, CancellationToken token)
-        => ctx.PostComments.AsNoTracking()
-            .Where(c => c.Id == commentId)
-            .Select(c => (int?)c.Post.PVer)
-            .SingleOrDefaultAsync(token);
-
-    extension(IEnumerable<Comment> comments)
-    {
-        /// <summary>
-        /// Builds a comment tree from a flat sequence, using <see cref="Comment.InReplyToId"/> as the parent link.
-        /// Comments whose parent is missing are treated as roots.
-        /// </summary>
-        internal CommentTree ToCommentTree()
-        {
-            var commentList = comments.ToList();
-            var byId = commentList.ToDictionary(c => c.Id);
-            var byParent = commentList
-                .Where(c => c.InReplyToId is not null)
-                .ToLookup(c => c.InReplyToId!.Value);
-
-            var roots = commentList
-                .Where(c => c.InReplyToId is not { } parentId || !byId.ContainsKey(parentId))
-                .Select(c => AttachReplies(c, byParent, []))
-                .ToList();
-
-            return new CommentTree(roots);
-
-            static Comment AttachReplies(Comment comment, ILookup<Guid, Comment> byParent,
-                System.Collections.Generic.HashSet<Guid> path)
-            {
-                // guard against malformed (cyclic) data
-                if (!path.Add(comment.Id))
-                    return comment with { Replies = [] };
-
-                var replies = byParent[comment.Id]
-                    .Select(reply => AttachReplies(reply, byParent, path))
-                    .ToList();
-                path.Remove(comment.Id);
-
-                return comment with { Replies = replies };
-            }
-        }
     }
 }

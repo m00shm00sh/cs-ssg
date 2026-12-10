@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using KotlinScopeFunctions;
 using LanguageExt;
-using LanguageExt.UnsafeValueAccess;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -11,7 +10,6 @@ using RazorSlices;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
-using CsSsg.Src.Blog;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
@@ -20,25 +18,12 @@ using CsSsg.Src.Slices.Post;
 using CsSsg.Src.Slices.ViewModels.Post;
 
 namespace CsSsg.Src.Post;
-using static RepositoryExtensionsSharedHelpers;
+using static RepositorySupport;
+using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static partial class RoutingExtensions
 {
-    // also used by User.RoutingExtensions
-    internal const string BLOG_PREFIX = "/blog";
-    // also used by Post.RoutingExtensions.JsonApi
-    private const string RX_SLUG_WITH_OPT_UUID = @"^\w+(-\w+)*(\.[0-9a-f]{{32}})?$";
-    [StringSyntax("Route")] private const string NAME_SLUG = $"/{{name:regex({RX_SLUG_WITH_OPT_UUID})}}";
-
-    private const string EDIT_SUFFIX = "/edit";
-    internal const string NEW_SLUG = "/-new";
-    private const string MANAGE_SUFFIX = "/manage";
-    private const string SUBMIT_RENAME_SUFFIX = "/rename";
-    private const string SUBMIT_TAGS_SUFFIX = "/perms";
-    private const string SUBMIT_AUTHOR_SUFFIX = "/author";
-    private const string SUBMIT_DELETE_SUFFIX = "/delete";
-
     internal static string LinkForName(string? name)
         => $"{BLOG_PREFIX}/{name}";
     private static string ActionLinkForName(string? name, string action = EDIT_SUFFIX)
@@ -242,7 +227,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitBlogEntryEditForNameAsync(name, uid, contents, isPublic, cToken,
             repo, cache, logger, token);
         return result.Match(
@@ -361,7 +346,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var initiallyPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var initiallyPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Author);
         return await formParseResult.MatchAsync(async mc =>
         {
@@ -379,7 +364,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var initiallyPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var initiallyPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Delete);
         return await formParseResult.MatchAsync(async mc =>
         {
@@ -394,10 +379,10 @@ internal static partial class RoutingExtensions
         => new PostLayout(
             NewPostLink: isLoggedIn ? LinkForName(NEW_SLUG[1..]) : null,
             MediaHomeLink: isLoggedIn
-                ? Media.RoutingExtensionsImpl.MEDIA_PREFIX + Media.RoutingExtensionsImpl.LIST_SUFFIX
+                ? Media.RoutingConstants.MEDIA_PREFIX + Media.RoutingConstants.LIST_SUFFIX
                 : null,
             UserLink: isLoggedIn
-                ? User.RoutingExtensionsImpl.USER_PREFIX
-                : User.RoutingExtensionsImpl.LOGIN_ENDPOINT
+                ? User.RoutingConstants.USER_PREFIX
+                : User.RoutingConstants.LOGIN_ENDPOINT
         );
 }

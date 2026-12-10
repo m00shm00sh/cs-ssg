@@ -3,7 +3,6 @@ using System.Security.Claims;
 using LanguageExt;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MoreLinq;
@@ -13,7 +12,8 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
-using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
+using RepositorySupport = CsSsg.Src.Post.RepositorySupport;
 using static CsSsg.Src.Post.IManageCommand;
 using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.RoutingExtensions;
@@ -133,7 +133,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     public async Task TestCreatePost_ThenFetchListing()
     {
         await using var dbContext = _contextFactory();
-        var flag_User = RepositoryExtensions.ListingFilter.UserOnly;
+        var flag_User = RepositorySupport.ListingFilter.UserOnly;
         var rLogger = _loggerFactory.CreateLogger<Routing>();
         var (email, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
@@ -162,7 +162,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     {
         await using var dbContext = _contextFactory();
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var flag_User = RepositoryExtensions.ListingFilter.UserOnly;
+        var flag_User = RepositorySupport.ListingFilter.UserOnly;
         var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
         var nullUser = AuthenticationExtensions.NullUser;
@@ -213,9 +213,9 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("slugs: {}", string.Join(" ", allSlugs));
 
-        var flags_dfl = default(RepositoryExtensions.ListingFilter);
-        var flags_uo = RepositoryExtensions.ListingFilter.UserOnly;
-        var flags_tags = RepositoryExtensions.ListingFilter.Tags;
+        var flags_dfl = default(RepositorySupport.ListingFilter);
+        var flags_uo = RepositorySupport.ListingFilter.UserOnly;
+        var flags_tags = RepositorySupport.ListingFilter.Tags;
         var flags_uo_tags = flags_uo | flags_tags;
 
 
@@ -785,7 +785,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Fetch entry public perms");
         var perms = await dbContext.GetPermissionsForContentAsync(inserted, TestContext.Current.CancellationToken);
         Assert.NotNull(perms);
-        Assert.Contains(RepositoryExtensions.TAG_PUBLIC, perms.Tags);
+        Assert.Contains(RepositoryConstants.TAG_PUBLIC, perms.Tags);
         Assert.Equal(cToken, perms.ConcurrencyToken);
     }
 
@@ -871,7 +871,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     {
         await using var dbContext = _contextFactory();
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var flag_User = RepositoryExtensions.ListingFilter.UserOnly;
+        var flag_User = RepositorySupport.ListingFilter.UserOnly;
         var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
         IList<string> auxTags = ["X"];
@@ -916,7 +916,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     {
         await using var dbContext = _contextFactory();
         var rLogger = _loggerFactory.CreateLogger<Routing>();
-        var flag_UserTag = RepositoryExtensions.ListingFilter.UserOnly | RepositoryExtensions.ListingFilter.Tags;
+        var flag_UserTag = RepositorySupport.ListingFilter.UserOnly | RepositorySupport.ListingFilter.Tags;
         var (_, user) = await _nextUserAsync(dbContext);
         var uid = user.RequireUid();
 
@@ -1429,7 +1429,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             () => Assert.IsType<Ok<PostContents>>(result)
         );
         // the retry only succeeds if the conflict was not written to md/ or html.body/
-        var cached = await _cache.TryGetAsync<RepositoryExtensions.PostPermissions?>($"access-post/{slug}", token: TestContext.Current.CancellationToken);
+        var cached = await _cache.TryGetAsync<RepositorySupport.PostPermissions?>($"access-post/{slug}", token: TestContext.Current.CancellationToken);
         Assert.True(cached.HasValue);
         Assert.Equal(staleToken + 1, cached.Value!.ConcurrencyToken.Value);
     }

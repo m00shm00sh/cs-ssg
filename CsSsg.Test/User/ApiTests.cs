@@ -364,7 +364,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     public async Task TestUserDelete_FailsForMissingEmail()
     {
         await using var dbContext = _contextFactory();
-        var emptyUser = new RepositoryExtensions.UserClaims(Guid.Empty, []).ToIdentity();
+        var emptyUser = new RepositorySupport.UserClaims(Guid.Empty, []).ToIdentity();
         var deleteResult = await DoDeleteUserAsync(emptyUser, "@/", dbContext, TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NotFound);
     }
@@ -379,14 +379,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
             
-        var emptyUser = new RepositoryExtensions.UserClaims(Guid.Empty, []).ToIdentity();
+        var emptyUser = new RepositorySupport.UserClaims(Guid.Empty, []).ToIdentity();
         var deleteResult = await DoDeleteUserAsync(emptyUser, user.Email, dbContext,
             TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as ForbidHttpResult);
     }
 #endregion
 #region Admin users
-    private async Task<(Request, RepositoryExtensions.UserClaims)> _signupUserAsync(AppDbContext dbContext)
+    private async Task<(Request, RepositorySupport.UserClaims)> _signupUserAsync(AppDbContext dbContext)
     {
         var request = _nextDetails();
         var (signupResult, claims) = await DoPostUserSignupActionAsync(dbContext, request,
@@ -403,7 +403,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var (target, _) = await _signupUserAsync(dbContext);
         var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
             TestContext.Current.CancellationToken,
-            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS));
+            (RoleNamespace.Special, RepositoryConstants.TAG_ADMIN_USERS));
 
         var deleteResult = await DoDeleteUserAsync(admin, target.Email, dbContext,
             TestContext.Current.CancellationToken);
@@ -430,16 +430,16 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var (target, targetClaims) = await _signupUserAsync(dbContext);
         var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
             TestContext.Current.CancellationToken,
-            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS));
+            (RoleNamespace.Special, RepositoryConstants.TAG_ADMIN_USERS));
         _ = await dbContext.GrantRolesAndRefreshClaimsAsync(targetClaims.ToIdentity(),
             TestContext.Current.CancellationToken,
-            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_CONTENT));
+            (RoleNamespace.Special, RepositoryConstants.TAG_ADMIN_CONTENT));
 
         var desiredRoles = new List<(RoleNamespace, string)>
         {
             (RoleNamespace.View, "public"),
             (RoleNamespace.Edit, "editors"),
-            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS)
+            (RoleNamespace.Special, RepositoryConstants.TAG_ADMIN_USERS)
         };
         var updateResult = await DoReplaceUserRolesAsync(admin, target.Email, desiredRoles, dbContext,
             TestContext.Current.CancellationToken);
@@ -451,8 +451,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         Assert.Contains((RoleNamespace.Edit, "editors"), entry.Roles);
         Assert.DoesNotContain((RoleNamespace.Search, "public"), entry.Roles);
         // the desired admin grant was filtered out, but the existing admin role was preserved
-        Assert.Contains((RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_CONTENT), entry.Roles);
-        Assert.DoesNotContain((RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS), entry.Roles);
+        Assert.Contains((RoleNamespace.Special, RepositoryConstants.TAG_ADMIN_CONTENT), entry.Roles);
+        Assert.DoesNotContain((RoleNamespace.Special, RepositoryConstants.TAG_ADMIN_USERS), entry.Roles);
     }
 
     [Fact]
