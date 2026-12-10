@@ -7,7 +7,8 @@
 ## Usage:
 - Apply migration(s) in CsSsg.Src/Sql/Postgres/*
 - `./launch-dev-server.sh`
-- Browse 127.0.0.1:8888 or use the REST+JSON API (you can reverse engineer it from the ConsoleLoader Client and PostsWorker)
+- Browse 127.0.0.1:8888 or use the REST+JSON API
+- OpenAPI document for the JSON API (development only): http://127.0.0.1:8888/openapi/v1.json
 - Sign up: http://127.0.0.1:8888/user/signup
 - Log in: http://127.0.0.1:8888/user/login
 
