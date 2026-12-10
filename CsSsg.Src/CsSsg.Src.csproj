@@ -30,6 +30,9 @@
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
         <PackageReference Include="RazorSlices" Version="0.12.2" />
         <PackageReference Include="Soenneker.Hashing.Argon2" Version="4.0.882" />
+        <!-- 11.x depends on Microsoft.OpenApi 3.x, which conflicts with the
+             [2.13.0, 3.0.0) range required by Microsoft.AspNetCore.OpenApi. -->
+        <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
         <PackageReference Include="ZiggyCreatures.FusionCache" Version="2.9.0" />
     </ItemGroup>
 
