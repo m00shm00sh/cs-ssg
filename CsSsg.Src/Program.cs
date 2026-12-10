@@ -85,8 +85,6 @@ flags.Gate(Features.HtmlApi, () =>
 {
     app.UseAntiforgery();
     app.UseMiddleware<AntiforgeryFailureHandlerMiddleware>(envGate);
-    // expose the antiforgery token generator for integration tests
-    envGate.Gate(EnvironmentFeature.Dev, app.AddGetAntiforgeryTokenRoute);
 });
 app.UseExceptionHandler(_ => { });
 app.AddStaticRoutes("s");
