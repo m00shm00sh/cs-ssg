@@ -9,9 +9,9 @@ using CsSsg.Src.SharedTypes;
 namespace CsSsg.Src.Post;
 using static RoutingConstants;
 
-internal static partial class RoutingExtensions
+internal partial class RoutingImpl
 {
-    private static void AddBlogJsonCommentRoutes(RouteGroupBuilder apiGroup)
+    private void AddBlogJsonCommentRoutes(RouteGroupBuilder apiGroup)
     {
         apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENTS_SUFFIX, CreateCommentJsonAsync)
             .UseJwtBearerAuthentication()
@@ -65,31 +65,31 @@ internal static partial class RoutingExtensions
             .Produces(StatusCodes.Status401Unauthorized);
     }
 
-    private static async Task<IResult> CreateCommentJsonAsync(string name, CommentContents request, HttpContext ctx,
-        ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult> CreateCommentJsonAsync(string name, CommentContents request, HttpContext ctx,
+        ClaimsPrincipal auth, AppDbContext repo, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitCommentCreationAsync(name, uid, inReplyToId: null, request.Contents, isPublic,
-            cToken, repo, cache, logger, token);
+            cToken, repo, token);
         return result.Match(id => Results.Created((string?)null, id), FailureExtensions.AsResult);
     }
 
-    private static async Task<IResult> ReplyCommentJsonAsync(string name, Guid commentId, CommentContents request,
-        HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, ILogger<Routing> logger,
+    private async Task<IResult> ReplyCommentJsonAsync(string name, Guid commentId, CommentContents request,
+        HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo,
         CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitCommentCreationAsync(name, uid, commentId, request.Contents, isPublic, cToken,
-            repo, cache, logger, token);
+            repo, token);
         return result.Match(id => Results.Created((string?)null, id), FailureExtensions.AsResult);
     }
 
-    private static async Task<IResult> EditCommentJsonAsync(string name, Guid commentId, CommentContents request,
-        HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, ILogger<Routing> logger,
+    private async Task<IResult> EditCommentJsonAsync(string name, Guid commentId, CommentContents request,
+        HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo,
         CancellationToken token)
     {
         var uid = auth.RequireUid();
@@ -102,21 +102,21 @@ internal static partial class RoutingExtensions
 
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitCommentEditAsync(name, uid, new CommentEditRequest(commentId, request.Contents),
-            isPublic, cToken, repo, cache, logger, token);
+            isPublic, cToken, repo, token);
         return result.Match(FailureExtensions.AsResult, Results.NoContent);
     }
 
-    private static async Task<IResult> GetCommentRevisionsJsonAsync(string name, Guid commentId, HttpContext ctx,
-        AppDbContext repo, IFusionCache cache, CancellationToken token)
+    private async Task<IResult> GetCommentRevisionsJsonAsync(string name, Guid commentId, HttpContext ctx,
+        AppDbContext repo, CancellationToken token)
     {
         var cToken = ctx.RequireConcurrencyToken();
         var accessContext = ctx.RequireCommentsAccessContext();
-        var result = await DoGetRevisionsForCommentAsync(name, commentId, accessContext, cToken, repo, cache, token);
+        var result = await DoGetRevisionsForCommentAsync(name, commentId, accessContext, cToken, repo, token);
         return result.Match<IResult>(revisions => TypedResults.Ok(revisions), FailureExtensions.AsResult);
     }
 
-    private static async Task<IResult> RedactCommentJsonAsync(string name, Guid commentId, HttpContext ctx,
-        ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult> RedactCommentJsonAsync(string name, Guid commentId, HttpContext ctx,
+        ClaimsPrincipal auth, AppDbContext repo, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -127,13 +127,13 @@ internal static partial class RoutingExtensions
             return failure.AsResult();
 
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
-        var result = await DoSubmitRedactCommentAsync(name, uid, commentId, isPublic, cToken, repo, cache, logger,
+        var result = await DoSubmitRedactCommentAsync(name, uid, commentId, isPublic, cToken, repo,
             token);
         return result.Match(FailureExtensions.AsResult, Results.NoContent);
     }
 
-    private static async Task<IResult> DeleteCommentJsonAsync(string name, Guid commentId, HttpContext ctx,
-        ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult> DeleteCommentJsonAsync(string name, Guid commentId, HttpContext ctx,
+        ClaimsPrincipal auth, AppDbContext repo, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -144,7 +144,7 @@ internal static partial class RoutingExtensions
             return failure.AsResult();
 
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
-        var result = await DoDeleteCommentAsync(name, uid, commentId, isPublic, cToken, repo, cache, logger, token);
+        var result = await DoDeleteCommentAsync(name, uid, commentId, isPublic, cToken, repo, token);
         return result.Match(FailureExtensions.AsResult, Results.NoContent);
     }
 }

@@ -23,7 +23,7 @@ using static RoutingConstants;
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingImpl
 {
-    private void AddUserHtmlRoutes(WebApplication app)
+    private void AddUserHtmlRoutes(WebApplication app, EnvironmentFeature envGate)
     {
         app.MapGet(LOGIN_ENDPOINT, GetUserLoginPageAsync(envGate.Query(EnvironmentFeature.Dev)));
 
@@ -65,32 +65,30 @@ internal partial class RoutingImpl
         };
     
     private async Task<IResult> PostUserLoginHtmlActionAsync(HttpContext ctx, IAntiforgery af,
-        AppDbContext dbRepo, IFusionCache cache, [FromForm] string email, [FromForm] string password,
+        AppDbContext dbRepo, [FromForm] string email, [FromForm] string password,
         CancellationToken token)
     {
-        var (result, uc) = await DoPostUserLoginActionAsync(dbRepo, new Request(email, password),
-            passwordSvc, token);
+        var (result, uc) = await DoPostUserLoginActionAsync(dbRepo, new Request(email, password), token);
         if (result is not RedirectHttpResult)
             return result;
-        await UserSnapshotCache.SetAsync(cache, uc.Id, email, uc.Roles, uc.PVer, token);
+        await UserSnapshotCache.SetAsync(_cache, uc.Id, email, uc.Roles, uc.PVer, token);
         await ctx.CreateSignedInUidCookie(uc);
         return result;
     }
 
     private async Task<IResult> PostUserSignupHtmlActionAsync(HttpContext ctx, IAntiforgery af,
-        AppDbContext dbRepo, IFusionCache cache, [FromForm] string email, [FromForm] string password,
+        AppDbContext dbRepo, [FromForm] string email, [FromForm] string password,
         CancellationToken token)
     {
-        var (result, uc) = await DoPostUserSignupActionAsync(dbRepo, new Request(email, password),
-            passwordSvc, token);
+        var (result, uc) = await DoPostUserSignupActionAsync(dbRepo, new Request(email, password), token);
         if (result is not RedirectHttpResult)
             return result;
-        await UserSnapshotCache.SetAsync(cache, uc.Id, email, uc.Roles, uc.PVer, token);
+        await UserSnapshotCache.SetAsync(_cache, uc.Id, email, uc.Roles, uc.PVer, token);
         await ctx.CreateSignedInUidCookie(uc);
         return result;
     }
 
-    private static async Task<Results<RazorSlice<UserHome>, ForbidHttpResult>> GetUserHomePageAsync(
+    private async Task<Results<RazorSlice<UserHome>, ForbidHttpResult>> GetUserHomePageAsync(
         ClaimsPrincipal auth, AppDbContext dbRepo, CancellationToken token)
     {
         var uid = auth.RequireUid();
@@ -105,7 +103,7 @@ internal partial class RoutingImpl
                 ToSignoutPage: SIGNOUT_ACTION));
     }
     
-    private static async Task<Results<RazorSlice<UpdateDetails>, ForbidHttpResult>>
+    private async Task<Results<RazorSlice<UpdateDetails>, ForbidHttpResult>>
     GetUserModifyPageAsync(HttpContext ctx, IAntiforgery af, ClaimsPrincipal auth, AppDbContext dbRepo,
         CancellationToken token, [FromQuery] string? user = null)
     {
@@ -149,12 +147,12 @@ internal partial class RoutingImpl
     {
         var uid = auth.RequireUid();
         var details = new Request(email, password);
-        return DoPostUserModifyActionAsync(uid, details, dbRepo, passwordSvc, token);
+        return DoPostUserModifyActionAsync(uid, details, dbRepo, token);
     }
 
-    private static async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>
+    private async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>
     PostDeleteUserActionAsync(IAntiforgery af, HttpContext ctx, ClaimsPrincipal auth, IFormCollection form,
-        AppDbContext dbRepo, IFusionCache cache, CancellationToken token)
+        AppDbContext dbRepo, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var toDelete = FormHelpers.ExtractEmailFromDeleteForm(form);
@@ -168,7 +166,7 @@ internal partial class RoutingImpl
             .Match(id => id, _ => Guid.Empty);
         var result = await DoDeleteUserAsync(auth, toDelete, dbRepo, token);
         if (result is NoContent && targetUid != Guid.Empty)
-            await UserCacheInvalidation.InvalidateAllForUserAsync(cache, targetUid, token);
+            await UserCacheInvalidation.InvalidateAllForUserAsync(_cache, targetUid, token);
         if (deletingSelf)
             await ctx.SignOutAsync(CookiesConfigurer.Scheme);
         return result switch
@@ -180,8 +178,8 @@ internal partial class RoutingImpl
         };
     }
 
-    private static async Task<IResult> PostReplaceUserRolesActionAsync(IAntiforgery af, ClaimsPrincipal auth,
-        IFormCollection form, AppDbContext dbRepo, IFusionCache cache, CancellationToken token)
+    private async Task<IResult> PostReplaceUserRolesActionAsync(IAntiforgery af, ClaimsPrincipal auth,
+        IFormCollection form, AppDbContext dbRepo, CancellationToken token)
     {
         var targetEmail = (string?)form["old_email"] ?? (string?)form["target_email"];
         if (string.IsNullOrWhiteSpace(targetEmail))
@@ -190,13 +188,13 @@ internal partial class RoutingImpl
         {
             var result = await DoReplaceUserRolesAsync(auth, targetEmail, command.Roles, dbRepo, token);
             if (result.IsNone)
-                await UserCacheInvalidation.InvalidateAllForEmailAsync(cache, dbRepo, targetEmail, token);
+                await UserCacheInvalidation.InvalidateAllForEmailAsync(_cache, dbRepo, targetEmail, token);
             return result.Match(FailureExtensions.AsResult,
                 () => Results.Redirect($"{UPDATE_ENDPOINT}?user={Uri.EscapeDataString(targetEmail)}"));
         }, error => Task.FromResult<IResult>(TypedResults.BadRequest(error.Message)));
     }
     
-    private static async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>
+    private async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>
     SignoutUserActionAsync(IAntiforgery af, HttpContext ctx, ClaimsPrincipal auth, CancellationToken token)
     {
         auth.RequireUid();

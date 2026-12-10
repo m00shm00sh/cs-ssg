@@ -42,6 +42,8 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
     /// </summary>
     private CsSsg.Src.Media.RoutingImpl MediaRouting { get; }
 
+    private CsSsg.Src.User.RoutingImpl UserRouting { get; }
+
     public FilterTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)
     {
@@ -51,7 +53,8 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         _passwordSvc = hashingFixture.PasswordSvc;
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
-        MediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory).Shared;
+        MediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
     }
 
     private static int _nextUserId => Interlocked.Increment(ref _userCounter);
@@ -63,8 +66,8 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         var nextUserId = $"{next:00}";
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!post.filter", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user,
-            _passwordSvc, TestContext.Current.CancellationToken);
+        var (signupResult, signupClaims) = await UserRouting.DoPostUserSignupActionAsync(continueContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         return (user.Email, signupClaims.ToIdentity());
     }
@@ -89,7 +92,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         var file = new MObject(cType, ":inline:", stream.DeclaredLength);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, uc,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
 
 
@@ -125,14 +128,14 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         var file = new MObject(cType, ":inline:", stream.DeclaredLength);
         var name = $"smiley{_nextFileId}.png";
         var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
         var slug = result.RequireSuccess(_logger, "create-media");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Change permissions");
         var tagsCommand = new SetTags(new PostTags(visibility: PostVisibility.Unlisted));
         var manageResult = await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, tagsCommand, cToken,
-            dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+            dbContext, TestContext.Current.CancellationToken);
         manageResult.Match(
             failCode => Assert.Fail($"chperm failed: {failCode}"),
             () => _logger.LogInformation("chperm success"));

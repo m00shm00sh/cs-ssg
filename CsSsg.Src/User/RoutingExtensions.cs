@@ -3,6 +3,7 @@ using System.Security.Claims;
 using CsSsg.Src.Auth;
 using LanguageExt;
 using Microsoft.AspNetCore.Http.HttpResults;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.Program;
@@ -14,64 +15,14 @@ using static RepositorySupport;
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static class RoutingExtensions
 {
-    private static readonly UserClaims EmptyClaims = new(Guid.Empty, []);
-    
     extension(WebApplication app)
     {
         public void AddUserRoutes(Features featureFlags, EnvironmentFeature envFlags,
-            PasswordHasherRegistry passwordSvc, string apiPrefix)
+            PasswordHasherRegistry passwordSvc, IFusionCache cache, string apiPrefix)
         {
-            var impl = new RoutingImpl(featureFlags, envFlags, passwordSvc);
-            impl.AddUserRoutes(app, apiPrefix);
+            var impl = new RoutingImpl(passwordSvc, cache);
+            impl.AddUserRoutes(app, featureFlags, envFlags, apiPrefix);
         }
-    }
-
-    /// <summary>
-    ///     Logs in user by login details, returning a tuple of
-    ///     for-status <see cref="IResult"/> and <see cref="UserClaims"/>.
-    /// </summary>
-    /// <param name="dbRepo">request's database context</param>
-    /// <param name="req">user login details</param>
-    /// <param name="passwordSvc">password hashing service</param>
-    /// <param name="token">async cancellation token</param>
-    /// <returns>
-    ///     a tuple <see cref="IResult"/> and <see cref="UserClaims"/>
-    ///     <br/>
-    ///     The <c>IResult</c> is either a <see cref="TypedResults.Redirect"/> on success
-    ///     or <see cref="TypedResults.Forbid"/> on failure
-    /// </returns>
-    public static async Task<(IResult, UserClaims)> DoPostUserLoginActionAsync(AppDbContext dbRepo, Request req,
-        PasswordHasherRegistry passwordSvc, CancellationToken token)
-    {
-        if (!req.IsValid())
-            return (TypedResults.BadRequest(), EmptyClaims);
-        return (await dbRepo.LoginUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
-            uc => (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc),
-            /* Failure */ _ => (TypedResults.Forbid(), EmptyClaims));
-    }
-    
-    /// <summary>
-    ///     Signs up a new user given login details, returning a tuple of
-    ///     for-status <see cref="IResult"/> and <see cref="UserClaims"/>.
-    /// </summary>
-    /// <param name="dbRepo">request's database context</param>
-    /// <param name="req">new user login details</param>
-    /// <param name="passwordSvc">password hashing service</param>
-    /// <param name="token">async cancellation token</param>
-    /// <returns>
-    ///     a tuple of for-status <see cref="IResult"/> and <see cref="UserClaims"/>
-    ///     <br/>
-    ///     The <c>IResult</c> is either a <see cref="TypedResults.Redirect"/> on success
-    ///     or <see cref="TypedResults.Forbid"/> on failure
-    /// </returns>
-    public static async Task<(IResult, UserClaims)> DoPostUserSignupActionAsync(AppDbContext dbRepo, Request req,
-        PasswordHasherRegistry passwordSvc, CancellationToken token)
-    {
-        if (!req.IsValid())
-            return (TypedResults.BadRequest(), EmptyClaims);
-        return (await dbRepo.CreateUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
-            uc => (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc),
-            failCode => (TypedResults.BadRequest(failCode), EmptyClaims));
     }
 
     /// <summary>
@@ -93,40 +44,6 @@ internal static class RoutingExtensions
         if (entry.IsNone)
             return TypedResults.Forbid();
         return TypedResults.Ok((UserEntry)entry);
-    }
-
-    /// <summary>
-    /// Commits a modification of user details.
-    /// </summary>
-    /// <param name="uid">user id to update</param>
-    /// <param name="details">new user details</param>
-    /// <param name="dbRepo">request's database context</param>
-    /// <param name="passwordSvc">password hashing service</param>
-    /// <param name="token">async cancellation token</param>
-    /// <returns>
-    ///     <list>
-    ///         <item>a <see cref="RedirectHttpResult"/> on success</item>
-    ///         <item>a <see cref="ForbidHttpResult"/> if modification is not permitted</item>
-    ///         <item>a <see cref="BadRequest"/> if the new user details or the user id are invalid</item>
-    ///     </list>
-    /// </returns>
-    /// <exception cref="ArgumentOutOfRangeException">internal error on unhandled failure code</exception>
-    public static async Task<Results<RedirectHttpResult, BadRequest, ForbidHttpResult>>
-    DoPostUserModifyActionAsync(Guid uid, Request details, AppDbContext dbRepo, PasswordHasherRegistry passwordSvc,
-        CancellationToken token)
-    {
-        var updateResult = await dbRepo.UpdateUserAsync(uid, details, passwordSvc, token);
-        // unwrap from monad to nullable so that we get the desired type inference
-        return updateResult.ToNullable() switch
-        {
-            null =>
-                TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX),
-            Failure.NotPermitted =>
-                TypedResults.Forbid(),
-            Failure.NotFound or Failure.Conflict or Failure.TooLong =>
-                TypedResults.BadRequest(),
-            _ => throw new ArgumentOutOfRangeException(null, "unexpected failure code")
-        };
     }
     
     /// <summary>

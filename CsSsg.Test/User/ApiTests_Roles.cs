@@ -51,12 +51,12 @@ public partial class ApiTests
 
         _logger.LogInformation("Create a tagged post as the owner");
         var post = new Contents($"Hello-{Guid.NewGuid():N}", "# World");
-        var insertResult = await CsSsg.Src.Post.RoutingExtensions.DoSubmitBlogEntryCreationAsync(post,
-            ownerClaims.Id, dbContext, _cache, rLogger, TestContext.Current.CancellationToken);
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post,
+            ownerClaims.Id, dbContext, TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
-        (await DoSubmitChangeTagsForNameAsync(slug, ownerClaims.Id,
-                new SetTags(new PostTags(PostVisibility.Tags, ["T"])), cToken, dbContext, _cache, rLogger,
+        (await PostRouting.DoSubmitChangeTagsForNameAsync(slug, ownerClaims.Id,
+                new SetTags(new PostTags(PostVisibility.Tags, ["T"])), cToken, dbContext,
                 TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "chtag");
 
@@ -97,7 +97,7 @@ public partial class ApiTests
     public async Task TestAdminUsers_RoleTagGrantsAndRevokesMediaAccess()
     {
         await using var dbContext = _contextFactory();
-        var mediaRouting = new MediaRoutingBuilder(_loggerFactory).Shared;
+        var mediaRouting = new MediaRoutingBuilder(_loggerFactory, _cache).Shared;
         var rLogger = _loggerFactory.CreateLogger<MediaRouteLogger>();
         var (_, ownerClaims) = await _signupUserAsync(dbContext);
         var (readerRequest, readerClaims) = await _signupUserAsync(dbContext);
@@ -111,11 +111,11 @@ public partial class ApiTests
         var file = new MObject("xxx/aaa", ":inline:", stream.DeclaredLength);
         var name = $"smiley{Guid.NewGuid():N}.png";
         var createResult = await mediaRouting.DoSubmitMediaCreationAsync(name, file, stream, owner,
-            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+            new StorageConnections(dbContext), TestContext.Current.CancellationToken);
         var slug = createResult.RequireSuccess(_logger, "create-media");
         var cToken = new SharedContent.ConcurrencyToken();
         (await mediaRouting.DoSubmitChangeTagsForNameAsync(slug, ownerClaims.Id,
-                new SetTags(new PostTags(PostVisibility.Tags, ["T"])), cToken, dbContext, _cache, rLogger,
+                new SetTags(new PostTags(PostVisibility.Tags, ["T"])), cToken, dbContext,
                 TestContext.Current.CancellationToken))
             .RequireSuccess(_logger, "chtag");
 

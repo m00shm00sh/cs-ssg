@@ -26,6 +26,8 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ApiTests> _logger;
     private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
+    private CsSsg.Src.Post.RoutingImpl PostRouting { get; }
+    private CsSsg.Src.User.RoutingImpl UserRouting { get; }
     // these two must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
     private static int _postCounter;
@@ -38,6 +40,9 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         _contextFactory = fixture.CreateContext;
         _passwordSvc = hashingFixture.PasswordSvc;
         _logger = _loggerFactory.CreateLogger<ApiTests>();
+
+        PostRouting = new CsSsg.Test.Post.PostRouting(_loggerFactory, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
     }
     
     private static int _nextUserId =>  Interlocked.Increment(ref _userCounter);
@@ -49,8 +54,8 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         var nextUserId = $"{next:00}";
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!post.filter", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user,
-            _passwordSvc, TestContext.Current.CancellationToken);
+        var (signupResult, signupClaims) = await UserRouting.DoPostUserSignupActionAsync(continueContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         return (user.Email, signupClaims.ToIdentity());
     }
@@ -69,7 +74,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         
@@ -100,15 +105,15 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
 
         _logger.LogInformation("Create post");
         var post = new Contents($"Hello {_nextPostId}", "# World");
-        var insertResult = await DoSubmitBlogEntryCreationAsync(post, uid, dbContext, _cache, rLogger,
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext,
             TestContext.Current.CancellationToken);
         var slug = insertResult.RequireSuccess(_logger, "create-post");
         var cToken = new SharedContent.ConcurrencyToken();
 
         _logger.LogInformation("Set permissions");
         var newTags = new IManageCommand.PostTags(visibility: IManageCommand.PostVisibility.Public);
-        var permsResult = await DoSubmitChangeTagsForNameAsync(slug, uid, 
-            new IManageCommand.SetTags(newTags), cToken, dbContext, _cache, rLogger,
+        var permsResult = await PostRouting.DoSubmitChangeTagsForNameAsync(slug, uid,
+            new IManageCommand.SetTags(newTags), cToken, dbContext,
                 TestContext.Current.CancellationToken);
         permsResult.IfSome(failCode => Assert.Fail($"expected no error but got {failCode}"));
         

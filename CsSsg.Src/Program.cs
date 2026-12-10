@@ -90,7 +90,9 @@ flags.Gate(Features.HtmlApi, () =>
 });
 app.UseExceptionHandler(_ => { });
 app.AddStaticRoutes("s");
-app.AddBlogRoutes(flags, API_PREFIX);
-app.AddMediaRoutes(flags, app.Services.GetRequiredService<ILoggerFactory>(), API_PREFIX);
-app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), API_PREFIX);
+var cache = app.Services.GetRequiredService<IFusionCache>();
+var loggerFactory = app.Services.GetRequiredService<ILoggerFactory>();
+app.AddBlogRoutes(flags, loggerFactory, cache, API_PREFIX);
+app.AddMediaRoutes(flags, loggerFactory, cache, API_PREFIX);
+app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), cache, API_PREFIX);
 app.Run();

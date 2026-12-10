@@ -27,6 +27,9 @@ public partial class ApiTests
 
     private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
 
+    private CsSsg.Src.Post.RoutingImpl PostRouting { get; }
+    private CsSsg.Src.User.RoutingImpl UserRouting { get; }
+
     // these two must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
     private static int _fileCounter;
@@ -52,9 +55,11 @@ public partial class ApiTests
         _passwordSvc = hashingFixture.PasswordSvc;
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
-        var mediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory);
+        var mediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory, _cache);
         MediaRouting = mediaRouting.Shared;
         MediaRoutingNoStorage = mediaRouting.NoStorage;
+        PostRouting = new CsSsg.Test.Post.PostRouting(_loggerFactory, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
     }
 
     private static int _nextUserId => Interlocked.Increment(ref _userCounter);
@@ -66,8 +71,8 @@ public partial class ApiTests
         var nextUserId = $"{next:00}";
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!media", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await DoPostUserSignupActionAsync(continueContext, user,
-            _passwordSvc, TestContext.Current.CancellationToken);
+        var (signupResult, signupClaims) = await UserRouting.DoPostUserSignupActionAsync(continueContext, user,
+            TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         return (user.Email, signupClaims.ToIdentity());
     }

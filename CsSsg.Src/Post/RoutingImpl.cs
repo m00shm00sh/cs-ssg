@@ -1,0 +1,552 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Security.Claims;
+using CsSsg.Src.Auth;
+using LanguageExt;
+using Microsoft.AspNetCore.Mvc;
+using ZiggyCreatures.Caching.Fusion;
+
+using CsSsg.Src.Blog;
+using CsSsg.Src.Db;
+using CsSsg.Src.Filters;
+using static CsSsg.Src.Post.FilterConfigurationExtensions;
+using static CsSsg.Src.Post.RepositorySupport;
+using static CsSsg.Src.Post.SharedContent;
+using CsSsg.Src.Program;
+using CsSsg.Src.SharedTypes;
+using CsSsg.Src.User;
+
+namespace CsSsg.Src.Post;
+
+[SuppressMessage("ReSharper", "InconsistentNaming")]
+internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory, IFusionCache cache)
+{
+    private readonly IFusionCache _cache = cache;
+    private readonly ILogger<Routing> _logger = loggerFactory.CreateLogger<Routing>();
+
+    internal void AddBlogRoutes(WebApplication app, string apiPrefix)
+    {
+        flags.Gate(Features.HtmlApi, () => AddBlogHtmlRoutes(app));
+        flags.Gate(Features.JsonApi, () => AddBlogJsonRoutes(app, apiPrefix));
+    }
+
+    private static partial class CacheHelpers
+    {
+        internal static string HtmlBodyKey(string name, int revision)
+            => _maybeAppendRevision($"html.body/{name}", revision);
+
+        internal static string MarkdownContentsKey(string name, int revision)
+            => _maybeAppendRevision($"md/{name}", revision);
+
+        internal static string RevisionsKey(string name)
+            => $"post.revisions/{name}";
+
+        private static string _maybeAppendRevision(string s, int revision)
+            => revision > 0 ? $"{s}@{revision}" : s;
+
+        internal static string SlugTag(string name)
+            => $"post.*/{name}";
+
+        internal static string ListingKey(Guid? uid, ListingFilter flags, DateTimeOffset dateUtc, int limit,
+            ICollection<string> xTags)
+        {
+            var flagUser = (flags & ListingFilter.UserOnly) == ListingFilter.UserOnly ? ";useronly" : "";
+            var flagPub = (flags & ListingFilter.Tags) == ListingFilter.Tags ? ";tagonly" : "";
+            var flagXtags = xTags.Count > 0 ? ";xtags=" + string.Join(":", xTags) : "";
+            return $"listing/{uid}{flagUser}{flagPub}{flagXtags};{dateUtc};{limit}";
+        }
+
+        internal static readonly string[] HtmlBodyTags = ["html"];
+        internal static readonly string[] MarkdownContentTags = ["md"];
+        internal static List<string> ListingTags(Guid? uid, bool isPublic)
+        {
+            List<string> tags = [];
+            if (isPublic) tags.Add("listing");
+            if (uid is not null) tags.Add($"listing/{uid}");
+            return tags;
+        }
+    }
+
+    internal static Task InvalidateListingCachesForUserAsync(IFusionCache cache, Guid uid, CancellationToken token)
+        => cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token).AsTask();
+
+    /// <summary>
+    /// Get the rendered HTML entry that can be consumed by views, if allowed.
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <param name="revision">optional revision number</param>
+    /// <returns>the rendered contents, otherwise the <see cref="Failure"/> that prevented the fetch</returns>
+    public async Task<Either<Failure, PostContents>> DoGetRenderedBlogEntryForNameAsync(string name,
+        ConcurrencyToken cToken, AppDbContext repo, CancellationToken token, int revision = 0)
+    {
+        var entry = await _cache.GetOrSetAsync<Either<Failure, PostContents>>(
+            CacheHelpers.HtmlBodyKey(name, revision), async (ctx, _) =>
+        {
+            var contents = await FetchMarkdownAsync(name, cToken, repo, token, revision);
+            if (contents.Match(_ => false, f => f == Failure.Conflict))
+                _skipCacheWrite(ctx.Options);
+            return contents.Map(RenderHtml);
+        }, tags: CacheHelpers.HtmlBodyTags.Concat([CacheHelpers.SlugTag(name)]), token: token);
+        return entry;
+    }
+
+    /// <summary>
+    /// Commits an update to post contents.
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="uid">committer id</param>
+    /// <param name="cEntry">new contents</param>
+    /// <param name="isPublic">whether the post is public (only affects cache invalidations)</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+    public async Task<Option<Failure>> DoSubmitBlogEntryEditForNameAsync(
+        string name, Guid uid, Contents cEntry, bool isPublic, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        if ((await repo.UpdateContentAsync(uid, name, cEntry, cToken, token)).ToNullable() is { } f)
+            return f;
+        RoutingLogging.LogUpdater_CommitBySlugName(_logger, name);
+        await _clearCacheEntriesAsync(new InsertResult(name, false), token);
+        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger, "updater",
+            name, uid, isPublic);
+        await _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token);
+        return Option<Failure>.None;
+    }
+
+    /// <summary>
+    /// Creates a new post, resolving duplicate slug name if applicable.
+    /// </summary>
+    /// <param name="cEntry">new contents</param>
+    /// <param name="uid">author id</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>the result of creating, <see cref="Either"/> <see cref="Failure"/> or inserted slug name</returns>
+    public async Task<Either<Failure, string>> DoSubmitBlogEntryCreationAsync(Contents cEntry, Guid uid,
+        AppDbContext repo, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitNew_ForTitleWithUidAndPublic(_logger, cEntry.Title, uid);
+        var insertStatus = await repo.CreateContentAsync(uid, cEntry, token);
+        RoutingLogging.LogSubmitNew_InsertResultByStatus(_logger, insertStatus);
+        var insertedName = default(InsertResult);
+        var failCode = default(Failure);
+        insertStatus.Match(
+            inserted => insertedName = inserted,
+            f => failCode = f
+        );
+        if (failCode != default)
+            return failCode;
+        await _clearCacheEntriesAsync(insertedName, token);
+        // we don't invalidate the listing caches because the insert won't cause the cached snapshot to become invalid
+        // (unlike temporal or permissions update)
+        return insertedName.InsertedName;
+    }
+
+    /// <summary>
+    /// Renders <see cref="IManageCommand.Stats"/> for a post.
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="tags">post's current tags (to be supplied by caller)</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>the <see cref="IManageCommand.Stats"/> for the post referenced by slug</returns>
+    /// <exception cref="InvalidOperationException">if there was an internal error due to missing middleware filtering</exception>
+    public async Task<Either<Failure, IManageCommand.Stats>> DoGetManagePageForNameAndPermissionAsync(
+        string name, IManageCommand.PostTags tags, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        var revisionsResult = await DoGetRevisionsForContentAsync(name, cToken, repo, token);
+        return revisionsResult.Map(revisions => new IManageCommand.Stats
+        {
+            Revisions = revisions,
+            Tags = tags
+        });
+    }
+
+    /// <summary>
+    /// Submits a rename for a post.
+    /// </summary>
+    /// <param name="name">(old) slug name</param>
+    /// <param name="uid">author id</param>
+    /// <param name="renameCommand">rename destination details</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>
+    ///     the result of renaming with duplicate slug resolution,
+    ///     <see cref="Either"/> <see cref="Failure"/> or new slug name
+    /// </returns>
+    public async Task<Either<Failure, string>> DoSubmitRenameForNameAsync(
+        string name, Guid uid, IManageCommand.Rename renameCommand, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        var newSlug = Contents.ComputeSlugName(renameCommand.RenameTo);
+        RoutingLogging.LogSubmitManage_RenameBySlug(_logger, name, uid, newSlug);
+        var renameResult = await repo.UpdateSlugAsync(uid, name, newSlug, cToken, token);
+        RoutingLogging.LogSubmitManage_RenameResultByStatus(_logger, renameResult);
+
+        if (renameResult.IsRight)
+            // invalidate cache entries related to old name
+            await Task.WhenAll(
+                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                        ContentAccessFilterConfig, "manager:rename", token),
+                    _clearCacheEntriesAsync(new InsertResult(name, false), token));
+        return renameResult;
+    }
+
+    /// <summary>
+    /// Submits a change of permissions for a post.
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="uid">author id</param>
+    /// <param name="tagsCommand">new permissions</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+    public async Task<Option<Failure>> DoSubmitChangeTagsForNameAsync(
+        string name, Guid uid, IManageCommand.SetTags tagsCommand, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        var newTags = tagsCommand.Tags;
+        RoutingLogging.LogSubmitManage_ChangeTagsBySlug(_logger, name, uid, newTags);
+        var changeTagsResult = await repo.UpdatePermissionsAsync(uid, name, newTags, cToken, token);
+        RoutingLogging.LogSubmitManage_ChangeTagsResultByStatus(_logger, changeTagsResult);
+
+        if (changeTagsResult.IsNone)
+        {
+            await Task.WhenAll(
+                ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chperm", name, token).AsTask(),
+                _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache, IfModifiedSinceConfig,
+                    "manager:chperm", name, token));
+            if (newTags.Visibility != IManageCommand.PostVisibility.Public)
+            {
+                await Task.WhenAll(
+                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token)
+                        .AsTask(),
+                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                        ContentAccessFilterConfig, "manager:chperm -public", token)
+                );
+            }
+        }
+        return changeTagsResult;
+    }
+
+    /// <summary>
+    /// Submits a change of author for a post.
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="uid">author id</param>
+    /// <param name="isPublic">true if the post has anonymous read/listable permissions</param>
+    /// <param name="authorCommand">new author details</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>
+    ///     the result of changing author,
+    ///     <see cref="Either"/> <see cref="Failure"/> or new author's <see cref="Guid"/>
+    /// </returns>
+    public async Task<Either<Failure, Guid>> DoSubmitSetAuthorForNameAsync(
+        string name, Guid uid, bool isPublic, IManageCommand.SetAuthor authorCommand, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        var newAuthor = authorCommand.NewAuthor;
+        RoutingLogging.LogSubmitManage_ChangeAuthorBySlug(_logger, name, uid, newAuthor);
+        var changeAuthorResult = await repo.UpdateAuthorAsync(uid, name, newAuthor, cToken, token);
+        RoutingLogging.LogSubmitManage_ChangeAuthorResultByStatus(_logger, changeAuthorResult);
+        if (changeAuthorResult.IsRight)
+        {
+            var newAuthorId = (Guid)changeAuthorResult.Case;
+            // author changes affect comment access even on public posts (the new author gains full control)
+            await IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache, IfModifiedSinceConfig,
+                "manager:chauthor", name, token);
+            // we only need to invalidate the perms and listing caches if author changes for private post
+            if (!isPublic)
+            {
+                RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
+                    "manager:chauthor", name, uid, false);
+                await Task.WhenAll(
+                    _cache.RemoveByTagAsync(
+                    [
+                        ..CacheHelpers.ListingTags(uid, false),
+                        ..CacheHelpers.ListingTags(newAuthorId, false)
+                    ], token: token).AsTask(),
+                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                        ContentAccessFilterConfig, "manager:chauthor", token));
+            }
+        }
+        return changeAuthorResult;
+    }
+
+    /// <summary>
+    /// Submits a deletion request for a post.
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="isPublic">true if the post has anonymous read/listable permissions</param>
+    /// <param name="uid">author id</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+    public async Task<Option<Failure>> DoDeleteBlogEntryAsync(
+        string name, bool isPublic, Guid uid, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        RoutingLogging.LogSubmitManage_ExecuteDeleteForSlug(_logger, name, uid);
+        var execDeleteResult = await repo.DeleteContentAsync(uid, name, cToken, token);
+        RoutingLogging.LogSubmitManage_DeleteResultByStatus(_logger, execDeleteResult);
+        // ReSharper disable once ReturnValueOfPureMethodIsNotUsed
+        await execDeleteResult.IfNoneAsync(async () =>
+        {
+            RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
+                "manager:delete", name, uid, false);
+            await Task.WhenAll(
+                await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:delete", name, token)
+                    .AsTask(),
+                _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token)
+                    .AsTask(),
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:delete", token),
+                _clearCacheEntriesAsync(new InsertResult(name, false), token, true)
+            );
+            return default;
+        });
+        return execDeleteResult;
+    }
+
+    // the HtmlApi and JsonApi versions differ only in terms of output rendering and have the same logic in the middle
+    // so wrap the unified path in a function and capture the output transformer
+    // Query parameters accepted by the returned function:
+    //      - user(str?=null) -> user email to query
+    //      - limit(int=10) -> entry limit count
+    //      - beforeOrAt(str[iso8601]?=null) -> timestamp of latest entry to fetch
+    //      - xtags (multiple) -> list of auxiliary tag filters
+    private Func<
+            ClaimsPrincipal?, AppDbContext, CancellationToken,
+            string?, int, string?, string[],
+            Task<TR>>
+    TryExtractUidFromOptionalClaimsThenInvokeGetAllAvailableBlogEntriesThenTransformResultAsync<TR>(
+        Func<IEnumerable<Entry>, Guid?, TR> renderer)
+        => async (ClaimsPrincipal? auth, AppDbContext repo, CancellationToken token,
+            // suppress CS9099 because ASP.NET's reflection scans the lambda type not the delegate type for binding
+            // and optionals
+            #pragma warning disable CS9099
+            [FromQuery] string? user = null, [FromQuery] int limit = 10, [FromQuery] string? beforeOrAt = null,
+            [FromQuery] string[] xtags = null!) =>
+            #pragma warning restore CS9099
+        {
+            if (!auth.TryGetUidAndSave(out var uid))
+            {
+                auth = AuthenticationExtensions.NullUser;
+                uid = Guid.Empty;
+            }
+
+            var date = beforeOrAt is null
+                ? DateTime.UtcNow
+                : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
+            xtags ??= [];
+
+            var flags = default(ListingFilter);
+            // anon -> public
+            if (uid == Guid.Empty)
+                flags |= ListingFilter.Tags;
+            if (user is not null)
+            {
+                flags |= ListingFilter.UserOnly;
+                var findResult = await repo.FindUserByEmailAsync(user, token);
+                // don't overwrite uid just yet because we'll short circuit an empty listing on failure but still need
+                // logged-in state
+                var searchUid = findResult.Match(u => u, _ => Guid.Empty);
+                if (searchUid == Guid.Empty)
+                    return renderer(Enumerable.Empty<Entry>(), uid);
+                // different user -> public, unless an admin is impersonating that user
+                if (searchUid != uid && !auth!.HasAdminContentPermission())
+                    flags |= ListingFilter.Tags;
+                // safe to overwrite now so uid can be the filter parameter
+                auth = auth.WithDifferentUserId(searchUid);
+            }
+
+            var listing = await DoGetAllAvailableBlogEntriesAsync(auth, flags, limit, date,
+                repo, token, xtags);
+            return renderer(listing, uid);
+        };
+
+    /// <summary>
+    /// Lists the content entries available for the given user.
+    /// </summary>
+    /// <param name="user">user identity (null for anonymous)</param>
+    /// <param name="flags">fetch filter (see <see cref="ListingFilter"/>)</param>
+    /// <param name="limit">(pagination) maximum number of posts</param>
+    /// <param name="beforeOrAtUtc">(pagination) timestamp to not query more recent than</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <param name="xTags">secondary filtering tags</param>
+    /// <returns>a List of <see cref="Entry"/></returns>
+    public async Task<IEnumerable<Entry>> DoGetAllAvailableBlogEntriesAsync(
+        ClaimsPrincipal? user, ListingFilter flags, int limit, DateTimeOffset beforeOrAtUtc,
+        AppDbContext repo, CancellationToken token,
+        IList<string> xTags = null!)
+    {
+        xTags ??= [];
+        for (var i = 0; i < xTags.Count; i++)
+            xTags[i] = xTags[i].ToLower();
+
+        var listing = await _cache.GetOrSetAsync(
+            CacheHelpers.ListingKey(user.TryGetUid(), flags, beforeOrAtUtc, limit, xTags),
+            _ => repo.GetAvailableContentAsync(user, flags, xTags, beforeOrAtUtc, limit, token),
+            tags: CacheHelpers.ListingTags(user.TryGetUid(), true), token: token);
+        return listing;
+    }
+
+    /// <summary>
+    /// Lists the revision metadata for slug.
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>an enumerable of revisions</returns>
+    public async Task<Either<Failure, IEnumerable<IRevisionWithAuthor>>> DoGetRevisionsForContentAsync(
+        string name, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token)
+    {
+        var repos = await _cache.GetOrSetAsync<Either<Failure, IEnumerable<IRevisionWithAuthor>>>(
+            CacheHelpers.RevisionsKey(name), async (ctx, _) =>
+            {
+                var result = await repo.GetRevisionsForContentAsync(name, cToken, token);
+                if (result.Match(_ => false, f => f == Failure.Conflict))
+                    _skipCacheWrite(ctx.Options);
+                return result;
+            },
+            token: token);
+        return repos;
+    }
+
+    /// <summary>
+    /// Fetches markdown contents for slug (at revision).
+    /// </summary>
+    /// <param name="name">slug name</param>
+    /// <param name="cToken">concurrent change detection token</param>
+    /// <param name="repo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <param name="revision">optional revision number</param>
+    /// <returns>the contents, or the <see cref="Failure"/> that prevented the fetch</returns>
+    public Task<Either<Failure, PostContents>> FetchMarkdownAsync(string? name, ConcurrencyToken cToken,
+        AppDbContext repo, CancellationToken token, int revision = 0)
+    {
+        if (name is null)
+            return Task.FromResult<Either<Failure, PostContents>>(Failure.NotFound);
+
+        return _cache.GetOrSetAsync<Either<Failure, PostContents>>(
+            CacheHelpers.MarkdownContentsKey(name, revision), async (ctx, _) =>
+        {
+            var contents = await repo.GetContentAsync(name, cToken, token, revision);
+            // a conflict is a transient state caused by a stale permissions snapshot; caching it would keep
+            // answering with the same failure after the access cache entry has been invalidated
+            if (contents.Match(_ => false, f => f == Failure.Conflict))
+                _skipCacheWrite(ctx.Options);
+            return contents;
+        }, tags: CacheHelpers.MarkdownContentTags.Concat([CacheHelpers.SlugTag(name)]), token: token).AsTask();
+    }
+
+    /// <summary>
+    /// Prevents the current cache factory invocation from writing its result to any cache level.
+    /// </summary>
+    private static void _skipCacheWrite(FusionCacheEntryOptions options)
+    {
+        options.SkipMemoryCacheWrite = true;
+        options.SkipDistributedCacheWrite = true;
+    }
+
+    private async Task _clearCacheEntriesAsync(InsertResult result, CancellationToken token,
+        bool clearRevisions = false)
+    {
+        var (name, dup) = result;
+        RoutingLogging.LogContentCacher_ClearForSlug(_logger, name);
+        await Task.WhenAll(
+            _cache.RemoveAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token).AsTask(),
+            _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+            IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache, IfModifiedSinceConfig,
+                "content:clear", name, token));
+        if (!dup)
+            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                ContentAccessFilterConfig, "insert", name, token);
+        await _cache.RemoveAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token);
+        if (clearRevisions)
+            await _cache.RemoveByTagAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token);
+    }
+
+    private static Contents RenderHtml(Contents contents) => contents with
+    {
+        Body = MarkdownHandler.RenderMarkdownToHtmlArticle(contents.Body)
+    };
+
+}
+
+internal static partial class RoutingLogging
+{
+    [LoggerMessage(LogLevel.Debug, "content cacher: set slug {name}")]
+    internal static partial void LogContentCacher_SetForSlug(ILogger<Routing> logger, string name);
+
+    [LoggerMessage(LogLevel.Debug, "content cacher: clear slug {name}")]
+    internal static partial void LogContentCacher_ClearForSlug(ILogger<Routing> logger, string name);
+
+    [LoggerMessage(LogLevel.Debug, "{context}: slug {name}: invalidate cache: uid={uid} public={isPublic}")]
+    internal static partial void LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(ILogger<Routing> logger,
+        string context, string name, Guid uid, bool isPublic);
+
+    [LoggerMessage(LogLevel.Information, "updater: commit slug {name}")]
+    internal static partial void LogUpdater_CommitBySlugName(ILogger<Routing> logger, string name);
+
+    [LoggerMessage(LogLevel.Information, "submit new: title {title} from {uid}")]
+    internal static partial void LogSubmitNew_ForTitleWithUidAndPublic(ILogger<Routing> logger,
+        string title, Guid uid);
+
+    [LoggerMessage(LogLevel.Debug, "insert result: {insertStatus}")]
+    internal static partial void LogSubmitNew_InsertResultByStatus(ILogger<Routing> logger,
+        Either<Failure, InsertResult> insertStatus);
+
+    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: rename to {newName}")]
+    internal static partial void LogSubmitManage_RenameBySlug(ILogger<Routing> logger,
+        string name, Guid uid, string newName);
+
+    [LoggerMessage(LogLevel.Debug, "rename result: {renameStatus}")]
+    internal static partial void LogSubmitManage_RenameResultByStatus(ILogger<Routing> logger,
+        Either<Failure, string> renameStatus);
+
+    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: change tags to {newTags}")]
+    internal static partial void LogSubmitManage_ChangeTagsBySlug(ILogger<Routing> logger,
+        string name, Guid uid, IManageCommand.PostTags newTags);
+
+    [LoggerMessage(LogLevel.Debug, "change permission result: {status}")]
+    internal static partial void LogSubmitManage_ChangeTagsResultByStatus(ILogger<Routing> logger,
+        Option<Failure> status);
+
+    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: change owner to email={newAuthor}")]
+    internal static partial void LogSubmitManage_ChangeAuthorBySlug(ILogger<Routing> logger,
+        string name, Guid uid, string newAuthor);
+
+    [LoggerMessage(LogLevel.Debug, "change author result: {authorResult}")]
+    internal static partial void LogSubmitManage_ChangeAuthorResultByStatus(ILogger<Routing> logger,
+        Either<Failure, Guid> authorResult);
+
+    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: execute delete")]
+    internal static partial void LogSubmitManage_ExecuteDeleteForSlug(ILogger<Routing> logger, string name, Guid uid);
+
+    [LoggerMessage(LogLevel.Debug, "delete result: {status}")]
+    internal static partial void LogSubmitManage_DeleteResultByStatus(ILogger<Routing> logger, Option<Failure> status);
+
+}
+
+/// <summary>
+/// Tag class for logger used for post routing.
+/// </summary>
+internal abstract class Routing;

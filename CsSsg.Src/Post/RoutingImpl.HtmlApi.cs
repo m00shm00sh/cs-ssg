@@ -22,111 +22,108 @@ using static RepositorySupport;
 using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal static partial class RoutingExtensions
+internal partial class RoutingImpl
 {
     internal static string LinkForName(string? name)
-        => $"{BLOG_PREFIX}/{name}";
+        => RoutingExtensions.LinkForName(name);
     private static string ActionLinkForName(string? name, string action = EDIT_SUFFIX)
         => LinkForName(name) + action;
     private static string ManageLinkForName(string name)
         => LinkForName(name) + MANAGE_SUFFIX;
 
-    extension(WebApplication app)
+    internal void AddBlogHtmlRoutes(WebApplication app)
     {
-        private void AddBlogHtmlRoutes()
-        {
-            app.MapGet(BLOG_PREFIX,
-                TryExtractUidFromOptionalClaimsThenInvokeGetAllAvailableBlogEntriesThenTransformResultAsync(
-                        (listing, uid) =>
-                        {
-                            var listingViewModel = new Listing(_makeHeader(uid.HasValue),
-                                listing.Select(e =>
-                                    new ListingEntry(e.LatestTitle, LinkForName(e.Slug),
-                                        e.AuthorHandle, StringListToTags(e.Tags), e.LastModified,
-                                        e.RevisionCount,
-                                        ManageLinkForName(e.Slug).TakeIf(_ => e.AccessLevel == AccessLevel.FullControl)
-                                    ))
-                            );
+        app.MapGet(BLOG_PREFIX,
+            TryExtractUidFromOptionalClaimsThenInvokeGetAllAvailableBlogEntriesThenTransformResultAsync(
+                    (listing, uid) =>
+                    {
+                        var listingViewModel = new Listing(_makeHeader(uid.HasValue),
+                            listing.Select(e =>
+                                new ListingEntry(e.LatestTitle, LinkForName(e.Slug),
+                                    e.AuthorHandle, StringListToTags(e.Tags), e.LastModified,
+                                    e.RevisionCount,
+                                    ManageLinkForName(e.Slug).TakeIf(_ => e.AccessLevel == AccessLevel.FullControl)
+                                ))
+                        );
 
-                            return TypedResults.RazorSlice<BlogListing, Listing>(listingViewModel);
-                        })
-                )
-                .UseCookieAuthentication()
-                .AllowAnonymous();
+                        return TypedResults.RazorSlice<BlogListing, Listing>(listingViewModel);
+                    })
+            )
+            .UseCookieAuthentication()
+            .AllowAnonymous();
 
-            app.MapGet(BLOG_PREFIX + NAME_SLUG, GetBlogEntryHtmlForNameAsync)
-                .UseCookieAuthentication()
-                .AllowAnonymous()
-                .AddContentAccessPermissionsFilter()
-                .AddCommentsAccessPermissionsFilter()
-                .AddIfModifiedSinceFilter(variesByAuthentication: true);
+        app.MapGet(BLOG_PREFIX + NAME_SLUG, GetBlogEntryHtmlForNameAsync)
+            .UseCookieAuthentication()
+            .AllowAnonymous()
+            .AddContentAccessPermissionsFilter()
+            .AddCommentsAccessPermissionsFilter()
+            .AddIfModifiedSinceFilter(variesByAuthentication: true);
 
-            AddBlogHtmlCommentRoutes(app);
+        AddBlogHtmlCommentRoutes(app);
 
-            app.MapGet(BLOG_PREFIX + NAME_SLUG + EDIT_SUFFIX, GetBlogEntryEditorForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWritePermissionsFilter();
+        app.MapGet(BLOG_PREFIX + NAME_SLUG + EDIT_SUFFIX, GetBlogEntryEditorForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWritePermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX + NAME_SLUG + EDIT_SUFFIX, PostBlogEntryEditorForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWritePermissionsFilter();
+        app.MapPost(BLOG_PREFIX + NAME_SLUG + EDIT_SUFFIX, PostBlogEntryEditorForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWritePermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX + NAME_SLUG, SubmitBlogEntryEditFormForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWritePermissionsFilter();
+        app.MapPost(BLOG_PREFIX + NAME_SLUG, SubmitBlogEntryEditFormForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWritePermissionsFilter();
 
-            app.MapGet(BLOG_PREFIX + NEW_SLUG, GetBlogEntryCreatorAsync)
-                .UseCookieAuthentication()
-                .AddWritePermissionsFilter();
+        app.MapGet(BLOG_PREFIX + NEW_SLUG, GetBlogEntryCreatorAsync)
+            .UseCookieAuthentication()
+            .AddWritePermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX + NEW_SLUG, PostBlogEntryCreatorAsync)
-                .UseCookieAuthentication()
-                .AddWritePermissionsFilter();
+        app.MapPost(BLOG_PREFIX + NEW_SLUG, PostBlogEntryCreatorAsync)
+            .UseCookieAuthentication()
+            .AddWritePermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX, SubmitBlogEntryCreationFormAsync)
-                .UseCookieAuthentication()
-                .AddWritePermissionsFilter();
+        app.MapPost(BLOG_PREFIX, SubmitBlogEntryCreationFormAsync)
+            .UseCookieAuthentication()
+            .AddWritePermissionsFilter();
 
-            app.MapGet(BLOG_PREFIX + NAME_SLUG + MANAGE_SUFFIX, GetManagePageForNameAsync)
-                .UseCookieAuthentication()
-                .AllowAnonymous()
-                .AddContentAccessPermissionsFilter();
+        app.MapGet(BLOG_PREFIX + NAME_SLUG + MANAGE_SUFFIX, GetManagePageForNameAsync)
+            .UseCookieAuthentication()
+            .AllowAnonymous()
+            .AddContentAccessPermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_RENAME_SUFFIX, SubmitRenameForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
+        app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_RENAME_SUFFIX, SubmitRenameForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_TAGS_SUFFIX, SubmitChangeTagsForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
+        app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_TAGS_SUFFIX, SubmitChangeTagsForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_AUTHOR_SUFFIX, SubmitChangeAuthorForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
+        app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_AUTHOR_SUFFIX, SubmitChangeAuthorForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
 
-            app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_DELETE_SUFFIX, SubmitDeleteForNameAsync)
-                .UseCookieAuthentication()
-                .AddContentAccessPermissionsFilter()
-                .AddWriteMetadataPermissionsFilter();
+        app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_DELETE_SUFFIX, SubmitDeleteForNameAsync)
+            .UseCookieAuthentication()
+            .AddContentAccessPermissionsFilter()
+            .AddWriteMetadataPermissionsFilter();
 
-            app.MapGet("/", () => Results.Redirect(BLOG_PREFIX));
-            app.MapGet("/contact", () => Results.Redirect(LinkForName("contact")));
-        }
+        app.MapGet("/", () => Results.Redirect(BLOG_PREFIX));
+        app.MapGet("/contact", () => Results.Redirect(LinkForName("contact")));
     }
 
-    private static async Task<Results<RazorSlice<BlogEntry>, NotFound, Conflict>>
+    private async Task<Results<RazorSlice<BlogEntry>, NotFound, Conflict>>
     GetBlogEntryHtmlForNameAsync(string name, HttpContext ctx, ClaimsPrincipal? auth, AppDbContext repo,
-        IFusionCache cache, IAntiforgery af, CancellationToken token, int revision = 0)
+        IAntiforgery af, CancellationToken token, int revision = 0)
     {
         var uid = auth?.TryGetUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var contents = await DoGetRenderedBlogEntryForNameAsync(name, cToken, repo, cache, token, revision);
+        var contents = await DoGetRenderedBlogEntryForNameAsync(name, cToken, repo, token, revision);
         return contents.Match<Results<RazorSlice<BlogEntry>, NotFound, Conflict>>(
             content =>
             {
@@ -155,41 +152,41 @@ internal static partial class RoutingExtensions
                 editingCommentId, editContents, replyingToCommentId));
     }
 
-    private static Task<Results<NotFound, Conflict, RazorSlice<BlogEntryEdit>>>
+    private Task<Results<NotFound, Conflict, RazorSlice<BlogEntryEdit>>>
     GetBlogEntryEditorForNameAsync(string name, HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo,
-        IFusionCache cache, IAntiforgery af, CancellationToken token)
+        IAntiforgery af, CancellationToken token)
     {
         auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
-        return RenderEditPageAsync(name, cToken, null, repo, cache, aft, token);
+        return RenderEditPageAsync(name, cToken, null, repo, aft, token);
     }
 
-    private static Task<Results<NotFound, Conflict, RazorSlice<BlogEntryEdit>>>
+    private Task<Results<NotFound, Conflict, RazorSlice<BlogEntryEdit>>>
     PostBlogEntryEditorForNameAsync(string name, [FromForm] EditorFormContents contents, HttpContext ctx,
-    ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache, IAntiforgery af,
+    ClaimsPrincipal auth, AppDbContext repo, IAntiforgery af,
     CancellationToken token)
     {
         auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetTokens(ctx);
-        return RenderEditPageAsync(name, cToken, contents, repo, cache, aft, token);
+        return RenderEditPageAsync(name, cToken, contents, repo, aft, token);
     }
 
     // unify the handling for both GET and POST:
     // if both formTitle and formContents are null then GET endpoint was matched and we fetch from cache;
     // if neither are null then POST was matched and use contents. The handler lambda is responsible for CSRF validation
     // When nameSlug is null, then we are rendering the edit for the create page.
-    private static async Task<Results<NotFound, Conflict, RazorSlice<BlogEntryEdit>>> RenderEditPageAsync(
+    private async Task<Results<NotFound, Conflict, RazorSlice<BlogEntryEdit>>> RenderEditPageAsync(
         string? nameSlug, SharedContent.ConcurrencyToken cToken, Contents? formData, AppDbContext repo,
-        IFusionCache cache, AntiforgeryTokenSet aft, CancellationToken token)
+        AntiforgeryTokenSet aft, CancellationToken token)
     {
         var isCreatePage = nameSlug is null;
         Contents? content = formData;
         Failure? failure = null;
         if (content is null && nameSlug is not null)
         {
-            var fetched = await FetchMarkdownAsync(nameSlug, cToken, repo, cache, token);
+            var fetched = await FetchMarkdownAsync(nameSlug, cToken, repo, token);
             fetched.IfLeft(f => failure = f);
             fetched.IfRight(c => content = c);
         }
@@ -202,7 +199,7 @@ internal static partial class RoutingExtensions
         if (content is not null && isCreatePage)
             nameSlug = content.ComputeSlugName();
 
-        var htmlContents = content?.RenderHtml();
+        var htmlContents = content is null ? null : RenderHtml(content);
         var toPreviewPage = LinkForName(NEW_SLUG[1..]);
         var toSubmitPage = LinkForName("");
         if (!isCreatePage)
@@ -220,62 +217,62 @@ internal static partial class RoutingExtensions
                 IsNewPost: isCreatePage));
     }
 
-    private static async Task<IResult> SubmitBlogEntryEditFormForNameAsync(
+    private async Task<IResult> SubmitBlogEntryEditFormForNameAsync(
         string name, [FromForm] EditorFormContents contents, HttpContext ctx, ClaimsPrincipal auth,
-        AppDbContext repo, IFusionCache cache,
-        IAntiforgery af, ILogger<Routing> logger, CancellationToken token)
+        AppDbContext repo,
+        IAntiforgery af, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitBlogEntryEditForNameAsync(name, uid, contents, isPublic, cToken,
-            repo, cache, logger, token);
+            repo, token);
         return result.Match(
             FailureExtensions.AsResult,
             () => Results.Redirect(LinkForName(name)));
     }
 
-    private static async Task<RazorSlice<BlogEntryEdit>>
-    GetBlogEntryCreatorAsync(HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache,
+    private async Task<RazorSlice<BlogEntryEdit>>
+    GetBlogEntryCreatorAsync(HttpContext ctx, ClaimsPrincipal auth, AppDbContext repo,
         IAntiforgery af, CancellationToken token)
     {
         auth.RequireUid();
         var cToken = new SharedContent.ConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
-        var page = await RenderEditPageAsync(null, cToken, null, repo, cache, aft, token);
+        var page = await RenderEditPageAsync(null, cToken, null, repo, aft, token);
         return (RazorSlice<BlogEntryEdit>)page.Result;
     }
 
-    private static async Task<RazorSlice<BlogEntryEdit>>
+    private async Task<RazorSlice<BlogEntryEdit>>
     PostBlogEntryCreatorAsync([FromForm] EditorFormContents contents, HttpContext ctx, ClaimsPrincipal auth,
-        AppDbContext repo, IFusionCache cache, IAntiforgery af, CancellationToken token)
+        AppDbContext repo, IAntiforgery af, CancellationToken token)
     {
         auth.RequireUid();
         var cToken = new SharedContent.ConcurrencyToken();
         var aft = af.GetTokens(ctx);
-        var page = await RenderEditPageAsync(null, cToken, contents, repo, cache, aft, token);
+        var page = await RenderEditPageAsync(null, cToken, contents, repo, aft, token);
         return (RazorSlice<BlogEntryEdit>)page.Result;
     }
 
-    private static async Task<IResult> SubmitBlogEntryCreationFormAsync(
-        [FromForm] EditorFormContents content, ClaimsPrincipal auth, AppDbContext repo, IFusionCache cache,
-        IAntiforgery af, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult> SubmitBlogEntryCreationFormAsync(
+        [FromForm] EditorFormContents content, ClaimsPrincipal auth, AppDbContext repo,
+        IAntiforgery af, CancellationToken token)
     {
         var uid = auth.RequireUid();
-        var result = await DoSubmitBlogEntryCreationAsync(content, uid, repo, cache, logger, token);
+        var result = await DoSubmitBlogEntryCreationAsync(content, uid, repo, token);
         return result.Match(insertResult => Results.Redirect(LinkForName(insertResult)),
             FailureExtensions.AsResult);
     }
 
-    private static async Task<Results<RazorSlice<ManageEntry>, NotFound, Conflict>>
-    GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
+    private async Task<Results<RazorSlice<ManageEntry>, NotFound, Conflict>>
+    GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         IAntiforgery af, CancellationToken token)
     {
         var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
         var tags = ctx.TryGetTags() ?? [];
         var perms = StringListToTags(tags);
-        var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, cache, token);
+        var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token);
         if (statsResult.IsLeft)
             return statsResult.Match<Results<RazorSlice<ManageEntry>, NotFound, Conflict>>(
                 _ => throw new InvalidOperationException("unexpected: right state"),
@@ -306,9 +303,9 @@ internal static partial class RoutingExtensions
                 EditMetadata: editActions));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitRenameForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitRenameForNameAsync(
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -317,15 +314,15 @@ internal static partial class RoutingExtensions
         {
             var renameCommand = (IManageCommand.Rename)mc;
             return (await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken,
-                    repo, cache, logger, token))
+                    repo, token))
                 .Match(s => Results.Redirect(LinkForName(s)),
                     FailureExtensions.AsResult);
         }, ex => Results.BadRequest(ex.Message));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeTagsForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeTagsForNameAsync(
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -333,16 +330,16 @@ internal static partial class RoutingExtensions
         return await formParseResult.MatchAsync(async mc =>
         {
             var setTagsCommand = (IManageCommand.SetTags)mc;
-            return (await DoSubmitChangeTagsForNameAsync(name, uid, setTagsCommand, cToken, repo, cache,
-                    logger, token))
+            return (await DoSubmitChangeTagsForNameAsync(name, uid, setTagsCommand, cToken, repo,
+                    token))
                 .Match(FailureExtensions.AsResult,
                     () => Results.Redirect(BLOG_PREFIX));
         }, ex => Results.BadRequest(ex.Message));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -352,15 +349,15 @@ internal static partial class RoutingExtensions
         {
             var authorCommand = (IManageCommand.SetAuthor)mc;
             return (await DoSubmitSetAuthorForNameAsync(name, uid, initiallyPublic, authorCommand, cToken, repo,
-                    cache, logger, token))
+                    token))
                 .Match(_ => Results.Redirect(BLOG_PREFIX),
                     FailureExtensions.AsResult);
         }, ex => Results.BadRequest(ex.Message));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitDeleteForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitDeleteForNameAsync(
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -369,7 +366,7 @@ internal static partial class RoutingExtensions
         return await formParseResult.MatchAsync(async mc =>
         {
             var _ = (IManageCommand.Delete)mc; // type check and discard
-            return (await DoDeleteBlogEntryAsync(name, initiallyPublic, uid, cToken, repo, cache, logger, token))
+            return (await DoDeleteBlogEntryAsync(name, initiallyPublic, uid, cToken, repo, token))
                 .Match(FailureExtensions.AsResult,
                     () => Results.Redirect(BLOG_PREFIX));
         }, ex => Results.BadRequest(ex.Message));

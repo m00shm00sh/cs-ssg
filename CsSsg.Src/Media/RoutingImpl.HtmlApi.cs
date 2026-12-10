@@ -127,14 +127,14 @@ internal partial class RoutingImpl
 
     private async Task<IResult> SubmitMediaUpdateFormForNameAsync(
         string name, [FromForm] IFormFile upload, HttpContext ctx, ClaimsPrincipal auth, StorageConnections conns,
-        IFusionCache cache, IAntiforgery af, ILogger<Routing> logger, CancellationToken token)
+        IAntiforgery af, CancellationToken token)
     {
         var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var cToken = ctx.RequireConcurrencyToken();
 
         var(uObject, uStream) = upload.ToObject();
         var result = await DoSubmitMediaEditForNameAsync(name, auth, uObject, uStream, isPublic,
-            cToken, conns, cache, logger, token);
+            cToken, conns, token);
         return result.Match(
             FailureExtensions.AsResult,
             () => Results.Redirect(LinkForName(name)));
@@ -150,26 +150,26 @@ internal partial class RoutingImpl
     }
 
     private async Task<IResult> SubmitMediaCreationFormAsync(
-        [FromForm] IFormFile upload, ClaimsPrincipal auth, StorageConnections conns, IFusionCache cache,
-        IAntiforgery af, ILogger<Routing> logger, CancellationToken token)
+        [FromForm] IFormFile upload, ClaimsPrincipal auth, StorageConnections conns,
+        IAntiforgery af, CancellationToken token)
     {
         auth.RequireUid();
         var (uObject, uStream) = upload.ToObject();
         var result = await DoSubmitMediaCreationAsync(upload.FileName, uObject, uStream, auth,
-            conns, cache, logger, token);
+            conns, token);
         return result.Match(insertedName => Results.Redirect(LinkForName(insertedName)),
             FailureExtensions.AsResult);
     }
 
-    private static async Task<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>
-    GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
+    private async Task<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>
+    GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         IAntiforgery af, CancellationToken token)
     {
         var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
         var tags = ctx.TryGetTags() ?? [];
         var perms = Post.RepositorySupport.StringListToTags(tags);
-        var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, cache, token);
+        var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token);
         if (statsResult.IsLeft)
             return statsResult.Match<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>(
                 _ => throw new InvalidOperationException("unexpected: right state"),
@@ -203,9 +203,9 @@ internal partial class RoutingImpl
                 EditMetadata: editActions));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitRenameForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitRenameForNameAsync(
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -213,15 +213,15 @@ internal partial class RoutingImpl
         return await formParseResult.MatchAsync(async mc =>
         {
             var renameCommand = (IManageCommand.Rename)mc;
-            return (await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken, repo, cache, logger, token))
+            return (await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken, repo, token))
                 .Match(s => Results.Redirect(LinkForName(s)),
                     FailureExtensions.AsResult);
         }, ex => Results.BadRequest(ex.Message));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeTagsForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -229,16 +229,15 @@ internal partial class RoutingImpl
         return await formParseResult.MatchAsync(async mc =>
         {
             var setPermissionsCommand = (IManageCommand.SetTags)mc;
-            return (await DoSubmitChangeTagsForNameAsync(name, uid, setPermissionsCommand, cToken, repo, cache,
-                    logger, token))
+            return (await DoSubmitChangeTagsForNameAsync(name, uid, setPermissionsCommand, cToken, repo, token))
                 .Match(FailureExtensions.AsResult,
                     () => Results.Redirect(MEDIA_PREFIX));
         }, ex => Results.BadRequest(ex.Message));
     }
 
-    private static async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+    private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -247,16 +246,15 @@ internal partial class RoutingImpl
         return await formParseResult.MatchAsync(async mc =>
         {
             var authorCommand = (IManageCommand.SetAuthor)mc;
-            return (await DoSubmitSetAuthorForNameAsync(name, uid, initiallyPublic, authorCommand, cToken, repo,
-                    cache, logger, token))
+            return (await DoSubmitSetAuthorForNameAsync(name, uid, initiallyPublic, authorCommand, cToken, repo, token))
                 .Match(_ => Results.Redirect(MEDIA_PREFIX),
                     FailureExtensions.AsResult);
         }, ex => Results.BadRequest(ex.Message));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitDeleteForNameAsync(
-        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, StorageConnections conns, IFusionCache cache,
-        IAntiforgery aft, ILogger<Routing> logger, CancellationToken token)
+        string name, IFormCollection form, ClaimsPrincipal auth, HttpContext ctx, StorageConnections conns,
+        IAntiforgery aft, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
@@ -265,7 +263,7 @@ internal partial class RoutingImpl
         return await formParseResult.MatchAsync(async mc =>
         {
             var _ = (IManageCommand.Delete)mc; // type check and discard
-            return (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, conns, cache, logger, token))
+            return (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, conns, token))
                 .Match(FailureExtensions.AsResult,
                     () => Results.Redirect(MEDIA_PREFIX));
         }, ex => Results.BadRequest(ex.Message));

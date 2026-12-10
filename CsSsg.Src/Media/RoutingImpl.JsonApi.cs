@@ -94,7 +94,7 @@ internal partial class RoutingImpl
     }
 
     private async Task<IResult> SubmitMediaEditForNameAsync(string name, HttpContext ctx, HttpRequest req,
-        ClaimsPrincipal auth, StorageConnections conns, IFusionCache cache, ILogger<Routing> logger,
+        ClaimsPrincipal auth, StorageConnections conns,
         CancellationToken token)
     {
         var cToken = ctx.RequireConcurrencyToken();
@@ -104,13 +104,13 @@ internal partial class RoutingImpl
             return Results.BadRequest("missing content-type header");
         var contents = new Object(cType, ":inline:", -1);
         var result = await DoSubmitMediaEditForNameAsync(name, auth, contents, req.Body, isPublic, cToken, conns,
-            cache, logger, token);
+            token);
         return result.Match(FailureExtensions.AsResult,
             Results.NoContent);
     }
 
     private async Task<IResult> SubmitMediaCreationAsync(HttpContext ctx, HttpRequest req, ClaimsPrincipal auth,
-        StorageConnections conns, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        StorageConnections conns, CancellationToken token)
     {
         auth.RequireUid();
         var filename = req.GetFilenameFromContentDisposition();
@@ -120,19 +120,18 @@ internal partial class RoutingImpl
         if (cType is null)
             return Results.BadRequest("missing content-type header");
         var contents = new Object(cType, ":inline:", -1);
-        var result = await DoSubmitMediaCreationAsync(filename, contents, req.Body, auth, conns, cache,
-            logger, token);
+        var result = await DoSubmitMediaCreationAsync(filename, contents, req.Body, auth, conns, token);
         return result.Match(insertedName => Results.Created((string?)null, insertedName),
             FailureExtensions.AsResult);
     }
 
-    private static async Task<Results<Ok<Stats>, NotFound, Conflict>> GetStatsForNameAsync(
-        string name, HttpContext ctx, AppDbContext repo, IFusionCache cache, CancellationToken token)
+    private async Task<Results<Ok<Stats>, NotFound, Conflict>> GetStatsForNameAsync(
+        string name, HttpContext ctx, AppDbContext repo, CancellationToken token)
     {
         var tags = ctx.TryGetTags() ?? [];
         var cToken = ctx.RequireConcurrencyToken();
         var perms = Post.RepositorySupport.StringListToTags(tags);
-        var stats = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, cache, token);
+        var stats = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token);
         return stats.Match<Results<Ok<Stats>, NotFound, Conflict>>(
             s => TypedResults.Ok(s),
             failure => failure switch
@@ -143,51 +142,51 @@ internal partial class RoutingImpl
             });
     }
 
-    private static async Task<IResult> RenameMediaEntryAsync(
+    private async Task<IResult> RenameMediaEntryAsync(
         string name, IManageCommand.Rename renameCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
-        IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var result = await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken,
-            repo, cache, logger, token);
+            repo, token);
         return result.Match(_ => Results.NoContent(),
             FailureExtensions.AsResult);
     }
 
     private async Task<IResult> ChangeTagsForNameAsync(
         string name, IManageCommand.SetTags tagsCommand, ClaimsPrincipal auth, HttpContext ctx,
-        AppDbContext repo, IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        AppDbContext repo, CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var result = await DoSubmitChangeTagsForNameAsync(name, uid, tagsCommand, cToken,
-            repo, cache, logger, token);
+            repo, token);
         return result.Match(FailureExtensions.AsResult,
             Results.NoContent);
     }
 
-    private static async Task<IResult> ChangeAuthorForNameAsync(
+    private async Task<IResult> ChangeAuthorForNameAsync(
         string name, IManageCommand.SetAuthor authorCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
-        IFusionCache cache, ILogger<Routing> logger, CancellationToken token)
+        CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitSetAuthorForNameAsync(name, uid, isPublic, authorCommand, cToken,
-            repo, cache, logger, token);
+            repo, token);
         return result.Match(_ => Results.NoContent(),
             FailureExtensions.AsResult);
     }
 
     private async Task<IResult> DeleteMediaEntryAsync(
-        string name, ClaimsPrincipal auth, HttpContext ctx, StorageConnections conns, IFusionCache cache,
-        ILogger<Routing> logger, CancellationToken token)
+        string name, ClaimsPrincipal auth, HttpContext ctx, StorageConnections conns,
+        CancellationToken token)
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
-        return await DoDeleteMediumAsync(name, isPublic, uid, cToken, conns, cache, logger, token)
+        return await DoDeleteMediumAsync(name, isPublic, uid, cToken, conns, token)
             .Match(FailureExtensions.AsResult,
                 Results.NoContent);
     }
