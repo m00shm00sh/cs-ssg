@@ -5,6 +5,16 @@ using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Media;
 
+/// <summary>
+/// The scoped services a storage handler needs to reach its backend for one request.
+/// </summary>
+/// <remarks>
+/// This remains a per-request dependency-injection parameter instead of being injected into an
+/// <see cref="IStorageHandler"/>: handlers are registered as singletons, while <see cref="StorageConnections"/>
+/// transitively depends on the request-scoped <see cref="AppDbContext"/> and any other scoped services it may
+/// grow to include. Passing the scoped instance into each handler call keeps request state out of the singleton
+/// and lets every operation within a request share the same database context.
+/// </remarks>
 internal record StorageConnections(AppDbContext DbContext);
 
 /// <summary>
@@ -27,6 +37,8 @@ internal sealed class UsesDatabaseAttribute : Attribute;
 /// <remarks>
 /// Handlers are registered with dependency injection in preferred order; the first handler that accepts an
 /// operation services it. See <see cref="Resolver"/> for the fan-out and availability rules.
+/// Handlers are singletons, so request-scoped state is supplied per call through the <see cref="StorageConnections"/>
+/// parameter rather than by constructor injection.
 /// </remarks>
 internal interface IStorageHandler
 {
