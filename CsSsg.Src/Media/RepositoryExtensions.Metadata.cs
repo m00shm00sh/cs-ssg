@@ -310,15 +310,8 @@ internal static partial class RepositoryExtensions
                     ctx.TryToInsertMediaRowAsync, AddV7UuidToSlugForConflictResolution,
                     token);
 
-                // invoke an exec-only select to lock the row
-                await ctx.Media
-                    .Where(m => m.Id == toInsert.Id)
-                    .ForUpdate()
-                    .SingleAsync(token);
-
-                toInsert.LatestContentRevisionId = revision.Id;
-                toInsert.LatestRevisionAuthorId = userId;
-                await ctx.SaveChangesAsync(token);
+                // the revision insert trigger points the medium at this revision and updates num_revs
+                ctx.ChangeTracker.Clear();
 
                 // the metadata commit and journal completion are one transaction, so a crash cannot leave a
                 // committed save looking like an abandoned write
@@ -397,15 +390,13 @@ internal static partial class RepositoryExtensions
                     throw new FailureException(Failure.Conflict);
 
                 mediaId = row.Id;
-                revision.RevisionNumber = row.NumberOfRevisions + 1;
                 revision.MediaId = row.Id;
                 // explicitly Add so EF treats the pre-assigned key as a new row rather than an update
                 ctx.MediaRevisions.Add(revision);
                 await ctx.SaveChangesAsync(token);
-                row.LatestContentRevisionId = revision.Id;
-                row.LatestRevisionAuthorId = userId;
-                row.NumberOfRevisions += 1;
-                await ctx.SaveChangesAsync(token);
+
+                // the revision insert trigger updates the medium's latest-revision pointer and num_revs
+                ctx.ChangeTracker.Clear();
 
                 // clear the in-flight marker in the same transaction as the revision it confirms
                 await ctx.RemoveInflightBlobsAsync([revision.Location], token);
