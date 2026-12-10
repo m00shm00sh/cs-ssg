@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.Media;
-using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
 
 using CsSsg.Test.Post;
@@ -44,8 +43,7 @@ public partial class ApiTests
     public async Task TestSaveBlob_GeneratesKnownNameAndStores()
     {
         await using var db = _contextFactory();
-        var resolver = new Resolver(Features.ParseFeatureFlagsString(Features.DbMediaStorage),
-            _loggerFactory.CreateLogger<Resolver>());
+        var resolver = new Resolver([new DbStorageHandler()], _loggerFactory.CreateLogger<Resolver>());
         var data = new byte[] { 9, 8, 7 };
         await using var stream = new MemoryStream(data);
 
@@ -53,7 +51,7 @@ public partial class ApiTests
             new BlobStoreRequest(data.Length, "a/a"), stream, TestContext.Current.CancellationToken);
         var location = result.RequireSuccess(_logger, "save-blob");
 
-        var prefix = $"{Resolver.DbStorageHandler.Prefix}:";
+        var prefix = $"{DbStorageHandler.Prefix}:";
         Assert.StartsWith(prefix, location);
         var id = Guid.Parse(location[prefix.Length..]);
         Assert.True(await _blobExistsAsync(db, id));

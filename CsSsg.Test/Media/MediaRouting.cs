@@ -10,22 +10,31 @@ namespace CsSsg.Test.Media;
 /// Media routing implementations for unit tests.
 /// </summary>
 /// <remarks>
-/// The routing implementation is instantiated with feature flags. These tests exercise the
-/// database-backed storage path, so the <see cref="Features.DbMediaStorage"/> flag is enabled.
-/// A second instance without the flag is used to exercise the no-storage-handler path.
+/// The routing implementation is instantiated with an explicit resolver. These tests exercise the
+/// database-backed storage path, so the <see cref="Features.DbMediaStorage"/> handler is registered.
+/// A second instance without any storage handler is used to exercise the no-handler path.
 /// </remarks>
-internal sealed class MediaRouting(ILoggerFactory loggerFactory, IFusionCache cache)
+internal sealed class MediaRouting
 {
     /// <summary>
-    /// Routing implementation with <see cref="Features.DbMediaStorage"/> enabled.
+    /// Routing implementation with the database storage handler registered.
     /// </summary>
-    internal RoutingImpl Shared { get; } =
-        new(Features.ParseFeatureFlagsString(Features.DbMediaStorage), loggerFactory, cache);
+    internal RoutingImpl Shared { get; }
 
     /// <summary>
-    /// Routing implementation without <see cref="Features.DbMediaStorage"/> enabled, so the resolver
-    /// has no storage handlers available.
+    /// Routing implementation without any storage handler registered, so the resolver has no handlers
+    /// available.
     /// </summary>
-    internal RoutingImpl NoStorage { get; } =
-        new(Features.ParseFeatureFlagsString(""), loggerFactory, cache);
+    internal RoutingImpl NoStorage { get; }
+
+    internal MediaRouting(ILoggerFactory loggerFactory, IFusionCache cache)
+    {
+        Shared = Build(Features.ParseFeatureFlagsString(Features.DbMediaStorage), [new DbStorageHandler()],
+            loggerFactory, cache);
+        NoStorage = Build(Features.ParseFeatureFlagsString(""), [], loggerFactory, cache);
+    }
+
+    private static RoutingImpl Build(Features flags, IStorageHandler[] handlers,
+        ILoggerFactory loggerFactory, IFusionCache cache)
+        => new(flags, loggerFactory, new Resolver(handlers, loggerFactory.CreateLogger<Resolver>()), cache);
 }
