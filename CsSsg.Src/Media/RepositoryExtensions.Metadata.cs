@@ -114,6 +114,38 @@ internal static partial class RepositoryExtensions
         }
 
         /// <summary>
+        /// Gets media permissions for a slug and joins the viewer's current auth version into the same query.
+        /// </summary>
+        /// <param name="slug">slug name</param>
+        /// <param name="viewerUid">current user id</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>the permissions and the viewer's current auth version, if either exists</returns>
+        public async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForMediaWithAuthVersionAsync(
+            string slug, Guid viewerUid, CancellationToken token)
+        {
+            var row = await ctx.Media.AsNoTracking()
+                .Where(m => m.Slug == slug)
+                .Select(m => new
+                {
+                    m.AuthorId,
+                    Tags = m.Tags.Select(t => t.Tag).ToList(),
+                    m.PVer,
+                    ViewerPVer = ctx.Users
+                        .Where(u => u.Id == viewerUid)
+                        .Select(u => (int?)u.PVer)
+                        .FirstOrDefault()
+                })
+                .SingleOrDefaultAsync(token);
+            if (row is null)
+                return (null, null);
+            return (new PostPermissions(
+                row.AuthorId,
+                row.Tags,
+                new ConcurrencyToken(row.PVer)
+            ), row.ViewerPVer);
+        }
+
+        /// <summary>
         /// Queries modify timestamp for slug.
         /// </summary>
         /// <param name="slug">slug name</param>

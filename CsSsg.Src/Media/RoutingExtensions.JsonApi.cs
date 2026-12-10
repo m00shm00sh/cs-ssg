@@ -28,9 +28,11 @@ internal partial class RoutingExtensionsImpl
         var apiGroup = app.MapGroup(apiPrefix);
 
         apiGroup.MapGet(MEDIA_PREFIX, ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
-                entries => entries.ToList()))
+                entries => TypedResults.Ok(entries.ToList())))
             .UseJwtBearerAuthentication()
-            .Produces(StatusCodes.Status401Unauthorized);
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
 
         apiGroup.MapGet(MEDIA_PREFIX + NAME_SLUG, InvokeDoGetMediaAsync)
             .UseJwtBearerAuthentication()

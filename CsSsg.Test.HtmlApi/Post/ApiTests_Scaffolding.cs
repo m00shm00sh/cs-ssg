@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
 
 using static CsSsg.Src.Post.IManageCommand;
+using CsSsg.Src.User;
 using Request = CsSsg.Src.User.Request;
 
 using CsSsg.Test.Fixtures;

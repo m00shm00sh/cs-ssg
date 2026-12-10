@@ -1,3 +1,4 @@
+using CsSsg.Src.Auth;
 using CsSsg.Src.Filters;
 using CsSsg.Src.User;
 
@@ -6,8 +7,8 @@ namespace CsSsg.Src.Post;
 internal static class FilterConfigurationExtensions
 {
     internal static readonly ContentAccessPermissionFilterConfigurator ContentAccessFilterConfig = new("post",
-        async (db, slug, token) =>
-            await db.GetPermissionsForContentAsync(slug, token));
+        async (db, slug, viewerUid, token) =>
+            await db.GetPermissionsForContentWithAuthVersionAsync(slug, viewerUid, token));
 
     internal static readonly WritePermissionFilterConfigurator WriteFilterConfig = new("post",
         (db, user, token) =>
@@ -35,6 +36,7 @@ internal static class FilterConfigurationExtensions
     {
         internal RouteHandlerBuilder AddContentAccessPermissionsFilter()
         {
+            route.WithMetadata(ContentAccessValidatesAuthVersionMetadata.Instance);
             route.AddEndpointFilter(ContentAccessFilterConfig);
             route.AddEndpointFilter<ContentAccessPermissionFilter>();
             return route;

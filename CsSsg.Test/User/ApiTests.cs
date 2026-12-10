@@ -2,6 +2,7 @@ using CsSsg.Src.Auth;
 using KotlinScopeFunctions;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
@@ -12,23 +13,25 @@ using CsSsg.Test.Fixtures;
 
 namespace CsSsg.Test.User;
 
-public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
 #region scaffolding
     private readonly Func<AppDbContext> _contextFactory;
     private readonly PasswordHasherRegistry _passwordSvc;
+    private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ApiTests> _logger;
+    private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
 
     public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)
     {
-        var loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
-        fixture.DbContextOptionsBuilder.UseLoggerFactory(loggerFactory);
+        _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
+        fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
         _contextFactory = fixture.CreateContext;
         _passwordSvc = hashingFixture.PasswordSvc;
-        _logger = loggerFactory.CreateLogger<ApiTests>();
+        _logger = _loggerFactory.CreateLogger<ApiTests>();
     }
     
     private static int _nextUserId =>  Interlocked.Increment(ref _userCounter);
@@ -333,7 +336,7 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
             _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
                 
-        var deleteResult = await DoDeleteUserAsync(signupUC.Id, uReq.Email, dbContext,
+        var deleteResult = await DoDeleteUserAsync(signupUC.ToIdentity(), uReq.Email, dbContext,
             TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NoContent);
     }
@@ -348,7 +351,7 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
             _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
         _logger.LogInformation("Delete user");
-        var deleteResult = await DoDeleteUserAsync(signupUC.Id, user.Email, dbContext,
+        var deleteResult = await DoDeleteUserAsync(signupUC.ToIdentity(), user.Email, dbContext,
             TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NoContent);
         _logger.LogInformation("Attempt login");
@@ -361,7 +364,8 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
     public async Task TestUserDelete_FailsForMissingEmail()
     {
         await using var dbContext = _contextFactory();
-        var deleteResult = await DoDeleteUserAsync(Guid.Empty, "@/", dbContext, TestContext.Current.CancellationToken);
+        var emptyUser = new RepositoryExtensions.UserClaims(Guid.Empty, []).ToIdentity();
+        var deleteResult = await DoDeleteUserAsync(emptyUser, "@/", dbContext, TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NotFound);
     }
     
@@ -375,9 +379,151 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
             _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
             
-        var deleteResult = await DoDeleteUserAsync(Guid.Empty, user.Email, dbContext,
+        var emptyUser = new RepositoryExtensions.UserClaims(Guid.Empty, []).ToIdentity();
+        var deleteResult = await DoDeleteUserAsync(emptyUser, user.Email, dbContext,
             TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as ForbidHttpResult);
+    }
+#endregion
+#region Admin users
+    private async Task<(Request, RepositoryExtensions.UserClaims)> _signupUserAsync(AppDbContext dbContext)
+    {
+        var request = _nextDetails();
+        var (signupResult, claims) = await DoPostUserSignupActionAsync(dbContext, request,
+            _passwordSvc, TestContext.Current.CancellationToken);
+        Assert.NotNull(signupResult as RedirectHttpResult);
+        return (request, claims);
+    }
+
+    [Fact]
+    public async Task TestAdminUsers_CanDeleteAnotherUser()
+    {
+        await using var dbContext = _contextFactory();
+        var (_, adminClaims) = await _signupUserAsync(dbContext);
+        var (target, _) = await _signupUserAsync(dbContext);
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS));
+
+        var deleteResult = await DoDeleteUserAsync(admin, target.Email, dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(deleteResult as NoContent);
+    }
+
+    [Fact]
+    public async Task TestAdminUsers_CannotDeleteAnotherUserWithoutRole()
+    {
+        await using var dbContext = _contextFactory();
+        var (_, userClaims) = await _signupUserAsync(dbContext);
+        var (target, _) = await _signupUserAsync(dbContext);
+
+        var deleteResult = await DoDeleteUserAsync(userClaims.ToIdentity(), target.Email, dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(deleteResult as ForbidHttpResult);
+    }
+
+    [Fact]
+    public async Task TestAdminUsers_ReplacesNonAdminRolesAndPreservesAdminRoles()
+    {
+        await using var dbContext = _contextFactory();
+        var (_, adminClaims) = await _signupUserAsync(dbContext);
+        var (target, targetClaims) = await _signupUserAsync(dbContext);
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS));
+        _ = await dbContext.GrantRolesAndRefreshClaimsAsync(targetClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_CONTENT));
+
+        var desiredRoles = new List<(RoleNamespace, string)>
+        {
+            (RoleNamespace.View, "public"),
+            (RoleNamespace.Edit, "editors"),
+            (RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS)
+        };
+        var updateResult = await DoReplaceUserRolesAsync(admin, target.Email, desiredRoles, dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.True(updateResult.IsNone, $"role update failed: {updateResult}");
+
+        var entry = (await dbContext.FindEntryForUserByEmailAsync(target.Email,
+            TestContext.Current.CancellationToken)).Match(e => e, () => throw new InvalidOperationException());
+        Assert.Contains((RoleNamespace.View, "public"), entry.Roles);
+        Assert.Contains((RoleNamespace.Edit, "editors"), entry.Roles);
+        Assert.DoesNotContain((RoleNamespace.Search, "public"), entry.Roles);
+        // the desired admin grant was filtered out, but the existing admin role was preserved
+        Assert.Contains((RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_CONTENT), entry.Roles);
+        Assert.DoesNotContain((RoleNamespace.Special, RepositoryExtensions.TAG_ADMIN_USERS), entry.Roles);
+    }
+
+    [Fact]
+    public async Task TestUserSnapshotCache_StaysStaleUntilExplicitlyInvalidated()
+    {
+        await using var dbContext = _contextFactory();
+        var (request, claims) = await _signupUserAsync(dbContext);
+        var uid = claims.Id;
+
+        var initial = await UserSnapshotCache.GetAsync(_cache, dbContext, uid,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(initial);
+        Assert.Equal(1, initial.PVer);
+
+        var currentRoles = (await dbContext.FindEntryForUserAsync(uid,
+                TestContext.Current.CancellationToken))
+            .Match(e => e.Roles, () => throw new InvalidOperationException("user disappeared"));
+        var grantResult = await dbContext.SetUserRolesAsync(uid,
+            [..currentRoles, (RoleNamespace.Edit, "cached-role")],
+            TestContext.Current.CancellationToken);
+        Assert.True(grantResult.IsNone);
+
+        var stillCached = await UserSnapshotCache.GetAsync(_cache, dbContext, uid,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(stillCached);
+        Assert.Equal(initial.PVer, stillCached.PVer);
+        Assert.DoesNotContain((RoleNamespace.Edit, "cached-role"), stillCached.Roles);
+
+        await UserSnapshotCache.InvalidateForEmailAsync(_cache, dbContext, request.Email,
+            TestContext.Current.CancellationToken);
+        var refreshed = await UserSnapshotCache.GetAsync(_cache, dbContext, uid,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(refreshed);
+        Assert.Equal(initial.PVer + 1, refreshed.PVer);
+        Assert.Contains((RoleNamespace.Edit, "cached-role"), refreshed.Roles);
+    }
+
+    [Fact]
+    public async Task TestUserCacheInvalidation_RemovesAllPerUserCaches()
+    {
+        var uid = Guid.NewGuid();
+        var cache = new FusionCache(new FusionCacheOptions());
+        var keys = new[]
+        {
+            ($"auth-user/{uid}", $"auth-user/{uid}"),
+            ($"listing/{uid}", $"listing/{uid}"),
+            ($"listing-media/{uid}", $"listing-media/{uid}")
+        };
+        foreach (var (key, tag) in keys)
+            await cache.SetAsync(key, "cached", tags: [tag], token: TestContext.Current.CancellationToken);
+
+        await UserCacheInvalidation.InvalidateAllForUserAsync(cache, uid,
+            TestContext.Current.CancellationToken);
+
+        foreach (var (key, _) in keys)
+        {
+            var entry = await cache.TryGetAsync<string>(key, token: TestContext.Current.CancellationToken);
+            Assert.False(entry.HasValue);
+        }
+    }
+
+    [Fact]
+    public async Task TestAdminUsers_NonAdminCannotChangeRoles()
+    {
+        await using var dbContext = _contextFactory();
+        var (_, userClaims) = await _signupUserAsync(dbContext);
+        var (target, _) = await _signupUserAsync(dbContext);
+
+        var updateResult = await DoReplaceUserRolesAsync(userClaims.ToIdentity(), target.Email,
+            [(RoleNamespace.View, "public")], dbContext, TestContext.Current.CancellationToken);
+        Assert.True(updateResult.IsSome, "expected the role update to be rejected");
     }
 #endregion
 }

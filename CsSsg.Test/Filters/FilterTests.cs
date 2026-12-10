@@ -55,10 +55,10 @@ public class FilterTests
         ]).ToIdentity();
         
         // ReSharper disable once ConvertToLocalFunction
-        ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _) =>
-            new ValueTask<RepositoryExtensions.PostPermissions?>(
-                new RepositoryExtensions.PostPermissions(ownerId, contentTags.ToList(), 
-                    new SharedContent.ConcurrencyToken()));
+        ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _, _) =>
+            new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
+                (new RepositoryExtensions.PostPermissions(ownerId, contentTags.ToList(),
+                    new SharedContent.ConcurrencyToken()), null));
         var cfConfig =
             new ContentAccessPermissionFilterConfigurator("unittest.filter", callback);
 
@@ -71,6 +71,50 @@ public class FilterTests
             () => Assert.Equal(expAccess, level),
             () => Assert.Equal(contentTags, gotTags)
         );
+    }
+
+    [Fact]
+    public async Task TestContentAccessFilter_AdminContentOverridesUidMismatch()
+    {
+        var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
+        var user = new Src.User.RepositoryExtensions.UserClaims(id1, [
+            (RoleNamespace.Special, Src.User.RepositoryExtensions.TAG_ADMIN_CONTENT)
+        ]).ToIdentity();
+
+        ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _, _) =>
+            new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
+                (new RepositoryExtensions.PostPermissions(id2, ["private"],
+                    new SharedContent.ConcurrencyToken()), null));
+        var cfConfig = new ContentAccessPermissionFilterConfigurator("unittest.admin", callback);
+
+        var filter = new ContentAccessPermissionFilter(cfLogger, _cache, null!);
+        var perms = await filter.GetPermissionsAsync(cfConfig, "admin-content", user,
+            TestContext.Current.CancellationToken);
+        perms.Match(
+            p => Assert.Equal(AccessLevel.FullControl, p.Item1),
+            () => Assert.Fail("expected permissions but got none"));
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public async Task TestContentAccessFilter_ValidatesJoinedAuthVersion(int joinedPVer, bool expectStale)
+    {
+        var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
+        var user = new Src.User.RepositoryExtensions.UserClaims(id1, [], PVer: 1).ToIdentity();
+        ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _, _) =>
+            new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
+                (new RepositoryExtensions.PostPermissions(id1, [], new SharedContent.ConcurrencyToken()),
+                    joinedPVer));
+        var cfConfig = new ContentAccessPermissionFilterConfigurator($"unittest.auth.{joinedPVer}", callback);
+        var filter = new ContentAccessPermissionFilter(cfLogger, _cache, null!);
+
+        var lookup = await filter.GetPermissionsWithAuthVersionAsync(cfConfig, $"auth-{joinedPVer}", user, true,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectStale, lookup.AuthVersionStale);
+        if (!expectStale)
+            lookup.Permissions.IfNone(() => Assert.Fail("expected permissions"));
     }
 
     private static (DefaultHttpContext Http, TestEndpointFilterInvocationContext Context) _makeFilterContext(
@@ -86,11 +130,11 @@ public class FilterTests
         _makeConflictFilter(string category)
     {
         var lookups = RefBox.Create(0);
-        var config = new ContentAccessPermissionFilterConfigurator(category, (_, _, _) =>
+        var config = new ContentAccessPermissionFilterConfigurator(category, (_, _, _, _) =>
         {
             var lookup = ++lookups.Value;
-            return new ValueTask<RepositoryExtensions.PostPermissions?>(
-                new RepositoryExtensions.PostPermissions(id1, [], new SharedContent.ConcurrencyToken(lookup)));
+            return new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
+                (new RepositoryExtensions.PostPermissions(id1, [], new SharedContent.ConcurrencyToken(lookup)), null));
         });
         var filter = new ContentAccessPermissionFilter(
             _loggerFactory.CreateLogger<ContentAccessPermissionFilter>(), _cache, null!);

@@ -1,23 +1,29 @@
 using System.Net;
+using CsSsg.Src.Db;
 using CsSsg.Src.User;
 using KotlinScopeFunctions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
 
 using Request = CsSsg.Src.User.Request;
+using Role = (CsSsg.Src.Db.RoleNamespace, string);
 
 using CsSsg.Test.Fixtures;
+using CsSsg.Test.User;
+using static CsSsg.Test.User.AdminRoleTestSupport;
 
 using CsSsg.Test.JsonApi.Fixture;
 using CsSsg.Test.JsonApi.Http;
+using static CsSsg.Test.JsonApi.Http.RequestUtils;
 
 namespace CsSsg.Test.JsonApi.User;
 
-public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
 #region scaffolding
     private readonly ILogger<ApiTests> _logger;
     private readonly HttpClient _client;
+    private readonly PostgresFixture _dbFixture;
 
     // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _userCounter;
@@ -25,6 +31,7 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
     public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)
     {
+        _dbFixture = fixture;
         var factory = new WebAppFactory(outputHelper, fixture, hashingFixture);
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions()
         {
@@ -44,6 +51,28 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
         _logger.LogInformation("Create user {nextUserId}", nextUserId);
         var user = new Request(Email: $"{nextUserId}@test!json!user", Password: $"test{nextUserId}");
         return user;
+    }
+
+    private async Task<LoginResponse> _signupAsync(Request user)
+    {
+        var response = await _client.ApiPostJsonAsync("/auth/signup", user,
+            token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<LoginResponse> _loginAsync(Request user)
+    {
+        var response = await _client.ApiPostJsonAsync("/auth/login", user,
+            token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.ReadAsJsonAsync<LoginResponse>(TestContext.Current.CancellationToken);
+    }
+
+    private async Task GrantRoleAsync(string email, Role role)
+    {
+        await using var db = _dbFixture.CreateContext();
+        await AdminRoleTestSupport.GrantRoleAsync(db, email, role, TestContext.Current.CancellationToken);
     }
 #endregion
 #region Signup, login, signout
@@ -118,6 +147,80 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
         response = await _client.ApiDeleteWithBearerAsync($"/user/{user.Email}", authToken,
             TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        _logger.LogInformation("The deleted user's old token is no longer accepted");
+        response = await _client.ApiGetWithOptionsAsync("/media", new GetOptions { Bearer = authToken },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+#endregion
+#region Admin users
+    [Fact]
+    public async Task TestAdminUsers_ReplacesTargetRoles()
+    {
+        var admin = _nextDetails();
+        var target = _nextDetails();
+        _ = await _signupAsync(admin);
+        _ = await _signupAsync(target);
+        await GrantRoleAsync(admin.Email, (RoleNamespace.Special, TAG_ADMIN_USERS));
+        var adminLogin = await _loginAsync(admin);
+
+        var replacements = new[]
+        {
+            new RoleAssignment("view", "public"),
+            new RoleAssignment("edit", "editors")
+        };
+        var response = await _client.ApiPutJsonWithBearerAsync($"/user/{target.Email}/roles",
+            adminLogin.Token, replacements, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        await using var db = _dbFixture.CreateContext();
+        var roles = await AdminRoleTestSupport.GetRolesAsync(db, target.Email,
+            TestContext.Current.CancellationToken);
+        Assert.Contains((RoleNamespace.View, "public"), roles);
+        Assert.Contains((RoleNamespace.Edit, "editors"), roles);
+        Assert.DoesNotContain((RoleNamespace.Search, "public"), roles);
+    }
+
+    [Fact]
+    public async Task TestRoleChange_InvalidatesTargetToken()
+    {
+        var admin = _nextDetails();
+        var target = _nextDetails();
+        _ = await _signupAsync(admin);
+        var targetLogin = await _signupAsync(target);
+        await GrantRoleAsync(admin.Email, (RoleNamespace.Special, TAG_ADMIN_USERS));
+        var adminLogin = await _loginAsync(admin);
+
+        var response = await _client.ApiPutJsonWithBearerAsync($"/user/{target.Email}/roles",
+            adminLogin.Token, new[] { new RoleAssignment("view", "public") },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        _logger.LogInformation("Try the target's old token after the role change");
+        response = await _client.ApiGetWithOptionsAsync("/media",
+            new GetOptions { Bearer = targetLogin.Token }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+
+        _logger.LogInformation("The target can log in again and use the refreshed token");
+        targetLogin = await _loginAsync(target);
+        response = await _client.ApiGetWithOptionsAsync("/media",
+            new GetOptions { Bearer = targetLogin.Token }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task TestUserRoles_RejectsNonAdmin()
+    {
+        var user = _nextDetails();
+        var target = _nextDetails();
+        var login = await _signupAsync(user);
+        _ = await _signupAsync(target);
+
+        var response = await _client.ApiPutJsonWithBearerAsync($"/user/{target.Email}/roles",
+            login.Token, new[] { new RoleAssignment("view", "public") },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 #endregion
 }

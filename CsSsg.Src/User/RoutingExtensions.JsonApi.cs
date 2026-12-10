@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
@@ -9,6 +10,7 @@ using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
 using static RoutingExtensions;
+using static RepositoryExtensions;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingExtensionsImpl
@@ -25,39 +27,64 @@ internal partial class RoutingExtensionsImpl
             apiGroup.MapPost(SIGNUP_ENDPOINT, PostUserSignupActionAsync)
                 .Produces<LoginResponse>()
                 .Produces(StatusCodes.Status400BadRequest);
-            apiGroup.MapDelete(USER_PREFIX + "/{name}", DeleteUserActionAsync)
-                .UseJwtBearerAuthentication()
-                .Produces(StatusCodes.Status204NoContent)
-                .AnnotateProducesFailure()
-                .Produces(StatusCodes.Status401Unauthorized);
         });
+        apiGroup.MapDelete(USER_PREFIX + "/{name}", DeleteUserActionAsync)
+            .UseJwtBearerAuthentication()
+            .Produces(StatusCodes.Status204NoContent)
+            .AnnotateProducesFailure()
+            .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapPut(USER_PREFIX + "/{name}/roles", ReplaceUserRolesActionAsync)
+            .UseJwtBearerAuthentication()
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status400BadRequest)
+            .AnnotateProducesFailure(badRequest: false)
+            .Produces(StatusCodes.Status401Unauthorized);
     }
 
     private async Task<IResult> PostUserLoginActionAsync(Request req, TokenService tokSvc, AppDbContext dbRepo,
-        CancellationToken token)
+        IFusionCache cache, CancellationToken token)
     {
         var (loginResult, uc) = await DoPostUserLoginActionAsync(dbRepo, req, passwordSvc, token);
         if (loginResult is not RedirectHttpResult)
             return loginResult;
+        await UserSnapshotCache.SetAsync(cache, uc.Id, req.Email, uc.Roles, uc.PVer, token);
         var response = new LoginResponse(uc.Id, uc.Roles, tokSvc.GenerateToken(uc));
         return TypedResults.Ok(response);
     }
 
     private async Task<IResult> PostUserSignupActionAsync(Request req, TokenService tokSvc, AppDbContext dbRepo,
-        CancellationToken token)
+        IFusionCache cache, CancellationToken token)
     {
         var (signupResult, uc) = await DoPostUserSignupActionAsync(dbRepo, req, passwordSvc, token);
         if (signupResult is not RedirectHttpResult)
             return signupResult;
+        await UserSnapshotCache.SetAsync(cache, uc.Id, req.Email, uc.Roles, uc.PVer, token);
         var response = new LoginResponse(uc.Id, uc.Roles, tokSvc.GenerateToken(uc));
         return TypedResults.Ok(response);
     }
 
-    private static Task<IResult> DeleteUserActionAsync(string name, ClaimsPrincipal auth,
-        AppDbContext dbRepo, CancellationToken token)
+    private static async Task<IResult> DeleteUserActionAsync(string name, ClaimsPrincipal auth,
+        AppDbContext dbRepo, IFusionCache cache, CancellationToken token)
     {
-        var uidFromAuth = auth.RequireUid();
-        return DoDeleteUserAsync(uidFromAuth, name, dbRepo, token);
+        var targetUid = (await dbRepo.FindUserByEmailAsync(name, token))
+            .Match(id => id, _ => Guid.Empty);
+        var result = await DoDeleteUserAsync(auth, name, dbRepo, token);
+        if (result is NoContent && targetUid != Guid.Empty)
+            await UserCacheInvalidation.InvalidateAllForUserAsync(cache, targetUid, token);
+        return result;
         // it is API-user responsibility to invalidate the token since it now refers to stale credentials
+    }
+
+    private static async Task<IResult> ReplaceUserRolesActionAsync(string name,
+        IReadOnlyCollection<RoleAssignment> roles, ClaimsPrincipal auth, AppDbContext dbRepo, IFusionCache cache,
+        CancellationToken token)
+    {
+        return await ReplaceUserRoles.FromAssignments(roles).MatchAsync(async command =>
+        {
+            var result = await DoReplaceUserRolesAsync(auth, name, command.Roles, dbRepo, token);
+            if (result.IsNone)
+                await UserCacheInvalidation.InvalidateAllForEmailAsync(cache, dbRepo, name, token);
+            return result.Match(FailureExtensions.AsResult, Results.NoContent);
+        }, error => Task.FromResult<IResult>(TypedResults.BadRequest(error.Message)));
     }
 }

@@ -2,38 +2,76 @@
 @implements IUsesLayout<_Layout, Layout>
 
 <article class="hcenter">
-    <form action="@(Model.Destination)" method="post">
-        <h1>Update details</h1>
-        <div>
-            Current email
-        </div>
-        <div>
-            @(Model.CurrentEmail)
-            <input type="hidden" name="old_email" value="@(Model.CurrentEmail)"/>
-        </div>
-        <div>
-            <label for="email">Email</label>
-        </div>
-        <div>
-            <input id="email" type="text" maxlength="256" name="email"/>
-        </div>
-        <div>
-            <label for="password">Password</label>
-        </div>
-        <div>
-            <input id="password" type="password" name="password"/>
-        </div>
-        <div>
-            <input type="hidden" name="@(Model.Antiforgery.FormFieldName)" value="@(Model.Antiforgery.RequestToken)"/>
-        </div>
-        <div>
-            <input type="submit" name="updateButton" value="Update details"/>
-        </div>
-        
+    @if (Model.CanEditDetails)
+    {
+        <form action="@(Model.Destination)" method="post">
+            <h1>Update details</h1>
+            <div>
+                Current email
+            </div>
+            <div>
+                @(Model.CurrentEmail)
+                <input type="hidden" name="old_email" value="@(Model.CurrentEmail)"/>
+            </div>
+            <div>
+                <label for="email">Email</label>
+            </div>
+            <div>
+                <input id="email" type="text" maxlength="256" name="email"/>
+            </div>
+            <div>
+                <label for="password">Password</label>
+            </div>
+            <div>
+                <input id="password" type="password" name="password"/>
+            </div>
+            <div>
+                <input type="hidden" name="@(Model.Antiforgery.FormFieldName)"
+                       value="@(Model.Antiforgery.RequestToken)"/>
+            </div>
+            <div>
+                <input type="submit" name="updateButton" value="Update details"/>
+            </div>
+        </form>
+    }
+    else
+    {
+        <h1>User details</h1>
+        <div>Current email</div>
+        <div>@(Model.CurrentEmail)</div>
+    }
+
+    <div>
+        <h2>Roles</h2>
+        <div>@(Model.Roles)</div>
+        @if (Model.CanChangeRoles)
+        {
+            <form action="@(Model.RoleDestination)" method="post">
+                <input type="hidden" name="old_email" value="@(Model.CurrentEmail)"/>
+                <div>
+                    <label for="roles">Roles (space-separated namespace:tag tokens)</label>
+                </div>
+                <div>
+                    <textarea id="roles" name="roles" rows="8" cols="40">@(Model.EditableRoles)</textarea>
+                </div>
+                <div>
+                    <input type="hidden" name="@(Model.Antiforgery.FormFieldName)"
+                           value="@(Model.Antiforgery.RequestToken)"/>
+                </div>
+                <div>
+                    <input type="submit" name="rolesButton" value="Change roles"/>
+                </div>
+            </form>
+        }
+    </div>
+
+    <form action="@(Model.DeleteActionLink)" method="post">
+        <input type="hidden" name="old_email" value="@(Model.CurrentEmail)"/>
         <div class="flex-row hcenter">
-            <label for="confirm-delete">Delete user:</label> 
+            <label for="confirm-delete">Delete user:</label>
             <input type="checkbox" id="confirm-delete" name="cb_delete"/>
-            <input type="submit" name="a_delete" value="Confirm delete" formaction="@Model.DeleteActionLink"/>
+            <input type="hidden" name="@(Model.Antiforgery.FormFieldName)" value="@(Model.Antiforgery.RequestToken)"/>
+            <input type="submit" name="a_delete" value="Confirm delete"/>
         </div>
     </form>
 </article>

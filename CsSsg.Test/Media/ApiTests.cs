@@ -188,13 +188,62 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         _logger.LogInformation("Fetch listing");
         var utcNow = DateTime.UtcNow;
-        var entryItr = await DoGetAllAvailableMediaEntriesForUserAsync(user, 2, utcNow,
-            dbContext, _cache, TestContext.Current.CancellationToken);
-        var entries = entryItr.ToList();
+        var entries = (await DoGetAllAvailableMediaEntriesForUserAsync(user, 2, utcNow,
+                dbContext, _cache, TestContext.Current.CancellationToken))
+            .RequireSuccess(_logger, "media-listing")
+            .ToList();
         var entry = entries.Single(e => e.Slug == inserted);
         Assert.Equal(cType, entry.ContentType);
         Assert.Equal(inserted, entry.Slug);
         Assert.DoesNotContain(RepositoryExtensions.TAG_PUBLIC, entry.Tags);
+    }
+
+    [Fact]
+    public async Task TestAdminContent_CanListAnotherUsersMedia()
+    {
+        await using var dbContext = _contextFactory();
+        var rLogger = _loggerFactory.CreateLogger<Routing>();
+        var (ownerEmail, owner) = await _nextUserAsync(dbContext);
+        var (_, adminClaims) = await _nextUserAsync(dbContext);
+
+        _logger.LogInformation("Create media as owner");
+        await using var stream = new RepeatingByteStream(1, 1);
+        var file = _makeMediaObject("xxx/aaa", stream);
+        var name = $"smiley{_nextFileId}.png";
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, owner,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+        var inserted = result.RequireSuccess(_logger, "create-media");
+
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims,
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_CONTENT));
+
+        var entries = (await DoGetAllAvailableMediaEntriesForUserAsync(admin, 10, DateTime.UtcNow,
+                dbContext, _cache, TestContext.Current.CancellationToken, userEmail: ownerEmail))
+            .RequireSuccess(_logger, "admin-media-listing")
+            .ToList();
+        var entry = Assert.Single(entries, e => e.Slug == inserted);
+        Assert.Equal(AccessLevel.FullControl, entry.AccessLevel);
+    }
+
+    [Fact]
+    public async Task TestNonAdmin_CannotListAnotherUsersMedia()
+    {
+        await using var dbContext = _contextFactory();
+        var rLogger = _loggerFactory.CreateLogger<Routing>();
+        var (ownerEmail, owner) = await _nextUserAsync(dbContext);
+        var (_, otherClaims) = await _nextUserAsync(dbContext);
+
+        await using var stream = new RepeatingByteStream(1, 1);
+        var file = _makeMediaObject("xxx/aaa", stream);
+        var name = $"smiley{_nextFileId}.png";
+        var result = await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, owner,
+            new StorageConnections(dbContext), _cache, rLogger, TestContext.Current.CancellationToken);
+        result.RequireSuccess(_logger, "create-media");
+
+        var entries = await DoGetAllAvailableMediaEntriesForUserAsync(otherClaims, 10, DateTime.UtcNow,
+            dbContext, _cache, TestContext.Current.CancellationToken, userEmail: ownerEmail);
+        entries.RequireFailure(_logger, "non-admin-media-listing", Failure.NotPermitted);
     }
 
     public static IList<object[]> InvalidFileSlugs =
@@ -867,6 +916,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var entryTitles =
             (await DoGetAllAvailableMediaEntriesForUserAsync(user, 1, utcNow, dbContext, _cache,
                 TestContext.Current.CancellationToken, auxTags))
+            .RequireSuccess(_logger, "media-listing")
             .Select(entry => entry.Slug)
             .ToList();
         Assert.Contains(entries[1], entryTitles);

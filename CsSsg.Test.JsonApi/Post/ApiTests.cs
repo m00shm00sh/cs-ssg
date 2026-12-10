@@ -4,7 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using AppDbContext = CsSsg.Src.Db.AppDbContext;
+using CsSsg.Src.Db;
+using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
+using CsSsg.Src.User;
 using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.IManageCommand;
 

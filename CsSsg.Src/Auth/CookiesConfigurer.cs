@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -42,6 +43,15 @@ internal static class CookiesConfigurer
                     {
                         context.Response.StatusCode = 403;
                         return Task.CompletedTask;
+                    };
+                    options.Events.OnValidatePrincipal = async context =>
+                    {
+                        if (AuthenticationExtensions.ContentAccessValidatesAuthVersion(context.HttpContext)
+                            || await AuthenticationExtensions.IsAuthVersionCurrentAsync(context.Principal,
+                                context.HttpContext.RequestServices, context.HttpContext.RequestAborted))
+                            return;
+                        context.RejectPrincipal();
+                        await context.HttpContext.SignOutAsync(Scheme);
                     };
                 });
         }

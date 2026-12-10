@@ -158,6 +158,18 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
             && !e.IsUnlisted());
     }
 
+    [Fact]
+    public async Task TestNonAdmin_CannotListAnotherUsersMedia()
+    {
+        var (_, token) = await _nextSignedUpUserAsync();
+        var (other, _) = await _nextSignedUpUserAsync();
+
+        var response = await _client.ApiGetWithOptionsAsync(
+            "/media?user=" + WebUtility.UrlEncode(other.Email),
+            new GetOptions { Bearer = token }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.Forbidden)]
     [Theory]

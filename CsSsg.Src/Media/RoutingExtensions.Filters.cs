@@ -1,5 +1,6 @@
 using KotlinScopeFunctions;
 
+using CsSsg.Src.Auth;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
 using static CsSsg.Src.Post.RepositoryExtensions;
@@ -10,9 +11,8 @@ namespace CsSsg.Src.Media;
 internal static class FilterConfigurationExtensions
 {
     internal static readonly ContentAccessPermissionFilterConfigurator ContentAccessFilterConfig = new("media",
-        async (db, slug, token) =>
-            (await db.GetMetadataForMediaAsync(slug, token, resolveAuthor: false, expandRevisions: false))
-                ?.Let(m => new PostPermissions(m.Item1.AuthorId, m.Item1.Tags, m.Item2))
+        async (db, slug, viewerUid, token) =>
+            await db.GetPermissionsForMediaWithAuthVersionAsync(slug, viewerUid, token)
     );
     
     internal static readonly WritePermissionFilterConfigurator WriteFilterConfig = new("media",
@@ -38,6 +38,7 @@ internal static class FilterConfigurationExtensions
     {
         internal RouteHandlerBuilder AddContentAccessPermissionsFilter()
         {
+            route.WithMetadata(ContentAccessValidatesAuthVersionMetadata.Instance);
             route.AddEndpointFilter(ContentAccessFilterConfig);
             route.AddEndpointFilter<ContentAccessPermissionFilter>();
             return route;
