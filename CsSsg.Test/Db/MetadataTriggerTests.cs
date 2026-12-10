@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 using CsSsg.Src.Db;
 using CsSsg.Test.Fixtures;
@@ -206,6 +207,54 @@ public class MetadataTriggerTests : IClassFixture<PostgresFixture>
             TestContext.Current.CancellationToken);
 
         Assert.Equal(4, await _userPVerAsync(db, userId));
+    }
+
+    [Fact]
+    public async Task TestDirectMetadataHistoryUpdates_AreRejected()
+    {
+        await using var db = _contextFactory();
+        var userId = Guid.CreateVersion7();
+        var postId = Guid.CreateVersion7();
+        var mediaId = Guid.CreateVersion7();
+        await _createUserAsync(db, userId);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO posts (id, slug, author_id) VALUES ({postId}, {postId:N}, {userId})",
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO media (id, slug, author_id) VALUES ({mediaId}, {mediaId:N}, {userId})",
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO post_tags (post_id, tag) VALUES ({postId}, 'public')",
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO media_tags (media_id, tag) VALUES ({mediaId}, 'unlisted')",
+            TestContext.Current.CancellationToken);
+
+        var postHistoryId = await db.PostTagHistories.AsNoTracking()
+            .Where(h => h.PostId == postId)
+            .Select(h => h.Id)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        var mediaHistoryId = await db.MediaTagHistories.AsNoTracking()
+            .Where(h => h.MediaId == mediaId)
+            .Select(h => h.Id)
+            .SingleAsync(TestContext.Current.CancellationToken);
+
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE post_tag_history SET author_id = NULL WHERE id = {postHistoryId}");
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE post_tag_history_items SET tag = 'changed' WHERE hist = {postHistoryId}");
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE media_tag_history SET author_id = NULL WHERE id = {mediaHistoryId}");
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE media_tag_history_items SET tag = 'changed' WHERE hist = {mediaHistoryId}");
+    }
+
+    private static async Task _assertUpdateRejectedAsync(AppDbContext db, FormattableString sql)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            async () => await db.Database.ExecuteSqlAsync(sql,
+                TestContext.Current.CancellationToken));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, exception.SqlState);
     }
 
     private static Task _createUserAsync(AppDbContext db, Guid userId)

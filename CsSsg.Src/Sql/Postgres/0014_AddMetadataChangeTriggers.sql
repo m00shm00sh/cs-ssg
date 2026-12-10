@@ -12,6 +12,17 @@ $$
 SELECT NULLIF(current_setting('cs_sg.actor_id', true), '')::uuid
 $$;
 
+-- Revision and history entries are append-only. Inserts and deletes remain available; updates must not be
+-- used to rewrite an existing revision or history record.
+CREATE FUNCTION csssg_reject_update() RETURNS trigger
+    LANGUAGE plpgsql AS
+$$
+BEGIN
+    RAISE EXCEPTION '% rows are immutable', tg_table_name
+        USING ERRCODE = 'check_violation';
+END;
+$$;
+
 CREATE FUNCTION csssg_record_post_tag_change(
     p_post_id uuid, p_author_id uuid, p_added text[], p_deleted text[])
     RETURNS void
@@ -520,3 +531,19 @@ BEGIN
     RETURN v_pver;
 END;
 $$;
+
+CREATE TRIGGER post_tag_history_immutable_update
+    BEFORE UPDATE ON post_tag_history
+    FOR EACH ROW EXECUTE FUNCTION csssg_reject_update();
+
+CREATE TRIGGER post_tag_history_items_immutable_update
+    BEFORE UPDATE ON post_tag_history_items
+    FOR EACH ROW EXECUTE FUNCTION csssg_reject_update();
+
+CREATE TRIGGER media_tag_history_immutable_update
+    BEFORE UPDATE ON media_tag_history
+    FOR EACH ROW EXECUTE FUNCTION csssg_reject_update();
+
+CREATE TRIGGER media_tag_history_items_immutable_update
+    BEFORE UPDATE ON media_tag_history_items
+    FOR EACH ROW EXECUTE FUNCTION csssg_reject_update();

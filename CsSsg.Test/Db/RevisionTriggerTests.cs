@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 using CsSsg.Src.Db;
 using CsSsg.Test.Fixtures;
@@ -169,6 +170,62 @@ public class RevisionTriggerTests : IClassFixture<PostgresFixture>
         Assert.Multiple(
             () => Assert.Equal(2, afterDelete.NumberOfRevisions),
             () => Assert.Equal(firstRevisionId, afterDelete.LatestContentRevisionId));
+    }
+
+    [Fact]
+    public async Task TestDirectRevisionUpdates_AreRejected()
+    {
+        await using var db = _contextFactory();
+        var userId = Guid.CreateVersion7();
+        var postId = Guid.CreateVersion7();
+        var mediaId = Guid.CreateVersion7();
+        var commentId = Guid.CreateVersion7();
+        var postRevisionId = Guid.CreateVersion7();
+        var mediaRevisionId = Guid.CreateVersion7();
+        var commentRevisionId = Guid.CreateVersion7();
+        await _createUserAsync(db, userId);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO posts (id, slug, author_id) VALUES ({postId}, {postId:N}, {userId})",
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO media (id, slug, author_id) VALUES ({mediaId}, {mediaId:N}, {userId})",
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO post_comments (id, post_id, author_id) VALUES ({commentId}, {postId}, {userId})",
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO post_revisions (id, display_title, contents, post_id)
+             VALUES ({postRevisionId}, 'title', 'contents', {postId})
+             """,
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO media_revisions (id, content_length, content_type, location, media_id)
+             VALUES ({mediaRevisionId}, 1, 'text/plain', 'immutable', {mediaId})
+             """,
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO post_comment_revisions (id, comment_id, contents)
+             VALUES ({commentRevisionId}, {commentId}, 'contents')
+             """,
+            TestContext.Current.CancellationToken);
+
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE post_revisions SET contents = 'changed' WHERE id = {postRevisionId}");
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE media_revisions SET content_type = 'changed' WHERE id = {mediaRevisionId}");
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE post_comment_revisions SET contents = 'changed' WHERE id = {commentRevisionId}");
+    }
+
+    private static async Task _assertUpdateRejectedAsync(AppDbContext db, FormattableString sql)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            async () => await db.Database.ExecuteSqlAsync(sql,
+                TestContext.Current.CancellationToken));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, exception.SqlState);
     }
 
     private static Task _createUserAsync(AppDbContext db, Guid userId)

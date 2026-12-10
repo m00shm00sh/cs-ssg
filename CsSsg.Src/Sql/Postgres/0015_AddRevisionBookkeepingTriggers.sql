@@ -205,3 +205,15 @@ CREATE TRIGGER post_comment_revisions_after_insert
 CREATE TRIGGER post_comment_revisions_after_delete
     AFTER DELETE ON post_comment_revisions
     FOR EACH ROW EXECUTE FUNCTION csssg_comment_revision_after_delete();
+
+CREATE TRIGGER post_revisions_immutable_update
+    BEFORE UPDATE ON post_revisions
+    FOR EACH ROW EXECUTE FUNCTION csssg_reject_update();
+
+CREATE TRIGGER media_revisions_immutable_update
+    BEFORE UPDATE ON media_revisions
+    FOR EACH ROW EXECUTE FUNCTION csssg_reject_update();
+
+CREATE TRIGGER post_comment_revisions_immutable_update
+    BEFORE UPDATE ON post_comment_revisions
+    FOR EACH ROW EXECUTE FUNCTION csssg_reject_update();
