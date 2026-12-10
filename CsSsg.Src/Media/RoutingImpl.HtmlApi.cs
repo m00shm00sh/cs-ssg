@@ -126,7 +126,7 @@ internal partial class RoutingImpl
     }
 
     private async Task<IResult> SubmitMediaUpdateFormForNameAsync(
-        string name, [FromForm] IFormFile upload, HttpContext ctx, ClaimsPrincipal auth, StorageConnections conns,
+        string name, IFormFile upload, HttpContext ctx, ClaimsPrincipal auth, StorageConnections conns,
         IAntiforgery af, CancellationToken token)
     {
         var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
@@ -150,7 +150,7 @@ internal partial class RoutingImpl
     }
 
     private async Task<IResult> SubmitMediaCreationFormAsync(
-        [FromForm] IFormFile upload, ClaimsPrincipal auth, StorageConnections conns,
+        IFormFile upload, ClaimsPrincipal auth, StorageConnections conns,
         IAntiforgery af, CancellationToken token)
     {
         auth.RequireUid();
