@@ -1,5 +1,8 @@
+using EntityFrameworkCore.Locking;
 using LanguageExt;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
@@ -32,84 +35,96 @@ internal static class SharedContent
             ConcurrencyToken cToken, CancellationToken token)
             where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion
         {
-            var row = await table.SingleOrDefaultAsync(p => p.Slug == oldSlug, token);
-            if (row == null)
-                return Failure.NotFound;
-            if (row.PVer != cToken.Value)
-                return Failure.Conflict;
-            row.Slug = newSlug;
-            var updateResult = await ctx.TryToCommitChangesAsync(token);
+            var slugConflict = false;
+            var updateResult = await ctx.ExecuteFailableTransactionAsync(async ct =>
+            {
+                var row = await table
+                    .Where(p => p.Slug == oldSlug)
+                    .ForUpdate()
+                    .SingleOrDefaultAsync(ct);
+                if (row is null)
+                    throw new FailureException(Failure.NotFound);
+                if (row.PVer != cToken.Value)
+                    throw new FailureException(Failure.Conflict);
+
+                row.Slug = newSlug;
+                if ((await ctx.TryToCommitChangesAsync(ct)).ToNullable() is { } failure)
+                {
+                    slugConflict = failure == Failure.Conflict;
+                    throw new FailureException(failure);
+                }
+            }, token);
             // same retry-with-uuid logic as with CreateContentAsync, but for update
-            if (updateResult.ToNullable() != Failure.Conflict)
+            if (updateResult.ToNullable() != Failure.Conflict || !slugConflict)
                 return updateResult.ToEither(newSlug).Swap();
-            conflictRenamer(row);
-            updateResult = await ctx.TryToCommitChangesAsync(token);
-            return updateResult.ToEither(row.Slug).Swap();
+
+            // the unique violation rolled the first transaction back; start a clean second attempt
+            ctx.ChangeTracker.Clear();
+            var resolvedSlug = newSlug;
+            updateResult = await ctx.ExecuteFailableTransactionAsync(async ct =>
+            {
+                var row = await table
+                    .Where(p => p.Slug == oldSlug)
+                    .ForUpdate()
+                    .SingleOrDefaultAsync(ct);
+                if (row is null)
+                    throw new FailureException(Failure.NotFound);
+                if (row.PVer != cToken.Value)
+                    throw new FailureException(Failure.Conflict);
+
+                conflictRenamer(row);
+                resolvedSlug = row.Slug;
+                if ((await ctx.TryToCommitChangesAsync(ct)).ToNullable() is { } failure)
+                    throw new FailureException(failure);
+            }, token);
+            return updateResult.ToEither(resolvedSlug).Swap();
         }
 
-        // TODO: differential tagging as parameter
-        internal async Task<Option<Failure>> DoUpdateTagsAsync<TTable, TTag, TTagHistory, TTagHistoryItem, TRevision>(
-            DbSet<TTable> table, Guid userId, string slug, IManageCommand.PostTags newTagsP,
-            ConcurrencyToken cToken, CancellationToken token)
-            where TTable : class, IHasAuthorAndSlug, IHasTag<TTag>, IHasTagHistory<TTagHistory, TTagHistoryItem>,
-                IHasRevisionWithAuthor<TRevision>
-            where TTag : ITag, new()
-            where TTagHistory : ITagHistory<TTagHistoryItem>, new()
-            where TTagHistoryItem : ITagHistoryItem, new()
-            where TRevision : Db.IRevisionWithAuthor
+        /// <summary>
+        /// Replaces a content item's tag set through the database function that owns the metadata bookkeeping.
+        /// The function locks the parent row, checks the supplied permission version, applies the diff, and records
+        /// one consolidated tag-history revision with a single pver bump.
+        /// </summary>
+        /// <param name="functionName">the post/media tag replacement function</param>
+        /// <param name="userId">user id of the actor</param>
+        /// <param name="slug">slug of the content</param>
+        /// <param name="newTagsP">desired tag set</param>
+        /// <param name="cToken">expected permissions version</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
+        internal async Task<Option<Failure>> DoReplaceTagsAsync(string functionName, Guid userId, string slug,
+            IManageCommand.PostTags newTagsP, ConcurrencyToken cToken, CancellationToken token)
         {
-            IEnumerable<string> groups = newTagsP.LowerToStringList();
+            if (functionName is not ("csssg_replace_post_tags" or "csssg_replace_media_tags"))
+                throw new ArgumentOutOfRangeException(nameof(functionName), functionName,
+                    "unknown tag replacement function");
 
-            var row = await table
-                .Include(post => post.Tags
-                    // TODO: uncomment subsequent line when differential tagging is implemented
-                    // .Where(prg => groups.Contains(prg.Tag))
-                )
-                .SingleOrDefaultAsync(p => p.Slug == slug, token);
-            if (row == null)
-                return Failure.NotFound;
-            if (row.PVer !=  cToken.Value)
-                return Failure.Conflict;
-
-            // copy to list to clean up logic (we must still call Remove on the navigation object)
-            var tags = row.Tags.ToList();
-
-            var toDelete = tags.ExceptBy(groups, t => t.Tag).ToList();
-            var toAdd = groups.Except(tags.Select(t => t.Tag)).ToList();
-
-            if (toDelete.Count == 0 && toAdd.Count == 0)
-                return Option<Failure>.None;
-
-            foreach (var tag in toAdd)
-                row.Tags.Add(new TTag
-                {
-                    Tag = tag
-                });
-            foreach (var tag in toDelete)
-                row.Tags.Remove(tag);
-
-            row.PVer = cToken.Value + 1;
-
-            row.TagHistories.Add(new TTagHistory
+            var tags = newTagsP.LowerToStringList().Distinct().ToArray();
+            return await ctx.ExecuteFailableTransactionAsync(async ct =>
             {
-                Items =
-                    toAdd.Select(t => new TTagHistoryItem
-                        { Tag = t, Type = TagHistoryItemType.Add })
-                    .Concat(
-                        toDelete.Select(dt => new TTagHistoryItem
-                            { Tag = dt.Tag, Type = TagHistoryItemType.Del })
-                    ).ToList(),
-                AuthorId = userId,
-                RevisionNumber = row.NumberOfRevisions + 1
-            });
+                var conn = await ctx.GetPostgresConnectionAsync(ct);
+                await using var cmd = new NpgsqlCommand(
+                    $"SELECT {functionName}(@slug, @expected_pver, @actor, @tags)", conn);
+                cmd.Parameters.AddWithValue("slug", slug);
+                cmd.Parameters.AddWithValue("expected_pver", cToken.Value);
+                cmd.Parameters.AddWithValue("actor", userId);
+                cmd.Parameters.AddWithValue("tags", NpgsqlDbType.Array | NpgsqlDbType.Text, tags);
+                var result = await cmd.ExecuteScalarAsync(ct);
+                if (result is not int code)
+                    throw new InvalidOperationException(
+                        $"unexpected result from {functionName}: {result ?? "null"}");
+                switch (code)
+                {
+                    case -1:
+                        throw new FailureException(Failure.NotFound);
+                    case -2:
+                        throw new FailureException(Failure.Conflict);
+                }
 
-            row.NumberOfRevisions += 1;
-
-            // metadata update increases revision counter so mark last-updated-by
-            row.LatestRevisionAuthorId = userId;
-
-            var updateResult = await ctx.TryToCommitChangesAsync(token);
-            return updateResult;
+                // the function changed pver outside EF; drop tracked copies so later operations in this context
+                // reload the database version instead of comparing against a stale entity
+                ctx.ChangeTracker.Clear();
+            }, token);
         }
 
         internal async Task<Either<Failure, Guid>> DoUpdateAuthorAsync<TTable>(
@@ -117,26 +132,34 @@ internal static class SharedContent
             CancellationToken token)
             where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion
         {
-            var row = await table.SingleOrDefaultAsync(p => p.Slug == slug, token);
-            if (row == null)
-                return Failure.NotFound;
-            if (row.PVer !=  cToken.Value)
-                return Failure.Conflict;
+            Guid newUserId = Guid.Empty;
+            var updateResult = await ctx.ExecuteFailableTransactionAsync(async ct =>
+            {
+                var row = await table
+                    .Where(p => p.Slug == slug)
+                    .ForUpdate()
+                    .SingleOrDefaultAsync(ct);
+                if (row == null)
+                    throw new FailureException(Failure.NotFound);
+                if (row.PVer != cToken.Value)
+                    throw new FailureException(Failure.Conflict);
 
-            var newUserId = Guid.Empty;
-            var findUserResult = await ctx.FindUserByEmailAsync(newUserEmail, token);
-            var failCode = default(Failure);
-            findUserResult.Match(
-                id => newUserId = id,
-                f => failCode = f
-            );
-            if (newUserId == Guid.Empty)
-                return failCode;
+                var findUserResult = await ctx.FindUserByEmailAsync(newUserEmail, ct);
+                var failCode = default(Failure);
+                findUserResult.Match(
+                    id => newUserId = id,
+                    f => failCode = f
+                );
+                if (failCode != default)
+                    throw new FailureException(failCode);
+                if (newUserId == Guid.Empty)
+                    throw new FailureException(Failure.NotFound);
 
-            row.AuthorId = newUserId;
-            // change of author changes the permissions state so update the permissions version counter here too
-            row.PVer = cToken.Value + 1;
-            var updateResult = await ctx.TryToCommitChangesAsync(token);
+                row.AuthorId = newUserId;
+                // the author_id trigger bumps pver; the update must commit inside the same locked transaction
+                if ((await ctx.TryToCommitChangesAsync(ct)).ToNullable() is { } commitFailure)
+                    throw new FailureException(commitFailure);
+            }, token);
             return updateResult.ToEither(newUserId).Swap();
         }
     }

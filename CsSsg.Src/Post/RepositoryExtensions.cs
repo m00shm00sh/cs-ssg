@@ -462,8 +462,7 @@ internal static partial class RepositoryExtensions
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
         public Task<Option<Failure>> UpdatePermissionsAsync(Guid userId, string slug,
             IManageCommand.PostTags tags, ConcurrencyToken cToken, CancellationToken token)
-            => ctx.DoUpdateTagsAsync<Db.Post, PostTag, PostTagHistory, PostTagHistoryItem, PostRevision>(
-                ctx.Posts, userId, slug, tags, cToken, token);
+            => ctx.DoReplaceTagsAsync("csssg_replace_post_tags", userId, slug, tags, cToken, token);
 
         /// <summary>
         ///     Modifies the author of a post.

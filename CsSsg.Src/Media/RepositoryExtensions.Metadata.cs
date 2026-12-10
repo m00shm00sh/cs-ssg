@@ -445,8 +445,7 @@ internal static partial class RepositoryExtensions
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
         public Task<Option<Failure>> UpdateMediaTagsAsync(Guid userId, string slug,
             PostTags tags, ConcurrencyToken cToken, CancellationToken token)
-            => ctx.DoUpdateTagsAsync<Medium, MediaTag, MediaTagHistory, MediaTagHistoryItem, MediaRevision>(
-                ctx.Media, userId, slug, tags, cToken, token);
+            => ctx.DoReplaceTagsAsync("csssg_replace_media_tags", userId, slug, tags, cToken, token);
 
         /// <summary>
         ///     Modifies the author of a post.
