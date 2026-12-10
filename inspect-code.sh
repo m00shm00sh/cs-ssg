@@ -7,7 +7,7 @@
 #
 # Environment variables:
 #   INSPECTCODE_SEVERITY  minimum severity to report [INFO, HINT, SUGGESTION, WARNING, ERROR]
-#                         (default: WARNING)
+#                         (default: HINT)
 #   INSPECTCODE_OUTPUT    output directory (default: artifacts/inspectcode)
 #   INSPECTCODE_BUILD=1   let InspectCode build the solution instead of using --no-build
 
@@ -15,7 +15,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-severity="${INSPECTCODE_SEVERITY:-WARNING}"
+severity="${INSPECTCODE_SEVERITY:-HINT}"
 out_dir="${INSPECTCODE_OUTPUT:-artifacts/inspectcode}"
 sarif="$out_dir/inspectcode.sarif"
 text="$out_dir/inspectcode.txt"
