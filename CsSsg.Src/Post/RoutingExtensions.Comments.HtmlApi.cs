@@ -1,11 +1,8 @@
 using System.Security.Claims;
 using LanguageExt;
-using LanguageExt.UnsafeValueAccess;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Html;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
-using RazorSlices;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;

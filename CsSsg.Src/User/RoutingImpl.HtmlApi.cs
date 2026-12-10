@@ -17,7 +17,7 @@ using CsSsg.Src.Slices.ViewModels.User;
 
 namespace CsSsg.Src.User;
 using static RoutingExtensions;
-using static RepositoryExtensions;
+using static RepositorySupport;
 using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]

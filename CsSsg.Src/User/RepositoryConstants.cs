@@ -12,4 +12,7 @@ internal static class RepositoryConstants
 
     internal const string TAG_ADMIN_CONTENT = "admin-content";
     internal const string TAG_ADMIN_USERS = "admin-users";
+
+    internal const int USER_EMAIL_MAXLEN = 256;
+    internal const int USER_PASSV2_MAXLEN = 256;
 }

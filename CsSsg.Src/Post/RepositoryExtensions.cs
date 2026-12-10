@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 
 using EntityFrameworkCore.Locking;
@@ -14,23 +13,10 @@ using CsSsg.Src.User;
 using static CsSsg.Src.Post.SharedContent;
 
 namespace CsSsg.Src.Post;
+using static RepositorySupport;
 
 internal static partial class RepositoryExtensions
 {
-    /// <summary>
-    /// Filtering flags for listing fetch to facilitate restricting to user and/or public
-    /// </summary>
-    [Flags]
-    internal enum ListingFilter
-    {
-        /// only fetch user's posts
-        UserOnly = 1 << 0,
-        /// only fetch public posts
-        Tags = 1 << 1,
-    }
-
-    internal record PostPermissions(Guid AuthorId, IReadOnlyCollection<string> Tags, ConcurrencyToken ConcurrencyToken);
-
     extension(AppDbContext ctx)
     {
 
@@ -334,7 +320,7 @@ internal static partial class RepositoryExtensions
                     AuthorId: c.AuthorId,
                     AuthorHandle: c.AuthorHandle,
                     LatestContents: c.LatestContents
-                                     ?? throw CommentRepositoryHelpers.UnexpectedNullCommentLatestRevision(c.Id),
+                                     ?? throw RepositorySupport.UnexpectedNullCommentLatestRevision(c.Id),
                     LastModified: c.UpdatedAt,
                     RevisionCount: c.RevisionCount,
                     Revisions: []
@@ -368,7 +354,7 @@ internal static partial class RepositoryExtensions
             var insertResult = await ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 didResolveDuplicate = await DoCreateSlugInsideTransactionAsync(ctx.Posts, userId, toInsert,
-                    ctx.TryToInsertContentAsync, RepositoryExtensionsHelpers.AddV7UuidToSlugForConflictResolution,
+                    ctx.TryToInsertContentAsync, RepositorySupport.AddV7UuidToSlugForConflictResolution,
                     token);
             }, token);
 
@@ -462,7 +448,7 @@ internal static partial class RepositoryExtensions
         public Task<Either<Failure, string>> UpdateSlugAsync(Guid userId, string oldSlug, string newSlug,
             ConcurrencyToken cToken, CancellationToken token)
             =>  ctx.DoUpdateSlugAsync(ctx.Posts, userId, oldSlug, newSlug,
-                    RepositoryExtensionsHelpers.AddV7UuidToSlugForConflictResolution, cToken, token);
+                    RepositorySupport.AddV7UuidToSlugForConflictResolution, cToken, token);
 
         /// <summary>
         ///     Modifies the tags of a post.
@@ -528,86 +514,4 @@ internal static partial class RepositoryExtensions
                 await ctx.Database.ExecuteSqlAsync($"DELETE FROM posts WHERE id={row.Id}", token);
             }, token);
     }
-}
-
-internal static class RepositoryExtensionsSharedHelpers
-{
-    internal static IManageCommand.PostTags StringListToTags(IReadOnlyCollection<string> tags)
-    {
-        var visibility = IManageCommand.PostVisibility.Tags;
-        if (tags.Contains(RepositoryConstants.TAG_UNLISTED))
-            visibility = IManageCommand.PostVisibility.Unlisted;
-        if (tags.Contains(RepositoryConstants.TAG_PUBLIC))
-            visibility = IManageCommand.PostVisibility.Public;
-        var otherTags = tags.Except([RepositoryConstants.TAG_PUBLIC, RepositoryConstants.TAG_UNLISTED]);
-        return new IManageCommand.PostTags(visibility, otherTags);
-    }
-
-    extension(IManageCommand.PostTags pTags)
-    {
-        internal List<string> LowerToStringList()
-        {
-            var l = new List<string>();
-            switch (pTags.Visibility)
-            {
-                case IManageCommand.PostVisibility.Public:
-                    l.Add("public");
-                    break;
-                case IManageCommand.PostVisibility.Unlisted:
-                    l.Add("unlisted");
-                    break;
-            }
-            l.AddRange(pTags.Tags.Select(s => s.ToLower()));
-            return l;
-        }
-    }
-}
-
-[SuppressMessage("ReSharper", "InconsistentNaming")]
-file static class RepositoryExtensionsHelpers
-{
-    extension(Contents contents)
-    {
-        internal Src.Db.Post ToDbRow(Guid authorId)
-            => new()
-            {
-                Slug = contents.ComputeSlugName(),
-                AuthorId = authorId,
-                ContentRevisions = [
-                    new PostRevision
-                    {
-                        DisplayTitle = contents.Title,
-                        Contents = contents.Body,
-                        AuthorId = authorId
-                    }
-                ]
-            };
-    }
-
-    extension(Src.Db.Post post)
-    {
-        internal Failure? CheckValidity()
-        {
-            if (string.IsNullOrEmpty(post.Slug))
-                return Failure.Conflict;
-            if (post.ContentRevisions.LastOrDefault()?.DisplayTitle.Length > POST_DISPLAYTITLE_MAXLEN)
-                return Failure.TooLong;
-            if (post.Slug.Length > POST_SLUG_MAXLEN)
-                throw new InvalidOperationException(
-                    "Slug name is computed from DisplayTitle and it ended up being too long.");
-            return null;
-        }
-    }
-
-    internal static void AddV7UuidToSlugForConflictResolution(Db.Post post)
-    {
-        var uuid = Guid.CreateVersion7();
-        var uuidStr = $".{uuid:N}"; // hex digits, no punctuation
-        // trim slug enough to prevent DB insert string length error
-        // NOTE: this is a short string; no point in complexity of spans to remove just one alloc
-        post.Slug = post.Slug[..Math.Min(POST_SLUG_MAXLEN - uuidStr.Length, post.Slug.Length)] + uuidStr;
-    }
-
-    private const int POST_SLUG_MAXLEN = 250;
-    private const int POST_DISPLAYTITLE_MAXLEN = 250;
 }

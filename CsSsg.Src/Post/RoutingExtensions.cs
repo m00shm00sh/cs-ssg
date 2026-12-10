@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Security.Claims;
 using CsSsg.Src.Auth;
 using LanguageExt;
-using LanguageExt.UnsafeValueAccess;
 using Microsoft.AspNetCore.Mvc;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -11,7 +10,7 @@ using CsSsg.Src.Blog;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
 using static CsSsg.Src.Post.FilterConfigurationExtensions;
-using static CsSsg.Src.Post.RepositoryExtensions;
+using static CsSsg.Src.Post.RepositorySupport;
 using static CsSsg.Src.Post.SharedContent;
 using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;

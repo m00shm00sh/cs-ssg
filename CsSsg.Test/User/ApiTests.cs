@@ -364,7 +364,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     public async Task TestUserDelete_FailsForMissingEmail()
     {
         await using var dbContext = _contextFactory();
-        var emptyUser = new RepositoryExtensions.UserClaims(Guid.Empty, []).ToIdentity();
+        var emptyUser = new RepositorySupport.UserClaims(Guid.Empty, []).ToIdentity();
         var deleteResult = await DoDeleteUserAsync(emptyUser, "@/", dbContext, TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as NotFound);
     }
@@ -379,14 +379,14 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             _passwordSvc, TestContext.Current.CancellationToken);
         Assert.NotNull(signupResult as RedirectHttpResult);
             
-        var emptyUser = new RepositoryExtensions.UserClaims(Guid.Empty, []).ToIdentity();
+        var emptyUser = new RepositorySupport.UserClaims(Guid.Empty, []).ToIdentity();
         var deleteResult = await DoDeleteUserAsync(emptyUser, user.Email, dbContext,
             TestContext.Current.CancellationToken);
         Assert.NotNull(deleteResult as ForbidHttpResult);
     }
 #endregion
 #region Admin users
-    private async Task<(Request, RepositoryExtensions.UserClaims)> _signupUserAsync(AppDbContext dbContext)
+    private async Task<(Request, RepositorySupport.UserClaims)> _signupUserAsync(AppDbContext dbContext)
     {
         var request = _nextDetails();
         var (signupResult, claims) = await DoPostUserSignupActionAsync(dbContext, request,

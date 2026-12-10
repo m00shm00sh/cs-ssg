@@ -14,7 +14,6 @@ using static CsSsg.Src.User.RoutingExtensions;
 
 using CsSsg.Test.Fixtures;
 using CsSsg.Test.User;
-using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
 using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 
 namespace CsSsg.Test.Post;

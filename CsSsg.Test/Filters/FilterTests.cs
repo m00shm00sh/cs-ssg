@@ -3,12 +3,12 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
+using RepositorySupport = CsSsg.Src.Post.RepositorySupport;
 using CsSsg.Test.SharedTypes;
 using CsSsg.Test.User;
 
@@ -48,7 +48,7 @@ public class FilterTests
             _ => throw new ArgumentOutOfRangeException(nameof(whichUid), whichUid, null)
         };
 
-        var user = new Src.User.RepositoryExtensions.UserClaims(id2, [
+        var user = new Src.User.RepositorySupport.UserClaims(id2, [
             (RoleNamespace.Search, "a"),
             (RoleNamespace.View, "b"),
             (RoleNamespace.Edit, "c")
@@ -56,8 +56,8 @@ public class FilterTests
         
         // ReSharper disable once ConvertToLocalFunction
         ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _, _) =>
-            new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
-                (new RepositoryExtensions.PostPermissions(ownerId, contentTags.ToList(),
+            new ValueTask<(RepositorySupport.PostPermissions?, int?)>(
+                (new RepositorySupport.PostPermissions(ownerId, contentTags.ToList(),
                     new SharedContent.ConcurrencyToken()), null));
         var cfConfig =
             new ContentAccessPermissionFilterConfigurator("unittest.filter", callback);
@@ -77,13 +77,13 @@ public class FilterTests
     public async Task TestContentAccessFilter_AdminContentOverridesUidMismatch()
     {
         var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
-        var user = new Src.User.RepositoryExtensions.UserClaims(id1, [
+        var user = new Src.User.RepositorySupport.UserClaims(id1, [
             (RoleNamespace.Special, Src.User.RepositoryConstants.TAG_ADMIN_CONTENT)
         ]).ToIdentity();
 
         ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _, _) =>
-            new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
-                (new RepositoryExtensions.PostPermissions(id2, ["private"],
+            new ValueTask<(RepositorySupport.PostPermissions?, int?)>(
+                (new RepositorySupport.PostPermissions(id2, ["private"],
                     new SharedContent.ConcurrencyToken()), null));
         var cfConfig = new ContentAccessPermissionFilterConfigurator("unittest.admin", callback);
 
@@ -101,10 +101,10 @@ public class FilterTests
     public async Task TestContentAccessFilter_ValidatesJoinedAuthVersion(int joinedPVer, bool expectStale)
     {
         var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
-        var user = new Src.User.RepositoryExtensions.UserClaims(id1, [], PVer: 1).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(id1, [], PVer: 1).ToIdentity();
         ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _, _) =>
-            new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
-                (new RepositoryExtensions.PostPermissions(id1, [], new SharedContent.ConcurrencyToken()),
+            new ValueTask<(RepositorySupport.PostPermissions?, int?)>(
+                (new RepositorySupport.PostPermissions(id1, [], new SharedContent.ConcurrencyToken()),
                     joinedPVer));
         var cfConfig = new ContentAccessPermissionFilterConfigurator($"unittest.auth.{joinedPVer}", callback);
         var filter = new ContentAccessPermissionFilter(cfLogger, _cache, null!);
@@ -133,8 +133,8 @@ public class FilterTests
         var config = new ContentAccessPermissionFilterConfigurator(category, (_, _, _, _) =>
         {
             var lookup = ++lookups.Value;
-            return new ValueTask<(RepositoryExtensions.PostPermissions?, int?)>(
-                (new RepositoryExtensions.PostPermissions(id1, [], new SharedContent.ConcurrencyToken(lookup)), null));
+            return new ValueTask<(RepositorySupport.PostPermissions?, int?)>(
+                (new RepositorySupport.PostPermissions(id1, [], new SharedContent.ConcurrencyToken(lookup)), null));
         });
         var filter = new ContentAccessPermissionFilter(
             _loggerFactory.CreateLogger<ContentAccessPermissionFilter>(), _cache, null!);
@@ -145,7 +145,7 @@ public class FilterTests
     public async Task TestContentAccessFilter_OnGetConflict_InvalidatesCacheAndRetriesOnce()
     {
         var slug = "unittest-conflict-get";
-        var user = new Src.User.RepositoryExtensions.UserClaims(id1, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(id1, []).ToIdentity();
         var (filter, config, lookups) = _makeConflictFilter("unittest.conflict.get");
         var (_, context) = _makeFilterContext(HttpMethods.Get, slug, user);
         await config.InvokeAsync(context, _ => ValueTask.FromResult<object?>(null));
@@ -173,7 +173,7 @@ public class FilterTests
     public async Task TestContentAccessFilter_OnGetConflictWrappedInTypedResults_StillRetries()
     {
         var slug = "unittest-conflict-nested";
-        var user = new Src.User.RepositoryExtensions.UserClaims(id1, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(id1, []).ToIdentity();
         var (filter, config, lookups) = _makeConflictFilter("unittest.conflict.nested");
         var (_, context) = _makeFilterContext(HttpMethods.Get, slug, user);
         await config.InvokeAsync(context, _ => ValueTask.FromResult<object?>(null));
@@ -211,7 +211,7 @@ public class FilterTests
         where TResults : IResult
     {
         var slug = $"unittest-{category}";
-        var user = new Src.User.RepositoryExtensions.UserClaims(id1, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(id1, []).ToIdentity();
         var (filter, config, lookups) = _makeConflictFilter(category);
         var (_, context) = _makeFilterContext(HttpMethods.Get, slug, user);
         await config.InvokeAsync(context, _ => ValueTask.FromResult<object?>(null));
@@ -237,7 +237,7 @@ public class FilterTests
     public async Task TestContentAccessFilter_OnMutationConflict_InvalidatesCacheWithoutRetry()
     {
         var slug = "unittest-conflict-post";
-        var user = new Src.User.RepositoryExtensions.UserClaims(id1, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(id1, []).ToIdentity();
         var (filter, config, lookups) = _makeConflictFilter("unittest.conflict.post");
         var (_, context) = _makeFilterContext(HttpMethods.Post, slug, user);
         await config.InvokeAsync(context, _ => ValueTask.FromResult<object?>(null));
@@ -256,7 +256,7 @@ public class FilterTests
             () => Assert.Equal(1, lookups.Value),
             () => Assert.IsType<Conflict>(result)
         );
-        var cached = await _cache.TryGetAsync<RepositoryExtensions.PostPermissions?>(
+        var cached = await _cache.TryGetAsync<RepositorySupport.PostPermissions?>(
             $"access-unittest.conflict.post/{slug}", token: TestContext.Current.CancellationToken);
         Assert.False(cached.HasValue); // the stale entry was removed
     }
@@ -265,7 +265,7 @@ public class FilterTests
     public async Task TestContentAccessFilter_OnSuccess_DoesNotInvalidateCache()
     {
         var slug = "unittest-success";
-        var user = new Src.User.RepositoryExtensions.UserClaims(id1, []).ToIdentity();
+        var user = new Src.User.RepositorySupport.UserClaims(id1, []).ToIdentity();
         var (filter, config, lookups) = _makeConflictFilter("unittest.success");
         var (_, context) = _makeFilterContext(HttpMethods.Get, slug, user);
         await config.InvokeAsync(context, _ => ValueTask.FromResult<object?>(null));
@@ -284,7 +284,7 @@ public class FilterTests
             () => Assert.Equal(1, lookups.Value),
             () => Assert.IsType<Ok>(result)
         );
-        var cached = await _cache.TryGetAsync<RepositoryExtensions.PostPermissions?>(
+        var cached = await _cache.TryGetAsync<RepositorySupport.PostPermissions?>(
             $"access-unittest.success/{slug}", token: TestContext.Current.CancellationToken);
         Assert.True(cached.HasValue);
         Assert.Equal(1, cached.Value!.ConcurrencyToken.Value);

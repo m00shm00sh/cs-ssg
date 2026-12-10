@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using KotlinScopeFunctions;
 using LanguageExt;
-using LanguageExt.UnsafeValueAccess;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -11,7 +10,6 @@ using RazorSlices;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
-using CsSsg.Src.Blog;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
@@ -20,7 +18,7 @@ using CsSsg.Src.Slices.Post;
 using CsSsg.Src.Slices.ViewModels.Post;
 
 namespace CsSsg.Src.Post;
-using static RepositoryExtensionsSharedHelpers;
+using static RepositorySupport;
 using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]

@@ -9,7 +9,7 @@ using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
-using static RepositoryExtensions;
+using static RepositorySupport;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static class RoutingExtensions

@@ -9,8 +9,6 @@ using static CsSsg.Src.Post.RoutingExtensions;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
-
-using CsSsg.Test.Media;
 using CsSsg.Test.Post;
 using CsSsg.Test.StreamSupport;
 

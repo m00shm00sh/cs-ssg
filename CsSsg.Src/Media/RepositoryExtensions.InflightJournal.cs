@@ -7,6 +7,7 @@ using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Media;
+using static RepositorySupport;
 
 internal static partial class RepositoryExtensions
 {

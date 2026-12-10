@@ -12,7 +12,7 @@ using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
-using static CsSsg.Src.Post.RepositoryExtensionsSharedHelpers;
+using static CsSsg.Src.Post.RepositorySupport;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.Slices.Media;
 using CsSsg.Src.Slices.ViewModels.Media;
@@ -168,7 +168,7 @@ internal partial class RoutingImpl
         var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
         var tags = ctx.TryGetTags() ?? [];
-        var perms = RepositoryExtensionsSharedHelpers.StringListToTags(tags);
+        var perms = Post.RepositorySupport.StringListToTags(tags);
         var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, cache, token);
         if (statsResult.IsLeft)
             return statsResult.Match<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>(

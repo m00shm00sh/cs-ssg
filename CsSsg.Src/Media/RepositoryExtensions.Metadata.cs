@@ -9,9 +9,9 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
-using static CsSsg.Src.Media.RepositoryExtensionsHelpers;
+using static CsSsg.Src.Media.RepositorySupport;
 using static CsSsg.Src.Post.IManageCommand;
-using static CsSsg.Src.Post.RepositoryExtensions;
+using static CsSsg.Src.Post.RepositorySupport;
 using static CsSsg.Src.Post.SharedContent;
 using IRevisionWithAuthor = CsSsg.Src.Post.IRevisionWithAuthor;
 using CsSsg.Src.SharedTypes;
@@ -521,105 +521,4 @@ internal static partial class RepositoryExtensions
             return failure.ToEither(locations).Swap();
         }
     }
-}
-
-file static class RepositoryExtensionsHelpers
-{
-    extension(long l)
-    {
-        private int AssertLength()
-        {
-            if (l is < 0 or > int.MaxValue)
-                throw new ArgumentOutOfRangeException(nameof(l));
-            return (int)l;
-        }
-    }
-
-    internal static Medium MakeMediaRow(Guid authorId, string slug)
-        => new()
-        {
-            Slug = slug,
-            AuthorId = authorId,
-        };
-
-    extension(Object entry)
-    {
-       internal MediaRevision ToRevisionRow(Guid authorId)
-            => new()
-            {
-                ContentType = entry.ContentType,
-                ContentLength = entry.Size.AssertLength(),
-                Location = entry.ContentLocation,
-                AuthorId = authorId
-            };
-
-        /// <summary>
-        /// Validates metadata before it is persisted.
-        /// </summary>
-        /// <returns>a <see cref="Failure"/> describing the invalid field, or <c>null</c> when valid</returns>
-        internal Failure? CheckValidity()
-        {
-            if (entry.Size < 0)
-                return Failure.Conflict;
-            if (entry.Size > int.MaxValue)
-                return Failure.TooLong;
-            if (string.IsNullOrWhiteSpace(entry.ContentType))
-                return Failure.Conflict;
-            if (entry.ContentType.Length > MEDIA_CTYPE_MAXLEN)
-                return Failure.TooLong;
-            if (string.IsNullOrWhiteSpace(entry.ContentLocation))
-                return Failure.Conflict;
-            if (entry.ContentLocation.Length > MEDIA_LOCATION_MAXLEN)
-                return Failure.TooLong;
-            return null;
-        }
-    }
-
-    extension(Medium medium)
-    {
-        internal Failure? CheckValidity()
-        {
-            if (string.IsNullOrEmpty(medium.Slug))
-                return Failure.Conflict;
-            if (medium.Slug.Length > MEDIA_SLUG_MAXLEN)
-                return Failure.TooLong;
-            return null;
-        }
-    }
-
-    extension(MediaRevision revision)
-    {
-        internal Failure? CheckValidity()
-        {
-            if (revision.ContentLength < 0)
-                return Failure.Conflict;
-            if (string.IsNullOrWhiteSpace(revision.ContentType))
-                return Failure.Conflict;
-            if (revision.ContentType.Length > MEDIA_CTYPE_MAXLEN)
-                return Failure.TooLong;
-            if (string.IsNullOrWhiteSpace(revision.Location))
-                return Failure.Conflict;
-            if (revision.Location.Length > MEDIA_LOCATION_MAXLEN)
-                return Failure.TooLong;
-            return null;
-        }
-    }
-
-    internal static void AddV7UuidToSlugForConflictResolution(Medium medium)
-    {
-        var uuid = Guid.CreateVersion7();
-        var uuidStr = $".{uuid:N}"; // hex digits, no punctuation
-
-        var (name, ext) = RoutingImpl.SplitFilenameComponents(medium.Slug);
-        ext = '.' + ext;
-        var reserveLen = uuidStr.Length + ext.Length;
-
-        // trim slug enough to prevent DB insert string length error
-        // NOTE: this is a short string; no point in complexity of spans to remove just one alloc
-        medium.Slug = name[..Math.Min(MEDIA_SLUG_MAXLEN - reserveLen, name.Length)] + uuidStr + ext;
-    }
-
-    private const int MEDIA_SLUG_MAXLEN = 245;
-    private const int MEDIA_CTYPE_MAXLEN = 255;
-    private const int MEDIA_LOCATION_MAXLEN = 255;
 }

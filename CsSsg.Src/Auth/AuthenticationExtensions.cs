@@ -108,7 +108,7 @@ internal static class AuthenticationExtensions
 
     extension(HttpContext ctx)
     {
-        internal Task CreateSignedInUidCookie(User.RepositoryExtensions.UserClaims uc)
+        internal Task CreateSignedInUidCookie(User.RepositorySupport.UserClaims uc)
             => ctx.CreateSignedInUidCookie(uc.Id, uc.Roles, uc.PVer);
         
         public Task CreateSignedInUidCookie(Guid uid, IEnumerable<(RoleNamespace, string)> roles, int authVersion)

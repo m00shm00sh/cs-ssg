@@ -131,7 +131,7 @@ internal partial class RoutingImpl
     {
         var tags = ctx.TryGetTags() ?? [];
         var cToken = ctx.RequireConcurrencyToken();
-        var perms = Post.RepositoryExtensionsSharedHelpers.StringListToTags(tags);
+        var perms = Post.RepositorySupport.StringListToTags(tags);
         var stats = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, cache, token);
         return stats.Match<Results<Ok<Stats>, NotFound, Conflict>>(
             s => TypedResults.Ok(s),

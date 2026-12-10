@@ -139,7 +139,7 @@ internal static partial class RoutingExtensions
     {
         var cToken = ctx.RequireConcurrencyToken();
         var tags = ctx.TryGetTags() ?? [];
-        var perms = RepositoryExtensionsSharedHelpers.StringListToTags(tags);
+        var perms = RepositorySupport.StringListToTags(tags);
         var stats = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, cache, token);
         return stats.Match<Results<Ok<IManageCommand.Stats>, NotFound, Conflict>>(
             s => TypedResults.Ok(s),

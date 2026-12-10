@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -19,7 +18,6 @@ using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 
 namespace CsSsg.Src.Media;
-using static RoutingConstants;
 
 internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory)
 {
