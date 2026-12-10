@@ -120,6 +120,16 @@ $$
 DECLARE
     v_actor uuid := csssg_metadata_actor();
 BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM new_rows
+        JOIN old_rows ON old_rows.id = new_rows.id
+        WHERE new_rows.post_id IS DISTINCT FROM old_rows.post_id
+    ) THEN
+        RAISE EXCEPTION 'moving a tag between posts is not allowed'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
     IF current_setting('cs_sg.suppress_tag_bookkeeping', true) = 'on' THEN
         RETURN NULL;
     END IF;
@@ -194,6 +204,16 @@ $$
 DECLARE
     v_actor uuid := csssg_metadata_actor();
 BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM new_rows
+        JOIN old_rows ON old_rows.id = new_rows.id
+        WHERE new_rows.media_id IS DISTINCT FROM old_rows.media_id
+    ) THEN
+        RAISE EXCEPTION 'moving a tag between media is not allowed'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
     IF current_setting('cs_sg.suppress_tag_bookkeeping', true) = 'on' THEN
         RETURN NULL;
     END IF;

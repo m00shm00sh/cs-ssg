@@ -249,6 +249,55 @@ public class MetadataTriggerTests : IClassFixture<PostgresFixture>
             $"UPDATE media_tag_history_items SET tag = 'changed' WHERE hist = {mediaHistoryId}");
     }
 
+    [Fact]
+    public async Task TestDirectTagParentChanges_AreRejected()
+    {
+        await using var db = _contextFactory();
+        var userId = Guid.CreateVersion7();
+        var postId = Guid.CreateVersion7();
+        var otherPostId = Guid.CreateVersion7();
+        var mediaId = Guid.CreateVersion7();
+        var otherMediaId = Guid.CreateVersion7();
+        await _createUserAsync(db, userId);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO posts (id, slug, author_id)
+             VALUES ({postId}, {postId:N}, {userId}),
+                    ({otherPostId}, {otherPostId:N}, {userId})
+             """,
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO media (id, slug, author_id)
+             VALUES ({mediaId}, {mediaId:N}, {userId}),
+                    ({otherMediaId}, {otherMediaId:N}, {userId})
+             """,
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO post_tags (post_id, tag) VALUES ({postId}, 'move')",
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO media_tags (media_id, tag) VALUES ({mediaId}, 'move')",
+            TestContext.Current.CancellationToken);
+
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE post_tags SET post_id = {otherPostId} WHERE post_id = {postId} AND tag = 'move'");
+        await _assertUpdateRejectedAsync(db,
+            $"UPDATE media_tags SET media_id = {otherMediaId} WHERE media_id = {mediaId} AND tag = 'move'");
+
+        var postTagParent = await db.PostTags.AsNoTracking()
+            .Where(t => t.PostId == postId && t.Tag == "move")
+            .Select(t => t.PostId)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        var mediaTagParent = await db.MediaTags.AsNoTracking()
+            .Where(t => t.MediaId == mediaId && t.Tag == "move")
+            .Select(t => t.MediaId)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Multiple(
+            () => Assert.Equal(postId, postTagParent),
+            () => Assert.Equal(mediaId, mediaTagParent));
+    }
+
     private static async Task _assertUpdateRejectedAsync(AppDbContext db, FormattableString sql)
     {
         var exception = await Assert.ThrowsAsync<PostgresException>(
