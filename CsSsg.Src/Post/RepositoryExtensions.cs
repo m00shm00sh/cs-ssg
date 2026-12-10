@@ -9,7 +9,6 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
 using CsSsg.Src.SharedTypes;
-using CsSsg.Src.User;
 using static CsSsg.Src.Post.SharedContent;
 
 namespace CsSsg.Src.Post;
@@ -373,9 +372,6 @@ internal static partial class RepositoryExtensions
         {
             if (post.ContentRevisions.Count != 1)
                 throw new InvalidOperationException("an initial revision must be supplied");
-            // NOTE: we need two save phases because creation has two phases:
-            //       1. insert post and revision (which would be an insert returning inside insert to grab post id)
-            //       2. update post's last revision key
             var rowMeta = await ctx.Posts.AddAsync(post, token);
             var result = await ctx.TryToCommitChangesAsync(token);
             if (result.Case != null)
@@ -387,9 +383,8 @@ internal static partial class RepositoryExtensions
                 return result;
             }
 
-            // we need a second query to establish the latest revision id without dropping from EF to SQL
-            post.LatestContentRevision = post.ContentRevisions.Last();
-            await ctx.TryToCommitChangesAsync(token);
+            // the revision insert trigger points the post at this revision and updates num_revs
+            ctx.ChangeTracker.Clear();
             return result;
         }
 
@@ -420,16 +415,14 @@ internal static partial class RepositoryExtensions
                 {
                     DisplayTitle = contents.Title,
                     Contents = contents.Body,
-                    AuthorId = userId,
-                    RevisionNumber = postRow.NumberOfRevisions + 1
+                    AuthorId = userId
                 };
 
                 postRow.ContentRevisions.Add(revRow);
                 await ctx.SaveChangesAsync(token);
 
-                postRow.NumberOfRevisions += 1;
-                postRow.LatestContentRevision = revRow;
-                await ctx.SaveChangesAsync(token);
+                // the revision insert trigger updates the post's latest-revision pointer and num_revs
+                ctx.ChangeTracker.Clear();
             }, token);
 
         /// <summary>
@@ -462,8 +455,7 @@ internal static partial class RepositoryExtensions
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
         public Task<Option<Failure>> UpdatePermissionsAsync(Guid userId, string slug,
             IManageCommand.PostTags tags, ConcurrencyToken cToken, CancellationToken token)
-            => ctx.DoUpdateTagsAsync<Db.Post, PostTag, PostTagHistory, PostTagHistoryItem, PostRevision>(
-                ctx.Posts, userId, slug, tags, cToken, token);
+            => ctx.DoReplaceTagsAsync("csssg_replace_post_tags", userId, slug, tags, cToken, token);
 
         /// <summary>
         ///     Modifies the author of a post.

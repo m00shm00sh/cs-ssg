@@ -16,6 +16,17 @@ public partial class AppDbContext
         optionsBuilder.UseExceptionProcessor();
     }
 
+    /// <summary>
+    /// Sets a transaction-local PostgreSQL configuration value. The setting disappears when the surrounding
+    /// transaction ends, so callers must already be inside one (see
+    /// <see cref="ExecuteFailableTransactionAsync(Func{CancellationToken, Task}, CancellationToken)"/>).
+    /// </summary>
+    /// <param name="key">configuration key</param>
+    /// <param name="value">value to set for the current transaction</param>
+    /// <param name="token">async cancellation token</param>
+    internal Task SetTransactionConfigAsync(string key, string value, CancellationToken token)
+        => Database.ExecuteSqlAsync($"SELECT set_config({key}, {value}, true)", token);
+
     /// Tries to commit context's changes to the DB, converting expected exceptions to Failure.
     /// Resolves to None on success.
     /// <remarks>Unexpected exceptions still resolve to thrown exception.</remarks>

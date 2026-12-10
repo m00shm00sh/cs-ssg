@@ -146,10 +146,8 @@ internal static partial class RepositoryExtensions
                 if ((await ctx.TryToCommitChangesAsync(token)).ToNullable() is { } createFailure)
                     throw new FailureException(createFailure);
 
-                // second phase: point the comment at its initial revision now that the id exists
-                toInsert.LatestContentRevision = toInsert.ContentRevisions.Last();
-                if ((await ctx.TryToCommitChangesAsync(token)).ToNullable() is { } linkFailure)
-                    throw new FailureException(linkFailure);
+                // the revision insert trigger points the comment at its initial revision
+                ctx.ChangeTracker.Clear();
             }, token);
             if (insertResult.Case is Failure f)
                 return f;
@@ -210,15 +208,15 @@ internal static partial class RepositoryExtensions
 
                 var revRow = new PostCommentRevision
                 {
-                    Contents = request.Contents,
-                    RevisionNumber = commentRow.NumberOfRevisions + 1
+                    Contents = request.Contents
                 };
 
                 commentRow.ContentRevisions.Add(revRow);
                 await ctx.SaveChangesAsync(token);
 
-                commentRow.NumberOfRevisions += 1;
-                commentRow.LatestContentRevision = revRow;
+                // the revision insert trigger updates the comment's latest-revision pointer and num_revs
+                await ctx.Entry(commentRow).ReloadAsync(token);
+
                 // redaction is one-way: a later edit (including by a post editor) does not clear the flag
                 commentRow.IsRedacted |= request.IsRedaction
                                         || request.Contents == REDACTED_COMMENT_CONTENTS;

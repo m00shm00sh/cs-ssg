@@ -1,7 +1,10 @@
 using System.Security.Claims;
 using CsSsg.Src.Auth;
+using EntityFrameworkCore.Locking;
 using LanguageExt;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
@@ -39,8 +42,15 @@ internal static class RepositoryExtensions
                     Tag = tag
                 });
             row.PVer = 1;
-            await ctx.Users.AddAsync(row, token);
-            var result = await ctx.TryToCommitChangesAsync(token);
+            var result = await ctx.ExecuteFailableTransactionAsync(async ct =>
+            {
+                // seeding the default roles is part of creating the user, not a permission change; without this
+                // flag the role trigger would advance the initial pver from 1 to 2
+                await ctx.SetTransactionConfigAsync("cs_sg.suppress_role_pver_bump", "on", ct);
+                await ctx.Users.AddAsync(row, ct);
+                if ((await ctx.TryToCommitChangesAsync(ct)).ToNullable() is { } failure)
+                    throw new FailureException(failure);
+            }, token);
             var claims = new UserClaims(row.Id, row.Tags.Select(r => (r.Namespace, r.Tag)).ToList(), row.PVer);
             return result.ToEither(claims).Swap();
         }
@@ -136,38 +146,53 @@ internal static class RepositoryExtensions
         /// <param name="roles">complete desired role set</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        public async Task<Option<Failure>> SetUserRolesAsync(Guid userId, IReadOnlyCollection<Role> roles,
+        public Task<Option<Failure>> SetUserRolesAsync(Guid userId, IReadOnlyCollection<Role> roles,
             CancellationToken token)
+            => ctx.ExecuteFailableTransactionAsync(async ct =>
+            {
+                var result = await ctx._replaceUserRolesInDatabaseAsync(userId, roles, ct);
+                result.IfSome(failure => throw new FailureException(failure));
+            }, token);
+
+        /// <summary>
+        /// Applies a role set through the database function that locks the user row and owns the pver bump.
+        /// Must be called inside an existing transaction.
+        /// </summary>
+        private async Task<Option<Failure>> _replaceUserRolesInDatabaseAsync(Guid userId,
+            IReadOnlyCollection<Role> roles, CancellationToken token)
         {
-            var row = await ctx.Users
-                .Include(u => u.Tags)
-                .FirstOrDefaultAsync(u => u.Id == userId, token);
-            if (row is null)
+            var normalized = roles.Select(RoleTokens.Normalize).Distinct().ToArray();
+            var namespaces = normalized.Select(role => _toDbRoleNamespace(role.Item1)).ToArray();
+            var tags = normalized.Select(role => role.Item2).ToArray();
+            var conn = await ctx.GetPostgresConnectionAsync(token);
+            await using var cmd = new NpgsqlCommand(
+                "SELECT csssg_replace_user_roles(@user_id, @namespaces, @tags)", conn);
+            cmd.Parameters.AddWithValue("user_id", userId);
+            cmd.Parameters.AddWithValue("namespaces",
+                NpgsqlDbType.Array | NpgsqlDbType.Text, namespaces);
+            cmd.Parameters.AddWithValue("tags", NpgsqlDbType.Array | NpgsqlDbType.Text, tags);
+            var result = await cmd.ExecuteScalarAsync(token);
+            if (result is not int code)
+                throw new InvalidOperationException(
+                    $"unexpected result from csssg_replace_user_roles: {result ?? "null"}");
+            if (code == -1)
                 return Failure.NotFound;
 
-            var desired = roles.Select(RoleTokens.Normalize).Distinct().ToHashSet();
-            var existing = row.Tags
-                .Select(Role (r) => (r.Namespace, r.Tag))
-                .ToHashSet();
-
-            var toRemove = row.Tags
-                .Where(t => !desired.Contains((t.Namespace, t.Tag)))
-                .ToList();
-            var toAdd = desired.Where(role => !existing.Contains(role)).ToList();
-            if (toRemove.Count == 0 && toAdd.Count == 0)
-                return Option<Failure>.None;
-
-            ctx.UserRoles.RemoveRange(toRemove);
-            foreach (var role in toAdd)
-                row.Tags.Add(new UserRole
-                {
-                    Namespace = role.Item1,
-                    Tag = role.Item2
-                });
-
-            row.PVer += 1;
-            return await ctx.TryToCommitChangesAsync(token);
+            // the function changed pver outside EF; drop tracked copies so later reads in this context are fresh
+            ctx.ChangeTracker.Clear();
+            return Option<Failure>.None;
         }
+
+        private static string _toDbRoleNamespace(RoleNamespace ns)
+            => ns switch
+            {
+                RoleNamespace.Search => "search",
+                RoleNamespace.View => "view",
+                RoleNamespace.Edit => "edit",
+                RoleNamespace.Special => "special",
+                RoleNamespace.EditComment => "edit_comment",
+                _ => throw new ArgumentOutOfRangeException(nameof(ns), ns, null)
+            };
 
         /// <summary>
         /// Replaces the non-admin roles of a user. Admin roles are managed separately and are preserved.
@@ -176,24 +201,28 @@ internal static class RepositoryExtensions
         /// <param name="desiredRoles">new non-admin roles</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        public async Task<Option<Failure>> ReplaceUserRolesAsync(string targetEmail,
+        public Task<Option<Failure>> ReplaceUserRolesAsync(string targetEmail,
             IReadOnlyCollection<Role> desiredRoles, CancellationToken token)
-        {
-            var row = await ctx.Users
-                .Include(u => u.Tags)
-                .FirstOrDefaultAsync(u => u.Email == targetEmail, token);
-            if (row is null)
-                return Failure.NotFound;
+            => ctx.ExecuteFailableTransactionAsync(async ct =>
+            {
+                var row = await ctx.Users
+                    .Include(u => u.Tags)
+                    .Where(u => u.Email == targetEmail)
+                    .ForUpdate()
+                    .SingleOrDefaultAsync(ct);
+                if (row is null)
+                    throw new FailureException(Failure.NotFound);
 
-            var finalRoles = row.Tags
-                .Where(t => IsAdminRole((t.Namespace, t.Tag)))
-                .Select(Role (t) => (t.Namespace, t.Tag))
-                .Concat(desiredRoles
-                    .Select(RoleTokens.Normalize)
-                    .Where(role => !IsAdminRole(role)))
-                .ToHashSet();
-            return await ctx.SetUserRolesAsync(row.Id, finalRoles, token);
-        }
+                var finalRoles = row.Tags
+                    .Where(t => IsAdminRole((t.Namespace, t.Tag)))
+                    .Select(Role (t) => (t.Namespace, t.Tag))
+                    .Concat(desiredRoles
+                        .Select(RoleTokens.Normalize)
+                        .Where(role => !IsAdminRole(role)))
+                    .ToHashSet();
+                var result = await ctx._replaceUserRolesInDatabaseAsync(row.Id, finalRoles, ct);
+                result.IfSome(failure => throw new FailureException(failure));
+            }, token);
 
         /// <summary>
         /// Updates user details for given user <see cref="Guid"/>.
