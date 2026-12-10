@@ -4,7 +4,6 @@ using Npgsql;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Media;
-using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
 using MObject = CsSsg.Src.Media.Object;
 
@@ -17,8 +16,7 @@ public partial class ApiTests
     #region blob garbage collection tests
 
     private Resolver _makeResolver()
-        => new(Features.ParseFeatureFlagsString(Features.DbMediaStorage),
-            _loggerFactory.CreateLogger<Resolver>());
+        => new([new DbStorageHandler()], _loggerFactory.CreateLogger<Resolver>());
 
     private static async Task<Guid> _insertBlobAsync(AppDbContext db, byte fill, long length)
     {
@@ -57,7 +55,7 @@ public partial class ApiTests
     }
 
     private static string _blobLocation(Guid id)
-        => $"{Resolver.DbStorageHandler.Prefix}:{id}";
+        => $"{DbStorageHandler.Prefix}:{id}";
 
     private static async Task<bool> _blobExistsAsync(AppDbContext db, Guid id)
     {

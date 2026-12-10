@@ -1,27 +1,14 @@
 using System.Collections.Frozen;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using E = LanguageExt;
 
-using CsSsg.Src.Db;
-using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Media;
 
-internal record StorageConnections(AppDbContext DbContext);
-
-/// <summary>
-/// Describes a blob that a storage handler is being asked to store.
-/// </summary>
-/// <param name="Size">blob length in bytes</param>
-/// <param name="ContentType">MIME type of the blob</param>
-internal readonly record struct BlobStoreRequest(long Size, string ContentType);
-
 internal class Resolver
 {
-    private readonly Features _flags;
     private readonly ILogger<Resolver> _logger;
     private readonly ImmutableArray<IStorageHandler> _storageHandlers;
     private readonly FrozenDictionary<string, IStorageHandler> _storageHandlersByName;
@@ -31,28 +18,22 @@ internal class Resolver
     /// </summary>
     public bool HasHandlers => _storageHandlers.Length != 0;
 
-    public Resolver(Features flags, ILogger<Resolver> logger)
+    /// <summary>
+    /// Aggregates the storage handlers registered with dependency injection.
+    /// </summary>
+    /// <param name="storageHandlers">handlers in preferred order</param>
+    /// <param name="logger">resolver logger</param>
+    public Resolver(IEnumerable<IStorageHandler> storageHandlers, ILogger<Resolver> logger)
     {
-        _flags = flags;
         _logger = logger;
-        _storageHandlers = BuildListOfAvailableStorageHandlers();
+        _storageHandlers = storageHandlers.Distinct().ToImmutableArray();
+        if (_storageHandlers.Length == 0)
+            ResolverLogging.LogNoHandlersAvailable_AtConstruction(_logger);
         AssertAtMostOneDatabaseHandler();
         AssertUniquePrefixes();
         _storageHandlersByName = _storageHandlers
             .ToDictionary(h => h.StorageName)
             .ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private ImmutableArray<IStorageHandler> BuildListOfAvailableStorageHandlers()
-    {
-        var builder = ImmutableArray.CreateBuilder<IStorageHandler>();
-        // NOTE: order this list by manual preference so that the first available is the best one
-        _flags.Gate(Features.DbMediaStorage, () =>
-            builder.Add(new DbStorageHandler())
-        );
-        if (builder.Count == 0)
-            ResolverLogging.LogNoHandlersAvailable_AtConstruction(_logger);
-        return builder.DrainToImmutable();
     }
 
     /// <summary>
@@ -67,7 +48,8 @@ internal class Resolver
     /// <exception cref="InvalidOperationException">when more than one handler uses the shared database</exception>
     private void AssertAtMostOneDatabaseHandler()
     {
-        var databaseHandlers = _storageHandlers.Count(h => h.UsesDatabase);
+        var databaseHandlers = _storageHandlers.Count(h =>
+            h.GetType().IsDefined(typeof(UsesDatabaseAttribute), inherit: false));
         if (databaseHandlers > 1)
         {
             throw LogMessageAndReturnException(
@@ -218,64 +200,11 @@ internal class Resolver
                 () => ResolverLogging.LogCouldNotFindHandler_ForResolver(_logger, resolver),
                 () => new InvalidOperationException("couldn't find supported storage handler"));
 
-    internal interface IStorageHandler
-    {
-        string StorageName { get; }
-
-        /// <summary>
-        /// Prefix for this handler's blob locations.
-        /// </summary>
-        /// <remarks>
-        /// Locations are formed as <c>"{Prefix}:{uuid}"</c> and the prefix must be unique across all
-        /// registered handlers. The save flow journals this location before writing the blob, so the mapping
-        /// from save name to handler is known without a separate lookup table.
-        /// </remarks>
-        string Prefix { get; }
-
-        /// <summary>
-        /// Whether this handler uses the shared <see cref="StorageConnections"/> database connection.
-        /// At most one registered handler may set this to <c>true</c>; see <see cref="AssertAtMostOneDatabaseHandler"/>.
-        /// </summary>
-        bool UsesDatabase { get; }
-
-        bool CanHandleUri(string uri);
-
-        /// <summary>
-        /// Whether this handler is willing to store the described blob.
-        /// </summary>
-        bool CanStore(BlobStoreRequest request);
-        public Task<E.Either<Failure, Stream>> FetchBlobByIdAsync(StorageConnections conns, string uri,
-            CancellationToken token);
-        /// <summary>
-        /// Stores the blob under <paramref name="saveName"/>.
-        /// </summary>
-        /// <remarks>
-        /// The returned location must be <c>"{Prefix}:{saveName}"</c> so the journal record written before
-        /// the storage call matches the location committed to the revision.
-        /// </remarks>
-        /// <returns>
-        /// the blob location on success, <see cref="Failure.Conflict"/> when <paramref name="saveName"/> is already
-        /// in use, or another <see cref="Failure"/> when the blob could not be stored.
-        /// </returns>
-        public Task<E.Either<Failure, string>> InsertBlobAsync(StorageConnections conns, Guid saveName, Stream data,
-            CancellationToken token);
-        public Task<IEnumerable<(string, Failure)>> DeleteBlobsAsync(StorageConnections conns, IEnumerable<string> uris,
-            CancellationToken token);
-
-        /// <summary>
-        /// Lists blob locations for this handler, optionally only those created before
-        /// <paramref name="createdBefore"/>.
-        /// </summary>
-        public IAsyncEnumerable<string> ListBlobsAsync(StorageConnections conns, DateTime? createdBefore,
-            CancellationToken token);
-    }
-
     // fallback handler that should never match nor ever be invoked
     private class MissingStorageHandler : IStorageHandler
     {
         public string StorageName => "MissingStorageHandler";
         public string Prefix => "missing";
-        public bool UsesDatabase => false;
         public bool CanHandleUri(string uri) => false;
         public bool CanStore(BlobStoreRequest request) => false;
 
@@ -295,71 +224,6 @@ internal class Resolver
             => AsyncEnumerable.Empty<string>();
     }
     private static readonly MissingStorageHandler MissingHandler = new MissingStorageHandler();
-
-    internal class DbStorageHandler : IStorageHandler
-    {
-        internal const string Prefix = "dbmediastorage";
-
-        private static bool TryParseUri(string uri, out Guid id)
-        {
-            var toks = uri.Split(":");
-            if (toks is not [Prefix, _])
-            {
-                id = Guid.Empty;
-                return false;
-            }
-            return Guid.TryParse(toks[1], out id);
-        }
-
-        public string StorageName => "DbMediaStorage";
-        string IStorageHandler.Prefix => Prefix;
-        public bool UsesDatabase => true;
-
-        public bool CanHandleUri(string uri)
-            => TryParseUri(uri, out _);
-
-        public bool CanStore(BlobStoreRequest request) => true;
-
-        public async Task<E.Either<Failure, Stream>> FetchBlobByIdAsync(StorageConnections conns, string uri,
-            CancellationToken token)
-        {
-            if (!TryParseUri(uri, out var id))
-                throw new ArgumentException("uri has invalid format", nameof(uri));
-            var pgConn = await conns.DbContext.GetPostgresConnectionAsync(token);
-            return await pgConn.FetchMediaBlobByIdAsync(id, token);
-        }
-
-        public async Task<E.Either<Failure, string>> InsertBlobAsync(StorageConnections conns, Guid saveName,
-            Stream data, CancellationToken token)
-        {
-            var pgConn = await conns.DbContext.GetPostgresConnectionAsync(token);
-            var result = await pgConn.InsertMediaBlobAsync(saveName, data, token);
-            return result.Map(id => $"{Prefix}:{saveName}");
-        }
-
-        public async Task<IEnumerable<(string, Failure)>> DeleteBlobsAsync(StorageConnections conns,
-            IEnumerable<string> uris, CancellationToken token)
-        {
-            var parsedIds = uris.Select(u => (TryParseUri(u, out var id), id)).ToList();
-            if (parsedIds.Any(p => !p.Item1))
-                throw new ArgumentException("one or more uris have invalid format");
-            var ids = parsedIds.Select(p => p.id);
-            var pgConn = await conns.DbContext.GetPostgresConnectionAsync(token);
-            var matched = await pgConn.DeleteMediaBlobsAsync(ids, token);
-            return matched.Select(res =>
-            {
-                var (id, f) = res;
-                return ($"{Prefix}:{id}", f);
-            });
-        }
-
-        public async IAsyncEnumerable<string> ListBlobsAsync(StorageConnections conns, DateTime? createdBefore,
-            [EnumeratorCancellation] CancellationToken token)
-        {
-            await foreach (var id in conns.DbContext.ListAllMediaBlobsAsync(createdBefore, token))
-                yield return $"{Prefix}:{id}";
-        }
-    }
 
     private TR LogMessageAndReturnException<TR>(Action log, Func<TR> makeException)
         where TR : Exception

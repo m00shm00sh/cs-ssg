@@ -19,10 +19,11 @@ using CsSsg.Src.User;
 
 namespace CsSsg.Src.Media;
 
-internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory, IFusionCache cache)
+internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory, Resolver resolver,
+    IFusionCache cache)
 {
     private readonly ILogger<Routing> _logger = loggerFactory.CreateLogger<Routing>();
-    private readonly Resolver _resolver = new(flags, loggerFactory.CreateLogger<Resolver>());
+    private readonly Resolver _resolver = resolver;
     private readonly IFusionCache _cache = cache;
 
     internal void AddMediaRoutes(WebApplication app, string apiPrefix)

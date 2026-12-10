@@ -60,8 +60,10 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddScoped<StorageConnections>(sp =>
     new StorageConnections(sp.GetRequiredService<AppDbContext>()));
 builder.Services.AddSingleton<Features>(flags);
-builder.Services.AddSingleton(sp =>
-    new Resolver(sp.GetRequiredService<Features>(), sp.GetRequiredService<ILogger<Resolver>>()));
+// NOTE: order handler registrations by manual preference so that the first available is the best one
+flags.Gate(Features.DbMediaStorage, () =>
+    builder.Services.AddSingleton<IStorageHandler, DbStorageHandler>());
+builder.Services.AddSingleton<Resolver>();
 builder.Services.AddOptions<MediaBlobGcOptions>()
     .Bind(builder.Configuration.GetSection("MediaBlobGc"))
     .Validate(o => o.Interval > TimeSpan.Zero, "MediaBlobGc:Interval must be positive")
@@ -91,6 +93,6 @@ app.AddStaticRoutes("s");
 var cache = app.Services.GetRequiredService<IFusionCache>();
 var loggerFactory = app.Services.GetRequiredService<ILoggerFactory>();
 app.AddBlogRoutes(flags, loggerFactory, cache, API_PREFIX);
-app.AddMediaRoutes(flags, loggerFactory, cache, API_PREFIX);
+app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolver>(), cache, API_PREFIX);
 app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), cache, API_PREFIX);
 app.Run();
