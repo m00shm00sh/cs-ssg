@@ -18,23 +18,11 @@ using CsSsg.Src.Slices.ViewModels.User;
 namespace CsSsg.Src.User;
 using static RoutingExtensions;
 using static RepositoryExtensions;
+using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal partial class RoutingExtensionsImpl
+internal partial class RoutingImpl
 {
-    private const string AUTH_PREFIX = "/auth";
-    internal const string USER_PREFIX = "/user";
-    private const string SIGNUP_ENDPOINT = AUTH_PREFIX + "/signup";
-    
-    internal const string LOGIN_ENDPOINT = AUTH_PREFIX + "/login";
-    private const string LOGIN_ACTION = LOGIN_ENDPOINT + ".1";
-    private const string SIGNUP_ACTION = SIGNUP_ENDPOINT + ".1";
-    private const string SIGNOUT_ACTION = AUTH_PREFIX + "/signout";
-    private const string UPDATE_ENDPOINT = USER_PREFIX + "/details";
-    private const string UPDATE_ACTION = UPDATE_ENDPOINT + ".1";
-    private const string DELETE_ACTION = USER_PREFIX + "/delete";
-    private const string ROLES_ACTION = USER_PREFIX + "/roles";
-
     private void AddUserHtmlRoutes(WebApplication app)
     {
         app.MapGet(LOGIN_ENDPOINT, GetUserLoginPageAsync(envGate.Query(EnvironmentFeature.Dev)));

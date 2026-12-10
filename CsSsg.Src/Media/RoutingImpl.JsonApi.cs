@@ -14,15 +14,11 @@ using CsSsg.Src.Post;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Media;
+using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal partial class RoutingExtensionsImpl
+internal partial class RoutingImpl
 {
-    private const string STATS_SUFFIX = "/stats";
-    private const string RENAME_SUFFIX = "/rename";
-    private const string TAGS_SUFFIX = "/tags";
-    private const string CHANGE_AUTHOR_SUFFIX = "/chauthor";
-
     internal void AddMediaJsonRoutes(WebApplication app, string apiPrefix)
     {
         var apiGroup = app.MapGroup(apiPrefix);
@@ -102,7 +98,7 @@ internal partial class RoutingExtensionsImpl
         CancellationToken token)
     {
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var cType = req.ContentType;
         if (cType is null)
             return Results.BadRequest("missing content-type header");
@@ -177,7 +173,7 @@ internal partial class RoutingExtensionsImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitSetAuthorForNameAsync(name, uid, isPublic, authorCommand, cToken,
             repo, cache, logger, token);
         return result.Match(_ => Results.NoContent(),
@@ -190,7 +186,7 @@ internal partial class RoutingExtensionsImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         return await DoDeleteMediumAsync(name, isPublic, uid, cToken, conns, cache, logger, token)
             .Match(FailureExtensions.AsResult,
                 Results.NoContent);

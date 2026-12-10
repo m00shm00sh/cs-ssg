@@ -8,26 +8,19 @@ using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
+using static RepositoryConstants;
 using Role = (RoleNamespace, string);
 
 internal static class RepositoryExtensions
 {
     internal record UserClaims(Guid Id, List<Role> Roles, int PVer = 1);
 
-    internal const string TAG_SPECIAL_CREATE_POST = "create-post";
-    internal const string TAG_SPECIAL_CREATE_MEDIA = "create-media";
-
-    internal const string TAG_SPECIAL_BIG_UPLOAD = "big-upload/";
-
-    internal const string TAG_ADMIN_CONTENT = "admin-content";
-    internal const string TAG_ADMIN_USERS = "admin-users";
-
     private static readonly IReadOnlyList<Role> DefaultRoles =
     [
-        (RoleNamespace.View, Post.RepositoryExtensions.TAG_PUBLIC),
-        (RoleNamespace.View, Post.RepositoryExtensions.TAG_UNLISTED),
-        (RoleNamespace.Search, Post.RepositoryExtensions.TAG_PUBLIC),
-        (RoleNamespace.EditComment, Post.RepositoryExtensions.TAG_PUBLIC),
+        (RoleNamespace.View, Post.RepositoryConstants.TAG_PUBLIC),
+        (RoleNamespace.View, Post.RepositoryConstants.TAG_UNLISTED),
+        (RoleNamespace.Search, Post.RepositoryConstants.TAG_PUBLIC),
+        (RoleNamespace.EditComment, Post.RepositoryConstants.TAG_PUBLIC),
         (RoleNamespace.Special, TAG_SPECIAL_CREATE_POST),
         (RoleNamespace.Special, TAG_SPECIAL_CREATE_MEDIA),
     ];

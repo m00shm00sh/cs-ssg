@@ -610,7 +610,7 @@ file static class RepositoryExtensionsHelpers
         var uuid = Guid.CreateVersion7();
         var uuidStr = $".{uuid:N}"; // hex digits, no punctuation
 
-        var (name, ext) = RoutingExtensionsImpl.SplitFilenameComponents(medium.Slug);
+        var (name, ext) = RoutingImpl.SplitFilenameComponents(medium.Slug);
         ext = '.' + ext;
         var reserveLen = uuidStr.Length + ext.Length;
 

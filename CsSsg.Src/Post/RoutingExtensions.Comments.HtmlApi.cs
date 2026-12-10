@@ -17,6 +17,7 @@ using CsSsg.Src.Slices.Post;
 using CsSsg.Src.Slices.ViewModels.Post;
 
 namespace CsSsg.Src.Post;
+using static RoutingConstants;
 
 internal static partial class RoutingExtensions
 {
@@ -80,7 +81,7 @@ internal static partial class RoutingExtensions
                     editContents, replyingToCommentId))
                 .ToList(),
             CreateAction: isAuthenticated ? LinkForName(name) + COMMENTS_SUFFIX : null,
-            SignInLink: User.RoutingExtensionsImpl.LOGIN_ENDPOINT,
+            SignInLink: User.RoutingConstants.LOGIN_ENDPOINT,
             Antiforgery: aft);
 
     private static CommentView _makeComment(string name, Comment comment, CommentsAccessContext accessContext,
@@ -183,7 +184,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitCommentCreationAsync(name, uid, inReplyToId: null, request.Contents, isPublic,
             cToken, repo, cache, logger, token);
         return result.Match(id => Results.Redirect(_commentAnchorLink(name, id)), FailureExtensions.AsResult);
@@ -195,7 +196,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitCommentCreationAsync(name, uid, commentId, request.Contents, isPublic, cToken,
             repo, cache, logger, token);
         return result.Match(id => Results.Redirect(_commentAnchorLink(name, id)), FailureExtensions.AsResult);
@@ -213,7 +214,7 @@ internal static partial class RoutingExtensions
         if (accessFailure.ToNullable() is { } failure)
             return failure.AsResult();
 
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitCommentEditAsync(name, uid, new CommentEditRequest(commentId, request.Contents),
             isPublic, cToken, repo, cache, logger, token);
         return result.Match(FailureExtensions.AsResult,
@@ -232,7 +233,7 @@ internal static partial class RoutingExtensions
         if (accessFailure.ToNullable() is { } failure)
             return failure.AsResult();
 
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitRedactCommentAsync(name, uid, commentId, isPublic, cToken, repo, cache, logger,
             token);
         return result.Match(FailureExtensions.AsResult,
@@ -255,7 +256,7 @@ internal static partial class RoutingExtensions
         if (accessFailure.ToNullable() is { } failure)
             return failure.AsResult();
 
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoDeleteCommentAsync(name, uid, commentId, isPublic, cToken, repo, cache, logger, token);
         return result.Match(FailureExtensions.AsResult,
             () => Results.Redirect(_commentAnchorLink(name, commentId)));

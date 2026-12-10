@@ -28,8 +28,6 @@ internal static partial class RepositoryExtensions
         /// only fetch public posts
         Tags = 1 << 1,
     }
-    internal const string TAG_PUBLIC = "public";
-    internal const string TAG_UNLISTED = "unlisted";
 
     internal record PostPermissions(Guid AuthorId, IReadOnlyCollection<string> Tags, ConcurrencyToken ConcurrencyToken);
 
@@ -537,11 +535,11 @@ internal static class RepositoryExtensionsSharedHelpers
     internal static IManageCommand.PostTags StringListToTags(IReadOnlyCollection<string> tags)
     {
         var visibility = IManageCommand.PostVisibility.Tags;
-        if (tags.Contains(RepositoryExtensions.TAG_UNLISTED))
+        if (tags.Contains(RepositoryConstants.TAG_UNLISTED))
             visibility = IManageCommand.PostVisibility.Unlisted;
-        if (tags.Contains(RepositoryExtensions.TAG_PUBLIC))
+        if (tags.Contains(RepositoryConstants.TAG_PUBLIC))
             visibility = IManageCommand.PostVisibility.Public;
-        var otherTags = tags.Except([RepositoryExtensions.TAG_PUBLIC, RepositoryExtensions.TAG_UNLISTED]);
+        var otherTags = tags.Except([RepositoryConstants.TAG_PUBLIC, RepositoryConstants.TAG_UNLISTED]);
         return new IManageCommand.PostTags(visibility, otherTags);
     }
 

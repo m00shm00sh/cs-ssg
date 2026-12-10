@@ -13,7 +13,7 @@ internal static class UserCacheInvalidation
         => Task.WhenAll(
             UserSnapshotCache.InvalidateAsync(cache, uid, token),
             Post.RoutingExtensions.InvalidateListingCachesForUserAsync(cache, uid, token),
-            Media.RoutingExtensionsImpl.InvalidateListingCachesForUserAsync(cache, uid, token));
+            Media.RoutingImpl.InvalidateListingCachesForUserAsync(cache, uid, token));
 
     internal static async Task InvalidateAllForEmailAsync(IFusionCache cache, AppDbContext repo, string email,
         CancellationToken token)

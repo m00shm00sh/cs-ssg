@@ -10,15 +10,11 @@ using CsSsg.Src.Filters;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Post;
+using static RoutingConstants;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal static partial class RoutingExtensions
 {
-    private const string STATS_SUFFIX = "/stats";
-    private const string RENAME_SUFFIX = "/rename";
-    private const string TAGS_SUFFIX = "/tags";
-    private const string CHANGE_AUTHOR_SUFFIX = "/chauthor";
-    
     extension(WebApplication app)
     {
         private void AddBlogJsonRoutes(string apiPrefix)
@@ -120,7 +116,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitBlogEntryEditForNameAsync(name, uid, contents, isPublic, cToken,
             repo, cache, logger, token);
         return result.Match(FailureExtensions.AsResult,
@@ -185,7 +181,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         var result = await DoSubmitSetAuthorForNameAsync(name, uid, isPublic, authorCommand, cToken,
             repo, cache, logger, token);
         return result.Match(_ => Results.NoContent(),
@@ -198,7 +194,7 @@ internal static partial class RoutingExtensions
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var isPublic = ctx.TryGetTags()?.Contains(RepositoryExtensions.TAG_PUBLIC) ?? false;
+        var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
         return await DoDeleteBlogEntryAsync(name, isPublic, uid, cToken, repo, cache, logger, token)
             .Match(FailureExtensions.AsResult,
                 Results.NoContent);

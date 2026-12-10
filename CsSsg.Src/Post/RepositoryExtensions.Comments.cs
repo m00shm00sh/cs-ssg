@@ -8,11 +8,10 @@ using CsSsg.Src.SharedTypes;
 using static CsSsg.Src.Post.SharedContent;
 
 namespace CsSsg.Src.Post;
+using static RepositoryConstants;
 
 internal static partial class RepositoryExtensions
 {
-    internal const string REDACTED_COMMENT_CONTENTS = "[redacted]";
-
     /// <summary>
     /// The comment fields needed to evaluate per-comment permissions.
     /// </summary>

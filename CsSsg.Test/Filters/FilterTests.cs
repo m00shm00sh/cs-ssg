@@ -78,7 +78,7 @@ public class FilterTests
     {
         var cfLogger = _loggerFactory.CreateLogger<ContentAccessPermissionFilter>();
         var user = new Src.User.RepositoryExtensions.UserClaims(id1, [
-            (RoleNamespace.Special, Src.User.RepositoryExtensions.TAG_ADMIN_CONTENT)
+            (RoleNamespace.Special, Src.User.RepositoryConstants.TAG_ADMIN_CONTENT)
         ]).ToIdentity();
 
         ContentAccessPermissionFilterConfigurator.GetPermissionsFromDatabaseAsync callback = (_, _, _, _) =>

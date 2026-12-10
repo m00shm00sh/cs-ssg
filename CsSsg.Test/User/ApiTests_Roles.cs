@@ -73,7 +73,7 @@ public partial class ApiTests
 
         var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
             TestContext.Current.CancellationToken,
-            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_USERS));
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryConstants.TAG_ADMIN_USERS));
         var grantResult = await DoReplaceUserRolesAsync(admin, readerRequest.Email, [(RoleNamespace.View, "t")],
             dbContext, TestContext.Current.CancellationToken);
         Assert.True(grantResult.IsNone, $"role grant failed: {grantResult}");
@@ -132,7 +132,7 @@ public partial class ApiTests
 
         var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
             TestContext.Current.CancellationToken,
-            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_USERS));
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryConstants.TAG_ADMIN_USERS));
         var grantResult = await DoReplaceUserRolesAsync(admin, readerRequest.Email, [(RoleNamespace.View, "t")],
             dbContext, TestContext.Current.CancellationToken);
         Assert.True(grantResult.IsNone, $"role grant failed: {grantResult}");

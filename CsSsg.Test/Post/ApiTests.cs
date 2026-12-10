@@ -14,6 +14,7 @@ using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 using static CsSsg.Src.Post.IManageCommand;
 using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using static CsSsg.Src.Post.RoutingExtensions;
@@ -785,7 +786,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Fetch entry public perms");
         var perms = await dbContext.GetPermissionsForContentAsync(inserted, TestContext.Current.CancellationToken);
         Assert.NotNull(perms);
-        Assert.Contains(RepositoryExtensions.TAG_PUBLIC, perms.Tags);
+        Assert.Contains(RepositoryConstants.TAG_PUBLIC, perms.Tags);
         Assert.Equal(cToken, perms.ConcurrencyToken);
     }
 

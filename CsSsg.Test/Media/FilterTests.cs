@@ -9,9 +9,10 @@ using CsSsg.Src.Filters;
 using CsSsg.Src.Media;
 using static CsSsg.Src.Media.FilterConfigurationExtensions;
 using MObject = CsSsg.Src.Media.Object;
-using static CsSsg.Src.Media.RoutingExtensionsImpl;
+using static CsSsg.Src.Media.RoutingImpl;
 using static CsSsg.Src.Post.IManageCommand;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 using SharedContent = CsSsg.Src.Post.SharedContent;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
@@ -41,7 +42,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
     /// <summary>
     /// Media routing with database-backed storage enabled.
     /// </summary>
-    private CsSsg.Src.Media.RoutingExtensionsImpl MediaRouting { get; }
+    private CsSsg.Src.Media.RoutingImpl MediaRouting { get; }
 
     public FilterTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)
@@ -145,7 +146,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         perms.Match(
             p => Assert.Multiple(
                 () => Assert.Equal(AccessLevel.FullControl, p.Item1),
-                () => Assert.Contains(RepositoryExtensions.TAG_UNLISTED, p.Item2)),
+                () => Assert.Contains(RepositoryConstants.TAG_UNLISTED, p.Item2)),
             () => Assert.Fail("expected permissions but got none"));
 
         _logger.LogInformation("Fetch public permissions");

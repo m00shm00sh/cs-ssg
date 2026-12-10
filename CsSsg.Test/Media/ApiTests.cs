@@ -14,10 +14,11 @@ using CsSsg.Src.Post;
 using MObject = CsSsg.Src.Media.Object;
 using Revision = CsSsg.Src.Media.Revision;
 using Routing = CsSsg.Src.Media.Routing;
-using static CsSsg.Src.Media.RoutingExtensionsImpl;
+using static CsSsg.Src.Media.RoutingImpl;
 using static CsSsg.Src.Post.IManageCommand;
 using IRevision = CsSsg.Src.Post.IRevisionWithAuthor;
 using RepositoryExtensions = CsSsg.Src.Post.RepositoryExtensions;
+using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
@@ -195,7 +196,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var entry = entries.Single(e => e.Slug == inserted);
         Assert.Equal(cType, entry.ContentType);
         Assert.Equal(inserted, entry.Slug);
-        Assert.DoesNotContain(RepositoryExtensions.TAG_PUBLIC, entry.Tags);
+        Assert.DoesNotContain(RepositoryConstants.TAG_PUBLIC, entry.Tags);
     }
 
     [Fact]
@@ -216,7 +217,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 
         var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims,
             TestContext.Current.CancellationToken,
-            (RoleNamespace.Special, CsSsg.Src.User.RepositoryExtensions.TAG_ADMIN_CONTENT));
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryConstants.TAG_ADMIN_CONTENT));
 
         var entries = (await DoGetAllAvailableMediaEntriesForUserAsync(admin, 10, DateTime.UtcNow,
                 dbContext, _cache, TestContext.Current.CancellationToken, userEmail: ownerEmail))
@@ -827,7 +828,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger.LogInformation("Fetch entry public perms");
         var perms = await dbContext.GetMetadataForMediaAsync(slug, TestContext.Current.CancellationToken);
         Assert.NotNull(perms);
-        Assert.Contains(RepositoryExtensions.TAG_UNLISTED, perms.Value.Item1.Tags);
+        Assert.Contains(RepositoryConstants.TAG_UNLISTED, perms.Value.Item1.Tags);
         Assert.Equal(cToken, perms.Value.Item2);
     }
 
