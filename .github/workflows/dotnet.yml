@@ -20,9 +20,27 @@ jobs:
       uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
+    - name: Restore tools
+      run: dotnet tool restore
     - name: Restore dependencies
       run: dotnet restore
     - name: Build
       run: dotnet build --no-restore
     - name: Test
       run: dotnet test --no-build --verbosity normal
+    - name: Inspect code
+      run: ./inspect-code.sh
+    - name: Upload SARIF report
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: resharper-inspection-sarif
+        path: artifacts/inspectcode/inspectcode.sarif
+        if-no-files-found: ignore
+    - name: Upload text report
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: resharper-inspection-text
+        path: artifacts/inspectcode/inspectcode.txt
+        if-no-files-found: ignore
