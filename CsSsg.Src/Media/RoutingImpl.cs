@@ -533,7 +533,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             auth.RequireUid();
             var date = beforeOrAt is null
                 ? DateTime.UtcNow
-                : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
+                : DateTime.Parse(beforeOrAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
             var listing = await DoGetAllAvailableMediaEntriesForUserAsync(auth, limit, date,
                 repo, token, xtags, user);
@@ -574,7 +574,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
 
         xTags ??= [];
         for (var i = 0; i < xTags.Count; i++)
-            xTags[i] = xTags[i].ToLower();
+            xTags[i] = xTags[i].ToLowerInvariant();
 
         var listing = await _cache.GetOrSetAsync(CacheHelpers.ListingKey(uid, beforeOrAtUtc, limit),
             _ => repo.GetAllMediaForOwnerAsync(user, xTags, beforeOrAtUtc, limit, token),
@@ -612,7 +612,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
 
         if (dot != -1 && filename.Length > dot + 1)
         {
-            ext = filename[(dot + 1)..].ToLower();
+            ext = filename[(dot + 1)..].ToLowerInvariant();
             filename = filename[..dot];
         }
 

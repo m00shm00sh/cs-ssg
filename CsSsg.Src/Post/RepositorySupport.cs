@@ -62,7 +62,7 @@ internal static class RepositorySupport
                     l.Add(RepositoryConstants.TAG_UNLISTED);
                     break;
             }
-            l.AddRange(pTags.Tags.Select(s => s.ToLower()));
+            l.AddRange(pTags.Tags.Select(s => s.ToLowerInvariant()));
             return l;
         }
     }

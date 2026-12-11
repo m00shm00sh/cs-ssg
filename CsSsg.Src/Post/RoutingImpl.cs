@@ -342,7 +342,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
 
             var date = beforeOrAt is null
                 ? DateTime.UtcNow
-                : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
+                : DateTime.Parse(beforeOrAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
             xtags ??= [];
 
             var flags = default(ListingFilter);
@@ -388,7 +388,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     {
         xTags ??= [];
         for (var i = 0; i < xTags.Count; i++)
-            xTags[i] = xTags[i].ToLower();
+            xTags[i] = xTags[i].ToLowerInvariant();
 
         var listing = await _cache.GetOrSetAsync(
             CacheHelpers.ListingKey(user.TryGetUid(), flags, beforeOrAtUtc, limit, xTags),

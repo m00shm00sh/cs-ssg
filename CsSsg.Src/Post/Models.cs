@@ -127,7 +127,7 @@ public partial record Contents(
 {
     /// Computes slug (link) name for given title
     public static string ComputeSlugName(string title)
-        => MatchOneOrMoreNonWords().Replace(title, "-").ToLower().Trim('-');
+        => MatchOneOrMoreNonWords().Replace(title, "-").ToLowerInvariant().Trim('-');
 
     /// Computes slug (link) name from title
     public string ComputeSlugName() => ComputeSlugName(Title);
@@ -334,7 +334,7 @@ public interface IManageCommand
                     return new ArgumentException("missing or invalid parameter: newauthor");
                 return new SetAuthor(newAuthor);
             case FormFrom.Delete:
-                var confirmDelete = ((string?)form["cb_delete"])?.ToLower() == "on";
+                var confirmDelete = ((string?)form["cb_delete"])?.ToLowerInvariant() == "on";
                 if (!confirmDelete)
                     return new ArgumentException("missing or invalid parameter: delete confirmation");
                 return new Delete();
