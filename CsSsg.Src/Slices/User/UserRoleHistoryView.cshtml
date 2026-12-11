@@ -1,5 +1,4 @@
 @inherits RazorSlice<UserRoleHistoryPage>
-@using CsSsg.Src.Post
 @implements IUsesLayout<_Layout, Layout>
 
 <article class="hcenter">
@@ -26,7 +25,7 @@
         {
             <tr class="revision-row">
                 <td class="revision-number">@revision.Number</td>
-                <td>@revision.Created.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                <td>@revision.Created.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</td>
                 <td>@(revision.AuthorHandle ?? "system")</td>
                 <td>@string.Join(", ", revision.Added)</td>
                 <td>@string.Join(", ", revision.Deleted)</td>

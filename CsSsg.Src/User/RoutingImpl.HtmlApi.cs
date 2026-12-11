@@ -170,7 +170,7 @@ internal partial class RoutingImpl
         var canReadPrivatePages = user is null || auth.HasAdminUsersPermission();
         return TypedResults.RazorSlice<UserRolesView, UserRolesPage>(new UserRolesPage(
             TargetEmail: targetEmail,
-            Roles: roles.Value.Select(role => $"{role.Namespace}:{role.Tag}").ToList(),
+            Roles: (roles.Value ?? []).Select(role => $"{role.Namespace}:{role.Tag}").ToList(),
             RoleHistoryLink: canReadPrivatePages ? DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery : null,
             DetailsLink: canReadPrivatePages ? UPDATE_ENDPOINT + targetQuery : null));
     }
@@ -195,7 +195,7 @@ internal partial class RoutingImpl
         var canReadDetails = user is null || auth.HasAdminUsersPermission();
         return TypedResults.RazorSlice<UserRoleHistoryView, UserRoleHistoryPage>(new UserRoleHistoryPage(
             TargetEmail: targetEmail,
-            Revisions: history.Value,
+            Revisions: history.Value ?? [],
             RolesLink: DETAILS_ROLES_ENDPOINT + targetQuery,
             DetailsLink: canReadDetails ? UPDATE_ENDPOINT + targetQuery : null));
     }
