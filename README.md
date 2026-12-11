@@ -2,7 +2,7 @@
 
 ## Requirements:
 - .NET 10
-- PostgreSQL
+- PostgreSQL 18+ (server-side UUIDv7 support for slug conflict resolution)
 
 ## Usage:
 - Apply migration(s) in CsSsg.Src/Sql/Postgres/*

@@ -267,8 +267,9 @@ internal static partial class RepositoryExtensions
         }
 
         /// <summary>
-        /// Creates a new media entry in the database. On slug name conflict, a second attempt is made by appending
-        /// a UUID to the slug name and retrying. Constraint failure errors are propagated in the return value.
+        /// Creates a new media entry in the database. A slug conflict is resolved by a database trigger that
+        /// appends a V7 UUID; the resolved slug is read back before returning. Constraint failure errors are
+        /// propagated in the return value.
         /// </summary>
         /// <param name="userId">user id of author</param>
         /// <param name="slug">media link slug</param>
@@ -306,9 +307,8 @@ internal static partial class RepositoryExtensions
                 toInsert.ContentRevisions.Clear();
                 toInsert.ContentRevisions.Add(revision);
 
-                didResolveDuplicate = await DoCreateSlugInsideTransactionAsync(ctx.Media, userId, toInsert,
-                    ctx.TryToInsertMediaRowAsync, AddV7UuidToSlugForConflictResolution,
-                    token);
+                didResolveDuplicate = await DoCreateSlugInsideTransactionAsync(toInsert,
+                    ctx.TryToInsertMediaRowAsync, token);
 
                 // the revision insert trigger points the medium at this revision and updates num_revs
                 ctx.ChangeTracker.Clear();
@@ -325,26 +325,23 @@ internal static partial class RepositoryExtensions
 
 
         /// <summary>
-        /// Tries to insert a Medium (with cancellation) and roll back the entity tracking on failure if desired.
+        /// Tries to insert a Medium (with cancellation).
         /// </summary>
         /// <param name="row">the medium to insert</param>
         /// <param name="token">async cancellation token</param>
-        /// <param name="rollbackOnFailure">if true, simulate a rollback on failure by discarding the attempt</param>
-        /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        private async Task<Option<Failure>> TryToInsertMediaRowAsync(Medium row, CancellationToken token,
-            bool rollbackOnFailure = false)
+        /// <returns>a <see cref="Failure"/>, if any occurred; otherwise <c>None</c> with the slug resolved</returns>
+        private async Task<Option<Failure>> TryToInsertMediaRowAsync(Medium row, CancellationToken token)
         {
-            var rowMeta = await ctx.Media.AddAsync(row, token);
+            await ctx.Media.AddAsync(row, token);
             var result = await ctx.TryToCommitChangesAsync(token);
-            result.IfSome(_ =>
+            if (result.IsNone)
             {
-                // if desired, roll back on failure so that the next call to DbContext.SaveChangesAsync doesn't try
-                // to insert the failing value again.
-                // NOTE: child revisions are intentionally left tracked. The duplicate-slug retry needs them in the
-                // principal's collection, and execution-strategy retries start with ChangeTracker.Clear().
-                if (rollbackOnFailure)
-                    rowMeta.State = EntityState.Detached;
-            });
+                // the slug conflict trigger may have changed the slug; read the winning value back
+                row.Slug = await ctx.Media
+                    .Where(m => m.Id == row.Id)
+                    .Select(m => m.Slug)
+                    .SingleAsync(token);
+            }
             return result;
         }
 
@@ -422,7 +419,7 @@ internal static partial class RepositoryExtensions
         public Task<Either<Failure, string>> RenameMediaSlugAsync(Guid userId, string oldSlug, string newSlug,
             ConcurrencyToken cToken, CancellationToken token)
             => ctx.DoUpdateSlugAsync(ctx.Media, userId, oldSlug, newSlug,
-                AddV7UuidToSlugForConflictResolution, cToken, token);
+                cToken, token);
 
         /// <summary>
         ///     Modifies the permission tags of a post.

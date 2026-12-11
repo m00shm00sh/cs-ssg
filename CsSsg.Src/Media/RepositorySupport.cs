@@ -236,19 +236,4 @@ internal static class RepositorySupport
             return null;
         }
     }
-
-    internal static void AddV7UuidToSlugForConflictResolution(Medium medium)
-    {
-        var uuid = Guid.CreateVersion7();
-        var uuidStr = $".{uuid:N}"; // hex digits, no punctuation
-
-        var (name, ext) = RoutingImpl.SplitFilenameComponents(medium.Slug);
-        ext = '.' + ext;
-        var reserveLen = uuidStr.Length + ext.Length;
-
-        // trim slug enough to prevent DB insert string length error
-        // NOTE: this is a short string; no point in complexity of spans to remove just one alloc
-        medium.Slug = name[..Math.Min(RepositoryConstants.MEDIA_SLUG_MAXLEN - reserveLen, name.Length)]
-                      + uuidStr + ext;
-    }
 }
