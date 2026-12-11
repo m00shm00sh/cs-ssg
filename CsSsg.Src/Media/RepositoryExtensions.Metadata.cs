@@ -308,20 +308,8 @@ internal static partial class RepositoryExtensions
         /// <param name="row">the medium to insert</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred; otherwise <c>None</c> with the slug resolved</returns>
-        private async Task<Option<Failure>> TryToInsertMediaRowAsync(Medium row, CancellationToken token)
-        {
-            await ctx.Media.AddAsync(row, token);
-            var result = await ctx.TryToCommitChangesAsync(token);
-            if (result.IsNone)
-            {
-                // the slug conflict trigger may have changed the slug; read the winning value back
-                row.Slug = await ctx.Media
-                    .Where(m => m.Id == row.Id)
-                    .Select(m => m.Slug)
-                    .SingleAsync(token);
-            }
-            return result;
-        }
+        private Task<Option<Failure>> TryToInsertMediaRowAsync(Medium row, CancellationToken token)
+            => SharedContent.TryInsertWithSlugReadbackAsync(ctx, ctx.Media, row, token);
 
         /// <summary>
         ///     Updates object for medium.

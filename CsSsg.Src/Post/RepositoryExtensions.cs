@@ -350,20 +350,7 @@ internal static partial class RepositoryExtensions
         {
             if (post.ContentRevisions.Count != 1)
                 throw new InvalidOperationException("an initial revision must be supplied");
-            await ctx.Posts.AddAsync(post, token);
-            var result = await ctx.TryToCommitChangesAsync(token);
-            if (result.IsNone)
-            {
-                // the slug conflict trigger may have changed the slug; read the winning value back
-                post.Slug = await ctx.Posts
-                    .Where(p => p.Id == post.Id)
-                    .Select(p => p.Slug)
-                    .SingleAsync(token);
-            }
-
-            // the revision insert trigger points the post at this revision and updates num_revs
-            ctx.ChangeTracker.Clear();
-            return result;
+            return await SharedContent.TryInsertWithSlugReadbackAsync(ctx, ctx.Posts, post, token);
         }
 
         /// <summary>

@@ -162,6 +162,29 @@ internal static class SharedContent
     }
 
     /// <summary>
+    /// Inserts a content row and reads back the slug after the conflict trigger resolves duplicates.
+    /// </summary>
+    internal static async Task<Option<Failure>> TryInsertWithSlugReadbackAsync<TTable>(AppDbContext ctx,
+        DbSet<TTable> table, TTable row, CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IIdTable
+    {
+        await table.AddAsync(row, token);
+        var result = await ctx.TryToCommitChangesAsync(token);
+        if (result.IsNone)
+        {
+            // the slug conflict trigger may have changed the slug; read the winning value back
+            row.Slug = await table
+                .Where(item => item.Id == row.Id)
+                .Select(item => item.Slug)
+                .SingleAsync(token);
+        }
+
+        // the revision insert trigger updates the parent row and its revision counters
+        ctx.ChangeTracker.Clear();
+        return result;
+    }
+
+    /// <summary>
     /// Gets content permissions for a slug and joins the viewer's current auth version into the same query.
     /// </summary>
     internal static async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsWithAuthVersionAsync
