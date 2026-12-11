@@ -184,12 +184,9 @@ internal partial class RoutingImpl
             _ => throw new InvalidOperationException("unexpected: left state"));
         var hasWritePermission = ctx.TryGetAccessLevel()?.IsWrite ?? false;
 
-        var editActions = hasWritePermission ? new ManageEntry.EditMetadataActionLinks(aft,
-                InitialVisibility: perms.Visibility,
-                RenameActionLink: ActionLinkForName(name, SUBMIT_RENAME_SUFFIX),
-                PermissionsActionLink: ActionLinkForName(name, SUBMIT_TAGS_SUFFIX),
-                AuthorActionLink: ActionLinkForName(name, SUBMIT_AUTHOR_SUFFIX),
-                DeleteActionLink: ActionLinkForName(name, SUBMIT_DELETE_SUFFIX))
+        var editActions = hasWritePermission
+            ? ManageEntryActions.Create(aft, perms.Visibility,
+                suffix => ActionLinkForName(name, suffix), SUBMIT_TAGS_SUFFIX)
             : null;
 
 
