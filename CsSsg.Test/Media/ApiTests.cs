@@ -930,6 +930,31 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     }
 
     [Fact]
+    public async Task TestChangeMediaTags_ThenListingCountsMetadataRevision()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        await using var stream = new RepeatingByteStream(1, 1);
+        var file = _makeMediaObject("xxx/aaa", stream);
+        var name = $"smiley{_nextFileId}.png";
+        var slug = (await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+                new StorageConnections(dbContext), token))
+            .RequireSuccess(_logger, "create-media");
+
+        var command = new SetTags(new PostTags(visibility: PostVisibility.Unlisted));
+        (await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, command,
+                new SharedContent.ConcurrencyToken(), dbContext, token))
+            .RequireSuccess(_logger, "chtag");
+
+        var entries = (await MediaRouting.DoGetAllAvailableMediaEntriesForUserAsync(user, 10,
+                DateTime.UtcNow.AddMinutes(1), dbContext, token))
+            .RequireSuccess(_logger, "media-listing");
+        Assert.Equal(2, entries.Single(entry => entry.Slug == slug).RevisionCount);
+    }
+
+    [Fact]
     public async Task TestChangeMediaPermissions_FailsForMissing()
     {
         await using var dbContext = _contextFactory();

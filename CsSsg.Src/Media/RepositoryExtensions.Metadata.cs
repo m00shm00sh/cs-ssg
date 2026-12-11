@@ -153,7 +153,7 @@ internal static partial class RepositoryExtensions
         /// <returns>an Optional of <see cref="DateTime"/> or <c>None</c></returns>
         public async Task<Option<DateTimeOffset>> GetModifyTimeForMediaAsync(string slug, CancellationToken token)
         {
-            var row = await ctx.Media
+            var row = await ctx.Media.AsNoTracking()
                 .Where(m => m.Slug == slug)
                 .Select(m => m.UpdatedAt)
                 .SingleOrDefaultAsync(cancellationToken: token);
@@ -199,7 +199,7 @@ internal static partial class RepositoryExtensions
                     AccessLevel = AccessLevel.FullControl,
                     Tags = m.Tags.Select(t => t.Tag).ToList(),
                     LastModified = m.UpdatedAt,
-                    RevisionCount = m.ContentRevisions.Count
+                    RevisionCount = m.NumberOfRevisions
                 }
             ).ToListAsync(token);
             foreach (var entry in result)
