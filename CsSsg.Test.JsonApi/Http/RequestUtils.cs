@@ -4,14 +4,13 @@ using System.Net.Http.Json;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
+using CsSsg.Test.SharedTypes;
 using CsSsg.Test.StreamSupport;
 
 namespace CsSsg.Test.JsonApi.Http;
 
 internal static class RequestUtils
 {
-    internal record GetOptions(string? Bearer = null, DateTimeOffset? IfModifiedSince = null);
-    
     extension(HttpRequestMessage req)
     {
         private HttpRequestMessage WithBearer(string? bearer)
@@ -25,10 +24,7 @@ internal static class RequestUtils
         {
             if (options is null)
                 return req;
-            req.WithBearer(options.Bearer);
-            if (options.IfModifiedSince is not null)
-                req.Headers.IfModifiedSince = options.IfModifiedSince;
-            return req;
+            return req.WithBearer(options.Bearer).ApplyIfModifiedSince(options.IfModifiedSince);
         }
 
         private HttpRequestMessage WithContent(HttpContent content)
