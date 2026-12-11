@@ -82,7 +82,7 @@ public readonly record struct Entry(
     Guid AuthorId,
     IReadOnlyCollection<string> Tags,
     int CommentCount
-) : IHasTags, IHasRevisionsWithAuthor, IHasRevisionList;
+) : IContentEntry, IHasTags, IHasRevisionsWithAuthor, IHasRevisionList;
 
 /// <summary>
 /// A revision entry representing a revision of a Post.
