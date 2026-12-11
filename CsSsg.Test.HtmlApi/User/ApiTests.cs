@@ -333,6 +333,8 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         // we do not reuse PostProtectedFormAsync because this is a GET-GET not a GET[fetch csrf]-POST[submit csrf]
         Assert.Equal("/user/details.1", updateEndpoint?.Url);
         Assert.Equal("POST", updateEndpoint?.Method?.ToUpper());
+        Assert.NotNull(doc.DocumentNode.SelectSingleNode("//a[@href='/user/details/roles']"));
+        Assert.NotNull(doc.DocumentNode.SelectSingleNode("//a[@href='/user/details/roles/history']"));
     }
     
     [Fact]

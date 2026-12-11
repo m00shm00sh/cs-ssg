@@ -43,6 +43,12 @@ internal partial class RoutingImpl
         app.MapGet(UPDATE_ENDPOINT, GetUserModifyPageAsync)
             .UseCookieAuthentication();
 
+        app.MapGet(DETAILS_ROLES_ENDPOINT, GetUserRolesPageAsync)
+            .UseCookieAuthentication();
+
+        app.MapGet(DETAILS_ROLE_HISTORY_ENDPOINT, GetUserRoleHistoryPageAsync)
+            .UseCookieAuthentication();
+
         app.MapPost(UPDATE_ACTION, PostUserModifyActionAsync)
             .UseCookieAuthentication();
 
@@ -129,6 +135,7 @@ internal partial class RoutingImpl
             .Where(role => !IsAdminRole(role))
             .Select(RoleTokens.Format)
             .ToList();
+        var targetQuery = targetUid == uid ? string.Empty : "?user=" + Uri.EscapeDataString(entry.Email);
         return TypedResults.RazorSlice<UpdateDetailsView, UpdateDetails>(
             new UpdateDetails(aft,
                 CurrentEmail: entry.Email,
@@ -138,7 +145,59 @@ internal partial class RoutingImpl
                 CanChangeRoles: auth.HasAdminUsersPermission(),
                 RoleDestination: ROLES_ACTION,
                 Roles: string.Join(", ", formattedRoles),
-                EditableRoles: string.Join(' ', editableRoles)));
+                EditableRoles: string.Join(' ', editableRoles),
+                RolesLink: DETAILS_ROLES_ENDPOINT + targetQuery,
+                RoleHistoryLink: DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery));
+    }
+
+    private async Task<IResult> GetUserRolesPageAsync(ClaimsPrincipal auth, AppDbContext dbRepo,
+        CancellationToken token, [FromQuery] string? user = null)
+    {
+        var rolesResult = await DoGetUserRolesAsync(auth, user, dbRepo, token);
+        if (rolesResult.Result is not Ok<IReadOnlyCollection<RoleAssignment>> roles)
+            return rolesResult.Result;
+
+        var targetEmail = user;
+        if (targetEmail is null)
+        {
+            var detailsResult = await DoGetUserDetailsAsync(auth, dbRepo, token);
+            if (detailsResult.Result is not Ok<UserEntry> details)
+                return detailsResult.Result;
+            targetEmail = details.Value.Email;
+        }
+
+        var targetQuery = user is null ? string.Empty : "?user=" + Uri.EscapeDataString(targetEmail);
+        var canReadPrivatePages = user is null || auth.HasAdminUsersPermission();
+        return TypedResults.RazorSlice<UserRolesView, UserRolesPage>(new UserRolesPage(
+            TargetEmail: targetEmail,
+            Roles: roles.Value.Select(role => $"{role.Namespace}:{role.Tag}").ToList(),
+            RoleHistoryLink: canReadPrivatePages ? DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery : null,
+            DetailsLink: canReadPrivatePages ? UPDATE_ENDPOINT + targetQuery : null));
+    }
+
+    private async Task<IResult> GetUserRoleHistoryPageAsync(ClaimsPrincipal auth, AppDbContext dbRepo,
+        CancellationToken token, [FromQuery] string? user = null)
+    {
+        var historyResult = await DoGetUserRoleHistoryAsync(auth, user, dbRepo, token);
+        if (historyResult is not Ok<IReadOnlyCollection<Post.TagRevision>> history)
+            return historyResult;
+
+        var targetEmail = user;
+        if (targetEmail is null)
+        {
+            var detailsResult = await DoGetUserDetailsAsync(auth, dbRepo, token);
+            if (detailsResult.Result is not Ok<UserEntry> details)
+                return detailsResult.Result;
+            targetEmail = details.Value.Email;
+        }
+
+        var targetQuery = user is null ? string.Empty : "?user=" + Uri.EscapeDataString(targetEmail);
+        var canReadDetails = user is null || auth.HasAdminUsersPermission();
+        return TypedResults.RazorSlice<UserRoleHistoryView, UserRoleHistoryPage>(new UserRoleHistoryPage(
+            TargetEmail: targetEmail,
+            Revisions: history.Value,
+            RolesLink: DETAILS_ROLES_ENDPOINT + targetQuery,
+            DetailsLink: canReadDetails ? UPDATE_ENDPOINT + targetQuery : null));
     }
 
     private Task<Results<RedirectHttpResult, BadRequest, ForbidHttpResult>>

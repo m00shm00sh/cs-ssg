@@ -1,0 +1,42 @@
+@inherits RazorSlice<UserRoleHistoryPage>
+@using CsSsg.Src.Post
+@implements IUsesLayout<_Layout, Layout>
+
+<article class="hcenter">
+    <h1>Role history for @Model.TargetEmail</h1>
+    <div class="flex-row hcenter">
+        <a href="@Model.RolesLink">Current roles</a>
+        @if (Model.DetailsLink is not null)
+        {
+            <a href="@Model.DetailsLink">User details</a>
+        }
+    </div>
+    <table>
+        <thead>
+        <tr>
+            <th>Revision</th>
+            <th>Created</th>
+            <th>Author</th>
+            <th>Added</th>
+            <th>Deleted</th>
+        </tr>
+        </thead>
+        <tbody>
+        @foreach (var revision in Model.Revisions)
+        {
+            <tr class="revision-row">
+                <td class="revision-number">@revision.Number</td>
+                <td>@revision.Created.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                <td>@(revision.AuthorHandle ?? "system")</td>
+                <td>@string.Join(", ", revision.Added)</td>
+                <td>@string.Join(", ", revision.Deleted)</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</article>
+
+@functions
+{
+    public Layout LayoutModel => new() { Title = "Role history" };
+}

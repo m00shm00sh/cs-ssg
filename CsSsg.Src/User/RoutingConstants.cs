@@ -18,4 +18,6 @@ internal static class RoutingConstants
     internal const string ROLES_ACTION = USER_PREFIX + "/roles";
     internal const string ROLES_SUFFIX = "/roles";
     internal const string ROLE_HISTORY_SUFFIX = ROLES_SUFFIX + "/history";
+    internal const string DETAILS_ROLES_ENDPOINT = UPDATE_ENDPOINT + ROLES_SUFFIX;
+    internal const string DETAILS_ROLE_HISTORY_ENDPOINT = UPDATE_ENDPOINT + ROLE_HISTORY_SUFFIX;
 }
