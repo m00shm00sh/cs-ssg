@@ -7,6 +7,7 @@ using NpgsqlTypes;
 using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
+using static CsSsg.Src.Post.RepositorySupport;
 
 namespace CsSsg.Src.Post;
 
@@ -158,5 +159,46 @@ internal static class SharedContent
         var insertResult = await attemptInsert(toInsert, token);
         insertResult.IfSome(f => throw new FailureException(f));
         return toInsert.Slug != requestedSlug;
+    }
+
+    /// <summary>
+    /// Gets content permissions for a slug and joins the viewer's current auth version into the same query.
+    /// </summary>
+    internal static async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsWithAuthVersionAsync
+        <TTable, TTag>(AppDbContext ctx, IQueryable<TTable> table, string slug, Guid viewerUid,
+            CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion, IHasTag<TTag>
+        where TTag : class, ITag
+    {
+        var row = await table.AsNoTracking()
+            .Where(row => row.Slug == slug)
+            .Select(row => new
+            {
+                row.AuthorId,
+                Tags = row.Tags.Select(tag => tag.Tag).ToList(),
+                row.PVer,
+                ViewerPVer = ctx.Users
+                    .Where(user => user.Id == viewerUid)
+                    .Select(user => (int?)user.PVer)
+                    .FirstOrDefault()
+            })
+            .SingleOrDefaultAsync(token);
+        if (row is null)
+            return (null, null);
+        return (new PostPermissions(row.AuthorId, row.Tags, new ConcurrencyToken(row.PVer)), row.ViewerPVer);
+    }
+
+    /// <summary>
+    /// Queries the modification timestamp for a slug.
+    /// </summary>
+    internal static async Task<Option<DateTimeOffset>> GetModifyTimeAsync<TTable>(AppDbContext ctx,
+        IQueryable<TTable> table, string slug, CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IHasUpdatedAt
+    {
+        var row = await table.AsNoTracking()
+            .Where(item => item.Slug == slug)
+            .Select(item => item.UpdatedAt)
+            .SingleOrDefaultAsync(token);
+        return row != default ? (DateTimeOffset)row.ToUniversalTime() : Option<DateTimeOffset>.None;
     }
 }

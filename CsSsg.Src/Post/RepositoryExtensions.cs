@@ -35,30 +35,10 @@ internal static partial class RepositoryExtensions
         /// <param name="viewerUid">current user id</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>the permissions and the viewer's current auth version, if either exists</returns>
-        public async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForContentWithAuthVersionAsync(
+        public Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForContentWithAuthVersionAsync(
             string slug, Guid viewerUid, CancellationToken token)
-        {
-            var row = await ctx.Posts.AsNoTracking()
-                .Where(p => p.Slug == slug)
-                .Select(p => new
-                {
-                    p.AuthorId,
-                    Tags = p.Tags.Select(t => t.Tag).ToList(),
-                    p.PVer,
-                    ViewerPVer = ctx.Users
-                        .Where(u => u.Id == viewerUid)
-                        .Select(u => (int?)u.PVer)
-                        .FirstOrDefault()
-                })
-                .SingleOrDefaultAsync(token);
-            if (row is null)
-                return (null, null);
-            return (new PostPermissions(
-                row.AuthorId,
-                row.Tags,
-                new ConcurrencyToken(row.PVer)
-            ), row.ViewerPVer);
-        }
+            => SharedContent.GetPermissionsWithAuthVersionAsync<Src.Db.Post, PostTag>(ctx, ctx.Posts, slug,
+                viewerUid, token);
 
         /// <summary>
         /// Gets revisions for content.
@@ -239,14 +219,8 @@ internal static partial class RepositoryExtensions
         /// <param name="slug">slug name</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>an Optional of <see cref="DateTimeOffset"/> or <c>None</c></returns>
-        public async Task<Option<DateTimeOffset>> GetModifyTimeAsync(string slug, CancellationToken token)
-        {
-            var row = await ctx.Posts.AsNoTracking()
-                .Where(p => p.Slug == slug)
-                .Select(p => p.UpdatedAt)
-                .SingleOrDefaultAsync(token);
-            return row != default ? (DateTimeOffset)row.ToUniversalTime() : Option<DateTimeOffset>.None;
-        }
+        public Task<Option<DateTimeOffset>> GetModifyTimeAsync(string slug, CancellationToken token)
+            => SharedContent.GetModifyTimeAsync(ctx, ctx.Posts, slug, token);
 
         /// <summary>
         /// Fetches the content. Will fail if post is missing.
@@ -255,7 +229,9 @@ internal static partial class RepositoryExtensions
         /// <param name="cToken">concurrent change detection token</param>
         /// <param name="token">async cancellation token</param>
         /// <param name="revision">optional revision number</param>
-        /// <returns>the result of fetching, <see cref="Either"/> <see cref="Failure"/> or <see cref="PostContents"/></returns>
+        /// <returns>
+        /// the result of fetching, <see cref="Either"/> <see cref="Failure"/> or <see cref="PostContents"/>
+        /// </returns>
         public async Task<Either<Failure, PostContents>> GetContentAsync(string slug, ConcurrencyToken cToken,
             CancellationToken token, int revision = 0)
         {
@@ -339,8 +315,12 @@ internal static partial class RepositoryExtensions
         /// <param name="userId">user id of author</param>
         /// <param name="contents">post contents</param>
         /// <param name="token">async cancellation token</param>
-        /// <returns>the result of inserting, <see cref="Either"/> <see cref="Failure"/> or inserted slug name</returns>
-        /// <exception cref="InvalidOperationException">if an internal error occurs during duplicate handling</exception>
+        /// <returns>
+        /// the result of inserting, <see cref="Either"/> <see cref="Failure"/> or inserted slug name
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        /// if an internal error occurs during duplicate handling
+        /// </exception>
         public async Task<Either<Failure, InsertResult>> CreateContentAsync(Guid userId, Contents contents,
             CancellationToken token)
         {

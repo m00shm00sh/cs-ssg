@@ -1,8 +1,8 @@
 ﻿namespace CsSsg.Src.Db;
 
 public class Post
-    : IIdTable, IHasAuthorAndSlug, IHasTag<PostTag>, IUsesRowVersion, IHasRevisionWithAuthor<PostRevision>,
-        IHasTagHistory<PostTagHistory, PostTagHistoryItem>
+    : IIdTable, IHasAuthorAndSlug, IHasTag<PostTag>, IHasUpdatedAt, IUsesRowVersion,
+        IHasRevisionWithAuthor<PostRevision>, IHasTagHistory<PostTagHistory, PostTagHistoryItem>
 {
     public Guid Id { get; set; }
 

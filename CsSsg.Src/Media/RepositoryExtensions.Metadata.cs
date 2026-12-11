@@ -120,30 +120,10 @@ internal static partial class RepositoryExtensions
         /// <param name="viewerUid">current user id</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>the permissions and the viewer's current auth version, if either exists</returns>
-        public async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForMediaWithAuthVersionAsync(
+        public Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForMediaWithAuthVersionAsync(
             string slug, Guid viewerUid, CancellationToken token)
-        {
-            var row = await ctx.Media.AsNoTracking()
-                .Where(m => m.Slug == slug)
-                .Select(m => new
-                {
-                    m.AuthorId,
-                    Tags = m.Tags.Select(t => t.Tag).ToList(),
-                    m.PVer,
-                    ViewerPVer = ctx.Users
-                        .Where(u => u.Id == viewerUid)
-                        .Select(u => (int?)u.PVer)
-                        .FirstOrDefault()
-                })
-                .SingleOrDefaultAsync(token);
-            if (row is null)
-                return (null, null);
-            return (new PostPermissions(
-                row.AuthorId,
-                row.Tags,
-                new ConcurrencyToken(row.PVer)
-            ), row.ViewerPVer);
-        }
+            => SharedContent.GetPermissionsWithAuthVersionAsync<Medium, MediaTag>(ctx, ctx.Media, slug,
+                viewerUid, token);
 
         /// <summary>
         /// Queries modify timestamp for slug.
@@ -151,14 +131,8 @@ internal static partial class RepositoryExtensions
         /// <param name="slug">slug name</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>an Optional of <see cref="DateTime"/> or <c>None</c></returns>
-        public async Task<Option<DateTimeOffset>> GetModifyTimeForMediaAsync(string slug, CancellationToken token)
-        {
-            var row = await ctx.Media.AsNoTracking()
-                .Where(m => m.Slug == slug)
-                .Select(m => m.UpdatedAt)
-                .SingleOrDefaultAsync(cancellationToken: token);
-            return row != default ? (DateTimeOffset)row.ToUniversalTime() : Option<DateTimeOffset>.None;
-        }
+        public Task<Option<DateTimeOffset>> GetModifyTimeForMediaAsync(string slug, CancellationToken token)
+            => SharedContent.GetModifyTimeAsync(ctx, ctx.Media, slug, token);
 
         /// <summary>
         /// Lists the content entries owned by the given user.
@@ -275,8 +249,12 @@ internal static partial class RepositoryExtensions
         /// <param name="slug">media link slug</param>
         /// <param name="entry">file</param>
         /// <param name="token">async cancellation token</param>
-        /// <returns>the result of inserting, <see cref="Either"/> <see cref="Failure"/> or inserted slug name</returns>
-        /// <exception cref="InvalidOperationException">if an internal error occurs during duplicate handling</exception>
+        /// <returns>
+        /// the result of inserting, <see cref="Either"/> <see cref="Failure"/> or inserted slug name
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        /// if an internal error occurs during duplicate handling
+        /// </exception>
         public async Task<Either<Failure, InsertResult>> CreateNewMediaAsync(Guid userId, string slug, Object entry,
             CancellationToken token)
         {
@@ -462,8 +440,8 @@ internal static partial class RepositoryExtensions
         /// <param name="slug">the slug to update</param>
         /// <param name="cToken">concurrent change detection token</param>
         /// <param name="preflight">
-        ///     optional check run after the locations are read but before metadata is deleted. Returning a failure aborts
-        ///     the transaction without deleting anything.
+        ///     optional check run after the locations are read but before metadata is deleted.
+        ///     Returning a failure aborts the transaction without deleting anything.
         /// </param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise a list of locations to delete</returns>
