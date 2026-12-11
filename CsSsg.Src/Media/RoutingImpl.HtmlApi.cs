@@ -165,11 +165,9 @@ internal partial class RoutingImpl
     GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         IAntiforgery af, CancellationToken token)
     {
-        var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
-        var tags = ctx.TryGetTags() ?? [];
-        var perms = Post.RepositorySupport.StringListToTags(tags);
-        var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token);
+        var (statsResult, perms) = await ManageCommandResults.FetchManageStatsAsync(ctx,
+            (cToken, perms) => DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token));
         if (statsResult.IsLeft)
             return statsResult.Match<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>(
                 _ => throw new InvalidOperationException("unexpected: right state"),
