@@ -15,7 +15,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Email, "users_email_key").IsUnique();
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
@@ -46,7 +46,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.UserId, "userrole_uid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
@@ -82,7 +82,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.AuthorId, "user_role_history_authorid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
@@ -118,7 +118,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Hist, "user_role_history_item_hist");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.Hist).HasColumnName("hist");
             entity.Property(e => e.Namespace).HasColumnName("namespace");

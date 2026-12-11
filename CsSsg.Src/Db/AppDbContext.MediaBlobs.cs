@@ -14,7 +14,9 @@ public partial class AppDbContext
 
             entity.HasIndex(e => e.CreatedAt, "media_blobs_created_at");
 
-            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("uuidv7()")
+                .HasColumnName("id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnType("timestamp without time zone")

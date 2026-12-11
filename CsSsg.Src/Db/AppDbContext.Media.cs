@@ -15,7 +15,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.MediaId, "media_revisions_mid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
             entity.Property(e => e.ContentLength).HasColumnName("content_length");
@@ -60,7 +60,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Tag, "media_tag_tag");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
@@ -91,7 +91,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.MediaId, "media_tag_history_mediaid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
             entity.Property(e => e.CreatedAt)
@@ -126,7 +126,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Hist, "media_tag_history_item_hist");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.Hist).HasColumnName("hist");
             entity.Property(e => e.Tag)
@@ -148,7 +148,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Slug, "media_slug_key").IsUnique();
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
             entity.Property(e => e.CreatedAt)
