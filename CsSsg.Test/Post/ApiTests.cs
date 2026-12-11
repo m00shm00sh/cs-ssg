@@ -1198,6 +1198,28 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     #region Delete post tests
 
     [Fact]
+    public async Task TestDeletePost_AfterRevisionFetched_ClearsRevisionCache()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        var post = new Contents($"Revision cache {Guid.NewGuid():N}", "# World");
+        var inserted = (await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext, token))
+            .RequireSuccess(_logger, "create-post");
+        var cToken = new SharedContent.ConcurrencyToken();
+
+        var cached = await PostRouting.FetchMarkdownAsync(inserted, cToken, dbContext, token, revision: 1);
+        Assert.Equal(post.Body, cached.RequireSuccess(_logger, "fetch-revision").Body);
+
+        (await PostRouting.DoDeleteBlogEntryAsync(inserted, false, uid, cToken, dbContext, token))
+            .RequireSuccess(_logger, "delete");
+
+        var after = await PostRouting.FetchMarkdownAsync(inserted, cToken, dbContext, token, revision: 1);
+        after.RequireFailure(_logger, "fetch-revision", Failure.NotFound);
+    }
+
+    [Fact]
     public async Task TestCreatePost_ThenDeleteIt()
     {
         await using var dbContext = _contextFactory();

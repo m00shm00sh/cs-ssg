@@ -470,9 +470,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         if (!dup)
             await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
                 ContentAccessFilterConfig, "insert", name, token);
-        await _cache.RemoveAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token);
         if (clearRevisions)
-            await _cache.RemoveByTagAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token);
+            await _cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token);
     }
 
     private static Contents RenderHtml(Contents contents) => contents with
