@@ -33,16 +33,13 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     private static partial class CacheHelpers
     {
         internal static string HtmlBodyKey(string name, int revision)
-            => _maybeAppendRevision($"html.body/{name}", revision);
+            => ContentCacheHelpers.MaybeAppendRevision($"html.body/{name}", revision);
 
         internal static string MarkdownContentsKey(string name, int revision)
-            => _maybeAppendRevision($"md/{name}", revision);
+            => ContentCacheHelpers.MaybeAppendRevision($"md/{name}", revision);
 
         internal static string RevisionsKey(string name)
             => $"post.revisions/{name}";
-
-        private static string _maybeAppendRevision(string s, int revision)
-            => revision > 0 ? $"{s}@{revision}" : s;
 
         internal static string SlugTag(string name)
             => $"post.*/{name}";
@@ -59,16 +56,11 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         internal static readonly string[] HtmlBodyTags = ["html"];
         internal static readonly string[] MarkdownContentTags = ["md"];
         internal static List<string> ListingTags(Guid? uid, bool isPublic)
-        {
-            List<string> tags = [];
-            if (isPublic) tags.Add("listing");
-            if (uid is not null) tags.Add($"listing/{uid}");
-            return tags;
-        }
+            => ContentCacheHelpers.ListingTags("listing", uid, isPublic);
     }
 
     internal static Task InvalidateListingCachesForUserAsync(IFusionCache cache, Guid uid, CancellationToken token)
-        => cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token).AsTask();
+        => ContentCacheHelpers.InvalidateListingCachesForUserAsync(cache, "listing", uid, token);
 
     /// <summary>
     /// Get the rendered HTML entry that can be consumed by views, if allowed.
@@ -87,7 +79,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         {
             var contents = await FetchMarkdownAsync(name, cToken, repo, token, revision);
             if (contents.Match(_ => false, f => f == Failure.Conflict))
-                _skipCacheWrite(ctx.Options);
+                ContentCacheHelpers.SkipCacheWrite(ctx.Options);
             return contents.Map(RenderHtml);
         }, tags: CacheHelpers.HtmlBodyTags.Concat([CacheHelpers.SlugTag(name)]), token: token);
         return entry;
@@ -419,7 +411,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             {
                 var result = await repo.GetRevisionsForContentAsync(name, cToken, token);
                 if (result.Match(_ => false, f => f == Failure.Conflict))
-                    _skipCacheWrite(ctx.Options);
+                    ContentCacheHelpers.SkipCacheWrite(ctx.Options);
                 return result;
             },
             token: token);
@@ -448,18 +440,9 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             // a conflict is a transient state caused by a stale permissions snapshot; caching it would keep
             // answering with the same failure after the access cache entry has been invalidated
             if (contents.Match(_ => false, f => f == Failure.Conflict))
-                _skipCacheWrite(ctx.Options);
+                ContentCacheHelpers.SkipCacheWrite(ctx.Options);
             return contents;
         }, tags: CacheHelpers.MarkdownContentTags.Concat([CacheHelpers.SlugTag(name)]), token: token).AsTask();
-    }
-
-    /// <summary>
-    /// Prevents the current cache factory invocation from writing its result to any cache level.
-    /// </summary>
-    private static void _skipCacheWrite(FusionCacheEntryOptions options)
-    {
-        options.SkipMemoryCacheWrite = true;
-        options.SkipDistributedCacheWrite = true;
     }
 
     private async Task _clearCacheEntriesAsync(InsertResult result, CancellationToken token,

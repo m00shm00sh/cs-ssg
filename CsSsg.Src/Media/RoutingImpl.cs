@@ -40,15 +40,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         }
 
         internal static List<string> ListingTags(Guid? uid, bool isPublic)
-        {
-            List<string> tags = [];
-            if (isPublic) tags.Add("listing-media");
-            if (uid is not null) tags.Add($"listing-media/{uid}");
-            return tags;
-        }
+            => ContentCacheHelpers.ListingTags("listing-media", uid, isPublic);
 
         internal static string LocationKey(string name, int revision)
-            => _maybeAppendRevision($"media.location/{name}", revision);
+            => ContentCacheHelpers.MaybeAppendRevision($"media.location/{name}", revision);
 
         internal static string SlugTag(string name)
             => $"media.*/{name}";
@@ -57,13 +52,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
 
         internal static string RevisionsKey(string name)
             => $"media.revisions/{name}";
-
-        private static string _maybeAppendRevision(string s, int revision)
-            => revision > 0 ? $"{s}@{revision}" : s;
     }
 
     internal static Task InvalidateListingCachesForUserAsync(IFusionCache cache, Guid uid, CancellationToken token)
-        => cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token).AsTask();
+        => ContentCacheHelpers.InvalidateListingCachesForUserAsync(cache, "listing-media", uid, token);
 
     /// <summary>
     ///     This is a wrapper for DoGetMediaAsync that saves the modify time and re-types `IResult` to `Results&lt;...>`
@@ -128,7 +120,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 // a conflict is a transient state caused by a stale permissions snapshot; caching it would keep
                 // answering with the same failure after the access cache entry has been invalidated
                 if (result.Match(_ => false, f => f == Failure.Conflict))
-                    _skipCacheWrite(ctx.Options);
+                    ContentCacheHelpers.SkipCacheWrite(ctx.Options);
                 return result;
             }, tags: CacheHelpers.LocationTags.Concat([CacheHelpers.SlugTag(slug)]), token: token);
 
@@ -582,15 +574,6 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             _ => repo.GetAllMediaForOwnerAsync(user, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(uid, false), token: token);
         return Either<Failure, IEnumerable<Entry>>.Right(listing);
-    }
-
-    /// <summary>
-    /// Prevents the current cache factory invocation from writing its result to any cache level.
-    /// </summary>
-    private static void _skipCacheWrite(FusionCacheEntryOptions options)
-    {
-        options.SkipMemoryCacheWrite = true;
-        options.SkipDistributedCacheWrite = true;
     }
 
     private async Task _clearCacheEntriesAsync(

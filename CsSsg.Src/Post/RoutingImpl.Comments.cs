@@ -140,7 +140,7 @@ internal partial class RoutingImpl
             {
                 var revisions = await repo.GetHistoryForCommentAsync(commentId, cToken, token);
                 if (revisions.Match(_ => false, f => f == Failure.Conflict))
-                    _skipCacheWrite(ctx.Options);
+                    ContentCacheHelpers.SkipCacheWrite(ctx.Options);
                 return revisions;
             },
             tags: CacheHelpers.CommentRevisionTags, token: token);
