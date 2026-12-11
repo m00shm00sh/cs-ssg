@@ -209,14 +209,9 @@ internal partial class RoutingImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Rename);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var renameCommand = (IManageCommand.Rename)mc;
-            return (await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken, repo, token))
-                .Match(s => Results.Redirect(LinkForName(s)),
-                    FailureExtensions.AsResult);
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.Rename>(form, IManageCommand.FormFrom.Rename,
+            async renameCommand => (await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken, repo, token))
+                .Match(s => Results.Redirect(LinkForName(s)), FailureExtensions.AsResult));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeTagsForNameAsync(
@@ -225,14 +220,10 @@ internal partial class RoutingImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Tags);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var setPermissionsCommand = (IManageCommand.SetTags)mc;
-            return (await DoSubmitChangeTagsForNameAsync(name, uid, setPermissionsCommand, cToken, repo, token))
-                .Match(FailureExtensions.AsResult,
-                    () => Results.Redirect(MEDIA_PREFIX));
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.SetTags>(form, IManageCommand.FormFrom.Tags,
+            async setTagsCommand => (await DoSubmitChangeTagsForNameAsync(name, uid, setTagsCommand, cToken, repo,
+                    token))
+                .Match(FailureExtensions.AsResult, () => Results.Redirect(MEDIA_PREFIX)));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
@@ -242,14 +233,10 @@ internal partial class RoutingImpl
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Author);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var authorCommand = (IManageCommand.SetAuthor)mc;
-            return (await DoSubmitSetAuthorForNameAsync(name, uid, initiallyPublic, authorCommand, cToken, repo, token))
-                .Match(_ => Results.Redirect(MEDIA_PREFIX),
-                    FailureExtensions.AsResult);
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.SetAuthor>(form, IManageCommand.FormFrom.Author,
+            async authorCommand => (await DoSubmitSetAuthorForNameAsync(name, uid, initiallyPublic, authorCommand,
+                    cToken, repo, token))
+                .Match(_ => Results.Redirect(MEDIA_PREFIX), FailureExtensions.AsResult));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitDeleteForNameAsync(
@@ -259,14 +246,9 @@ internal partial class RoutingImpl
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Delete);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var _ = (IManageCommand.Delete)mc; // type check and discard
-            return (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, conns, token))
-                .Match(FailureExtensions.AsResult,
-                    () => Results.Redirect(MEDIA_PREFIX));
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.Delete>(form, IManageCommand.FormFrom.Delete,
+            async _ => (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, conns, token))
+                .Match(FailureExtensions.AsResult, () => Results.Redirect(MEDIA_PREFIX)));
     }
 
     private static PostLayout _makeHeader()
