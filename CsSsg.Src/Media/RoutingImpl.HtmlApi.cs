@@ -161,7 +161,7 @@ internal partial class RoutingImpl
             FailureExtensions.AsResult);
     }
 
-    private async Task<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>
+    private async Task<Results<RazorSlice<ManageEntryBase>, NotFound, Conflict>>
     GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         IAntiforgery af, CancellationToken token)
     {
@@ -169,7 +169,7 @@ internal partial class RoutingImpl
         var (statsResult, perms) = await ManageCommandResults.FetchManageStatsAsync(ctx,
             (cToken, perms) => DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token));
         if (statsResult.IsLeft)
-            return statsResult.Match<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>(
+            return statsResult.Match<Results<RazorSlice<ManageEntryBase>, NotFound, Conflict>>(
                 _ => throw new InvalidOperationException("unexpected: right state"),
                 failure => failure switch
                 {
@@ -191,11 +191,9 @@ internal partial class RoutingImpl
         if (ForbiddenVisibilities.Contains(perms.Visibility))
             throw new InvalidOperationException($"media:{name}: invalid visibility: {perms.Visibility}");
 
-        return TypedResults.RazorSlice<ManageEntryView, MediaManageEntry>(
-            new MediaManageEntry(_makeHeader(),
-                SlugName: name, ContentType: stats.ContentType, Size: stats.Size,
-                stats.Revisions,
-                EditMetadata: editActions));
+        return TypedResults.RazorSlice<CsSsg.Src.Slices.Post.ManageEntryView, ManageEntryBase>(
+            new MediaManageEntry(_makeHeader(), name, stats.ContentType, stats.Size,
+                stats.Revisions, editActions));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitRenameForNameAsync(

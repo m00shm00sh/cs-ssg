@@ -264,7 +264,7 @@ internal partial class RoutingImpl
             FailureExtensions.AsResult);
     }
 
-    private async Task<Results<RazorSlice<ManageEntry>, NotFound, Conflict>>
+    private async Task<Results<RazorSlice<ManageEntryBase>, NotFound, Conflict>>
     GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         IAntiforgery af, CancellationToken token)
     {
@@ -272,7 +272,7 @@ internal partial class RoutingImpl
         var (statsResult, perms) = await ManageCommandResults.FetchManageStatsAsync(ctx,
             (cToken, perms) => DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token));
         if (statsResult.IsLeft)
-            return statsResult.Match<Results<RazorSlice<ManageEntry>, NotFound, Conflict>>(
+            return statsResult.Match<Results<RazorSlice<ManageEntryBase>, NotFound, Conflict>>(
                 _ => throw new InvalidOperationException("unexpected: right state"),
                 failure => failure switch
                 {
@@ -291,11 +291,9 @@ internal partial class RoutingImpl
                 suffix => ActionLinkForName(name, suffix), SUBMIT_TAGS_SUFFIX)
             : null;
 
-        return TypedResults.RazorSlice<ManageEntryView, ManageEntry>(
-            new ManageEntry(_makeHeader(true),
-                SlugName: name, Title: lastRevision.Title, Size: lastRevision.ContentLength,
-                stats.Revisions,
-                EditMetadata: editActions));
+        return TypedResults.RazorSlice<ManageEntryView, ManageEntryBase>(
+            new ManageEntry(_makeHeader(true), name, lastRevision.Title, lastRevision.ContentLength,
+                stats.Revisions, editActions));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitRenameForNameAsync(

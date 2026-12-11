@@ -10,7 +10,7 @@ namespace CsSsg.Src.Slices.ViewModels.Post;
 /// </summary>
 internal static class ManageEntryActions
 {
-    internal static ManageEntry.EditMetadataActionLinks Create(AntiforgeryTokenSet antiforgery,
+    internal static EditMetadataActionLinks Create(AntiforgeryTokenSet antiforgery,
         IManageCommand.PostVisibility initialVisibility, Func<string, string> actionLink, string tagsSuffix)
         => new(antiforgery, initialVisibility,
             RenameActionLink: actionLink(ContentRouteSuffixes.SubmitRenameSuffix),
