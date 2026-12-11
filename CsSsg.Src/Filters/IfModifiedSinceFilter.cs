@@ -3,6 +3,7 @@ using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
+using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Filters;
 
@@ -37,19 +38,16 @@ internal record IfModifiedSinceFilterConfigurator(
 
 file static class IfModifiedSinceConfigExtensions
 {
-    private const string IFMS_CONFIG_KEY = "IfModifiedSinceConfig";
-    
+    private static readonly HttpContextItem<IfModifiedSinceFilterConfigurator> ConfigItem =
+        new("IfModifiedSinceConfig");
+
     extension(HttpContext ctx)
     {
         internal IfModifiedSinceFilterConfigurator? TryGetIfModifiedSinceFilterConfigurator()
-        {
-            if (!ctx.Items.TryGetValue(IFMS_CONFIG_KEY, out var obj))
-                return null;
-            return obj as IfModifiedSinceFilterConfigurator ?? null;
-        }
+            => ConfigItem.TryGet(ctx);
 
         internal void SetIfmsFilterConfigurator(IfModifiedSinceFilterConfigurator config)
-            => ctx.Items[IFMS_CONFIG_KEY] = config;
+            => ConfigItem.Set(ctx, config);
     }
 }
 internal static class ModifiedSinceValueExtensions

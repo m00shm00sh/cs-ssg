@@ -5,6 +5,7 @@ using ZiggyCreatures.Caching.Fusion;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Post;
+using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 using PostRepositorySupport = CsSsg.Src.Post.RepositorySupport;
 
@@ -36,18 +37,16 @@ internal record ContentAccessPermissionFilterConfigurator(
 
 file static class ContentAccessPermissionsConfigExtensions
 {
-    private const string CONTENT_ACCESS_CONFIG_KEY = "ContentAccessPermissionsConfig";
+    private static readonly HttpContextItem<ContentAccessPermissionFilterConfigurator> ConfigItem =
+        new("ContentAccessPermissionsConfig");
+
     extension(HttpContext ctx)
     {
         internal ContentAccessPermissionFilterConfigurator? TryGetContentAccessPermissionFilterConfigurator()
-        {
-            if (!ctx.Items.TryGetValue(CONTENT_ACCESS_CONFIG_KEY, out var obj))
-                return null;
-            return obj as ContentAccessPermissionFilterConfigurator ?? null;
-        }
+            => ConfigItem.TryGet(ctx);
 
         internal void SetContentAccessPermissionFilterConfigurator(ContentAccessPermissionFilterConfigurator config)
-            => ctx.Items[CONTENT_ACCESS_CONFIG_KEY] = config;
+            => ConfigItem.Set(ctx, config);
     }
 }
 
@@ -181,7 +180,8 @@ internal partial class ContentAccessPermissionFilter(
     // returns an optional containing a tuple whose first field is access level and second field is the write tags
     // allowed (eg for cache invalidation)
     internal async ValueTask<Option<(AccessLevel, string[], SharedContent.ConcurrencyToken)>> GetPermissionsAsync(
-        ContentAccessPermissionFilterConfigurator config, string slugName, ClaimsPrincipal user, CancellationToken token)
+        ContentAccessPermissionFilterConfigurator config, string slugName, ClaimsPrincipal user,
+        CancellationToken token)
         => (await GetPermissionsWithAuthVersionAsync(config, slugName, user, false, token)).Permissions;
 
     internal async ValueTask<ContentAccessLookupResult> GetPermissionsWithAuthVersionAsync(
