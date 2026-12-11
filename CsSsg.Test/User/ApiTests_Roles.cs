@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -189,5 +190,90 @@ public partial class ApiTests
             () => Assert.Equal(adminClaims.Id, history.AuthorId),
             () => Assert.Contains((RoleNamespace.View, "history"),
                 history.Items.Select(i => (i.Namespace, i.Tag))));
+    }
+
+    [Fact]
+    public async Task TestGetRoleHistoryForUser_ReturnsInitialAndAdminRevisions()
+    {
+        await using var dbContext = _contextFactory();
+        var (adminRequest, adminClaims) = await _signupUserAsync(dbContext);
+        var (targetRequest, targetClaims) = await _signupUserAsync(dbContext);
+
+        var initial = (await dbContext.GetRoleHistoryForUserAsync(targetClaims.Id,
+                TestContext.Current.CancellationToken))
+            .Match(r => r, f => throw new InvalidOperationException($"history fetch failed: {f}"));
+        var initialRevision = Assert.Single(initial);
+        Assert.Multiple(
+            () => Assert.Equal(1, initialRevision.Number),
+            () => Assert.Null(initialRevision.AuthorHandle),
+            () => Assert.Contains("view:public", initialRevision.Added));
+
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryConstants.TAG_ADMIN_USERS));
+        var updateResult = await DoReplaceUserRolesAsync(admin, targetRequest.Email,
+            [(RoleNamespace.View, "history")], dbContext, TestContext.Current.CancellationToken);
+        Assert.True(updateResult.IsNone, $"role update failed: {updateResult}");
+
+        var history = (await dbContext.GetRoleHistoryForUserAsync(targetClaims.Id,
+                TestContext.Current.CancellationToken))
+            .Match(r => r, f => throw new InvalidOperationException($"history fetch failed: {f}"));
+        var latest = history.First();
+        Assert.Multiple(
+            () => Assert.Equal(2, history.Count),
+            () => Assert.Equal(2, latest.Number),
+            () => Assert.Equal(adminRequest.Email, latest.AuthorHandle),
+            () => Assert.Contains("view:history", latest.Added));
+    }
+
+    [Fact]
+    public async Task TestGetRoleHistoryForUser_ReturnsNotFoundForMissingUser()
+    {
+        await using var dbContext = _contextFactory();
+        var result = await dbContext.GetRoleHistoryForUserAsync(Guid.NewGuid(),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(Failure.NotFound, result.Match(_ => default, f => f));
+    }
+
+    [Fact]
+    public async Task TestDoGetUserRoles_AllowsAnyAuthenticatedUser()
+    {
+        await using var dbContext = _contextFactory();
+        var (_, userClaims) = await _signupUserAsync(dbContext);
+        var (targetRequest, _) = await _signupUserAsync(dbContext);
+
+        var result = await DoGetUserRolesAsync(userClaims.ToIdentity(), targetRequest.Email, dbContext,
+            TestContext.Current.CancellationToken);
+        var ok = result.Result as Ok<IReadOnlyCollection<RoleAssignment>>;
+        Assert.NotNull(ok);
+        Assert.Contains(new RoleAssignment("view", "public"), ok.Value);
+    }
+
+    [Fact]
+    public async Task TestDoGetUserRoleHistory_AllowsSelfAndAdminButForbidsOtherUsers()
+    {
+        await using var dbContext = _contextFactory();
+        var (userRequest, userClaims) = await _signupUserAsync(dbContext);
+        var (targetRequest, _) = await _signupUserAsync(dbContext);
+        var (_, adminClaims) = await _signupUserAsync(dbContext);
+        var admin = await dbContext.GrantRolesAndRefreshClaimsAsync(adminClaims.ToIdentity(),
+            TestContext.Current.CancellationToken,
+            (RoleNamespace.Special, CsSsg.Src.User.RepositoryConstants.TAG_ADMIN_USERS));
+
+        var selfResult = await DoGetUserRoleHistoryAsync(userClaims.ToIdentity(), null, dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.IsType<Ok<IReadOnlyCollection<TagRevision>>>(selfResult);
+
+        var ownResult = await DoGetUserRoleHistoryAsync(userClaims.ToIdentity(), userRequest.Email, dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.IsType<Ok<IReadOnlyCollection<TagRevision>>>(ownResult);
+
+        var forbiddenResult = await DoGetUserRoleHistoryAsync(userClaims.ToIdentity(), targetRequest.Email,
+            dbContext, TestContext.Current.CancellationToken);
+        Assert.IsType<ForbidHttpResult>(forbiddenResult);
+
+        var adminResult = await DoGetUserRoleHistoryAsync(admin, targetRequest.Email, dbContext,
+            TestContext.Current.CancellationToken);
+        Assert.IsType<Ok<IReadOnlyCollection<TagRevision>>>(adminResult);
     }
 }

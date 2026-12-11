@@ -86,6 +86,9 @@ internal static class RoleTokens
     internal static string Format(Role role)
         => $"{FormatNamespace(role.Item1)}:{role.Item2}";
 
+    internal static RoleAssignment ToAssignment(Role role)
+        => new(FormatNamespace(role.Item1), role.Item2);
+
     internal static string FormatNamespace(RoleNamespace ns)
         => ns switch
         {

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.Post;
 using CsSsg.Src.Program;
 using CsSsg.Src.SharedTypes;
 
@@ -44,6 +45,67 @@ internal static class RoutingExtensions
         if (entry.IsNone)
             return TypedResults.Forbid();
         return TypedResults.Ok((UserEntry)entry);
+    }
+
+    /// <summary>
+    /// Gets the details of the authenticated user.
+    /// </summary>
+    /// <param name="auth">requesting user's identity</param>
+    /// <param name="dbRepo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>
+    ///     either an <see cref="Ok{UserEntry}"/> on success, or a <see cref="ForbidHttpResult"/> on failure
+    /// </returns>
+    public static Task<Results<Ok<UserEntry>, ForbidHttpResult>> DoGetUserDetailsAsync(
+        ClaimsPrincipal auth, AppDbContext dbRepo, CancellationToken token)
+        => DoGetUserModifyPageAsync(auth.RequireUid(), dbRepo, token);
+
+    /// <summary>
+    /// Gets the current roles of a user.
+    /// </summary>
+    /// <param name="auth">requesting user's identity</param>
+    /// <param name="targetEmail">target user's email, or <c>null</c> for the requesting user</param>
+    /// <param name="dbRepo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>the user's roles, or <see cref="NotFound"/> if the user does not exist</returns>
+    public static async Task<Results<Ok<IReadOnlyCollection<RoleAssignment>>, NotFound>> DoGetUserRolesAsync(
+        ClaimsPrincipal auth, string? targetEmail, AppDbContext dbRepo, CancellationToken token)
+    {
+        var uid = auth.RequireUid();
+        var entry = targetEmail is null
+            ? await dbRepo.FindEntryForUserAsync(uid, token)
+            : await dbRepo.FindEntryForUserByEmailAsync(targetEmail, token);
+        return entry.Match<Results<Ok<IReadOnlyCollection<RoleAssignment>>, NotFound>>(
+            e => TypedResults.Ok<IReadOnlyCollection<RoleAssignment>>(
+                e.Roles.Select(RoleTokens.ToAssignment).ToList()),
+            () => TypedResults.NotFound());
+    }
+
+    /// <summary>
+    /// Gets the role revision history of a user. Only the user themselves or an admin-users holder may read it.
+    /// </summary>
+    /// <param name="auth">requesting user's identity</param>
+    /// <param name="targetEmail">target user's email, or <c>null</c> for the requesting user</param>
+    /// <param name="dbRepo">request's database context</param>
+    /// <param name="token">async cancellation token</param>
+    /// <returns>
+    ///     the user's role revisions, <see cref="ForbidHttpResult"/> when access is not permitted, or
+    ///     <see cref="NotFound"/> if the user does not exist
+    /// </returns>
+    public static async Task<IResult> DoGetUserRoleHistoryAsync(ClaimsPrincipal auth, string? targetEmail,
+        AppDbContext dbRepo, CancellationToken token)
+    {
+        var uid = auth.RequireUid();
+        var targetId = targetEmail is null
+            ? Either<Failure, Guid>.Right(uid)
+            : await dbRepo.FindUserByEmailAsync(targetEmail, token);
+        return await targetId.MatchAsync(async id =>
+        {
+            if (id != uid && !auth.HasAdminUsersPermission())
+                return TypedResults.Forbid();
+            var history = await dbRepo.GetRoleHistoryForUserAsync(id, token);
+            return history.Match<IResult>(h => TypedResults.Ok(h), FailureExtensions.AsResult);
+        }, failure => Task.FromResult(failure.AsResult()));
     }
     
     /// <summary>
