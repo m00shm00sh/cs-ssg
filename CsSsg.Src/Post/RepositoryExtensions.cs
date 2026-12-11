@@ -52,11 +52,6 @@ internal static partial class RepositoryExtensions
         {
             var meta = await ctx.Posts.AsNoTracking()
                 .Where(p => p.Slug == slug)
-                .Include(p => p.ContentRevisions)
-                .Include(p => p.TagHistories)
-                    .ThenInclude(pt => pt.Items)
-                .Include(p => p.TagHistories)
-                    .ThenInclude(pt => pt.Author)
                 .Select(p => new
                 {
                     ContentRevisions = p.ContentRevisions
@@ -69,22 +64,6 @@ internal static partial class RepositoryExtensions
                             AuthorHandle = r.Author != null ? r.Author.Email : null!,
                             Created = r.CreatedAt
                         } as IRevisionWithAuthor),
-                    TagRevisions = p.TagHistories
-                        .OrderByDescending(r => r.RevisionNumber)
-                        .Select(h => new TagRevision
-                        {
-                            Number = h.RevisionNumber,
-                            Deleted = h.Items
-                                .Where(hi => hi.Type == TagHistoryItemType.Del)
-                                .Select(hi => hi.Tag)
-                                .ToList(),
-                            Added = h.Items
-                                .Where(hi => hi.Type == TagHistoryItemType.Add)
-                                .Select(hi => hi.Tag)
-                                .ToList(),
-                            AuthorHandle = h.Author != null ? h.Author.Email : null!,
-                            Created = h.CreatedAt
-                        } as IRevisionWithAuthor),
                     p.PVer
                 })
                 .SingleOrDefaultAsync(token);
@@ -92,8 +71,18 @@ internal static partial class RepositoryExtensions
                 return Failure.NotFound;
             if (meta.PVer != cToken.Value)
                 return Failure.Conflict;
+
+            var tagHistories = await ctx.PostTagHistories.AsNoTracking()
+                .Where(history => history.Post.Slug == slug)
+                .Include(history => history.Items)
+                .Include(history => history.Author)
+                .OrderByDescending(history => history.RevisionNumber)
+                .ToListAsync(token);
+            var tagRevisions = tagHistories
+                .Select(history => (IRevisionWithAuthor)SharedContent.ToTagRevision(history))
+                .ToList();
             var revisions = meta.ContentRevisions.SortedMerge(OrderByDirection.Descending,
-                RevisionExtensions.Comparer, meta.TagRevisions).Cast<IRevisionWithAuthor>();
+                RevisionExtensions.Comparer, tagRevisions).Cast<IRevisionWithAuthor>();
             // we don't have this verbose nonsense if we eagerize it to list instead of returning enumerable
             return Either<Failure, IEnumerable<IRevisionWithAuthor>>.Right(revisions);
         }

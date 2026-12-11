@@ -43,13 +43,8 @@ internal static partial class RepositoryExtensions
                 query = query.Include(p => p.Author);
             if (expandRevisions)
                 query = query
-                        .Include(m => m.ContentRevisions)
-                        .ThenInclude(r => r.Author)
-                        .Include(m => m.TagHistories)
-                        .ThenInclude(h => h.Items)
-                        .Include(m => m.TagHistories)
-                        .ThenInclude(h => h.Author)
-                    ;
+                    .Include(m => m.ContentRevisions)
+                    .ThenInclude(r => r.Author);
 
             var row = await query.Select(m => new
                 {
@@ -71,24 +66,6 @@ internal static partial class RepositoryExtensions
                                 Created = r.CreatedAt
                             } as IRevisionWithAuthor)
                         : emptyRevisions,
-                    TagRevisions = expandRevisions
-                        ? m.TagHistories
-                            .OrderByDescending(r => r.RevisionNumber)
-                            .Select(h => new TagRevision
-                            {
-                                Number = h.RevisionNumber,
-                                Deleted = h.Items
-                                    .Where(hi => hi.Type == TagHistoryItemType.Del)
-                                    .Select(hi => hi.Tag)
-                                    .ToList(),
-                                Added = h.Items
-                                    .Where(hi => hi.Type == TagHistoryItemType.Add)
-                                    .Select(hi => hi.Tag)
-                                    .ToList(),
-                                AuthorHandle = h.Author != null ? h.Author.Email : null!,
-                                Created = h.CreatedAt
-                            } as IRevisionWithAuthor)
-                        : emptyRevisions,
                     ConcurrencyToken = new ConcurrencyToken(m.PVer)
                 })
                 .SingleOrDefaultAsync(cancellationToken: token);
@@ -97,6 +74,20 @@ internal static partial class RepositoryExtensions
 
             if (row.ContentType == null || row.Size == null)
                 throw new InvalidOperationException($"latest revision is null for slug {slug}");
+
+            IReadOnlyList<IRevisionWithAuthor> tagRevisions = [];
+            if (expandRevisions)
+            {
+                var tagHistories = await ctx.MediaTagHistories.AsNoTracking()
+                    .Where(history => history.Media.Slug == slug)
+                    .Include(history => history.Items)
+                    .Include(history => history.Author)
+                    .OrderByDescending(history => history.RevisionNumber)
+                    .ToListAsync(token);
+                tagRevisions = tagHistories
+                    .Select(history => (IRevisionWithAuthor)SharedContent.ToTagRevision(history))
+                    .ToList();
+            }
 
             var entry = new Entry
             {
@@ -108,7 +99,7 @@ internal static partial class RepositoryExtensions
                 Tags = row.Tags,
                 LastModified = row.UpdatedAt,
                 Revisions = row.ContentRevisions.SortedMerge(OrderByDirection.Descending,
-                    RevisionExtensions.Comparer, row.TagRevisions).Cast<IRevisionWithAuthor>()
+                    RevisionExtensions.Comparer, tagRevisions).Cast<IRevisionWithAuthor>()
             };
             return (entry, row.ConcurrencyToken);
         }

@@ -162,6 +162,24 @@ internal static class SharedContent
     }
 
     /// <summary>
+    /// Maps a loaded tag history to the shared revision shape.
+    /// </summary>
+    internal static TagRevision ToTagRevision<TItem>(ITagHistory<TItem> history)
+        where TItem : ITagHistoryItem
+        => new(
+            history.RevisionNumber,
+            history.Author != null ? history.Author.Email : null!,
+            history.CreatedAt,
+            history.Items
+                .Where(item => item.Type == TagHistoryItemType.Del)
+                .Select(item => item.Tag)
+                .ToList(),
+            history.Items
+                .Where(item => item.Type == TagHistoryItemType.Add)
+                .Select(item => item.Tag)
+                .ToList());
+
+    /// <summary>
     /// Locks a content row for update and verifies its permissions version.
     /// </summary>
     internal static async Task<TTable> RequireForUpdateAsync<TTable>(AppDbContext ctx, DbSet<TTable> table,
