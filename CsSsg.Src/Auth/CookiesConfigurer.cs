@@ -14,19 +14,17 @@ internal static class CookiesConfigurer
     {
         public void ConfigureCookies()
         {
-            builder.Services.AddDataProtection().ApplyBuilder(dpb =>
+            var dpb = builder.Services.AddDataProtection()
+                .PersistKeysToFileSystem(new DirectoryInfo(builder.Environment.ContentRootPath + "../.keys"))
+                .SetApplicationName(builder.Environment.ApplicationName);
+            if (bool.TryParse(
+                    builder.Configuration.GetFromEnvironmentOrConfigOrNull(
+                        "DPAPI_RO_KEY", "DpApi:ReadonlyKey"),
+                    out var roKey)
+                && roKey)
             {
-                dpb.PersistKeysToFileSystem(new DirectoryInfo(builder.Environment.ContentRootPath + "../.keys"));
-                dpb.SetApplicationName(builder.Environment.ApplicationName);
-                if (bool.TryParse(
-                        builder.Configuration.GetFromEnvironmentOrConfigOrNull(
-                            "DPAPI_RO_KEY", "DpApi:ReadonlyKey"),
-                        out var roKey)
-                    && roKey)
-                {
-                    dpb.DisableAutomaticKeyGeneration();
-                }
-            });
+                dpb.DisableAutomaticKeyGeneration();
+            }
             
             builder.Services.AddAuthentication()
                 .AddCookie(Scheme, options =>

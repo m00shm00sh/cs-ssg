@@ -41,8 +41,7 @@ public partial class ApiTests
     private CsSsg.Src.Post.RoutingImpl PostRouting { get; }
     private CsSsg.Src.User.RoutingImpl UserRouting { get; }
 
-    // these two must be static for adequate sharing as xunit seems to be producing multiple instances
-    private static int _userCounter;
+    // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _postCounter;
 
     const string IMPOSSIBLE_SLUG = "-"; // this slug can never appear because it is invalid
@@ -60,20 +59,11 @@ public partial class ApiTests
         UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
     }
 
-    private static int _nextUserId => Interlocked.Increment(ref _userCounter);
     private static int _nextPostId => Interlocked.Increment(ref _postCounter);
 
-    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
-    {
-        var next = _nextUserId;
-        var nextUserId = $"{next:00}";
-        _logger.LogInformation("Create user {nextUserId}", nextUserId);
-        var user = new Request(Email: $"{nextUserId}@test!post", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await UserRouting.DoPostUserSignupActionAsync(continueContext, user,
+    private Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
+        => TestUserFactory.SignUpAsync(UserRouting, continueContext, _logger, "post",
             TestContext.Current.CancellationToken);
-        Assert.NotNull(signupResult as RedirectHttpResult);
-        return (user.Email, signupClaims.ToIdentity());
-    }
 
     private async Task _changePostTagsAsync(string slug, Guid uid, SharedContent.ConcurrencyToken cToken,
         AppDbContext dbContext, ILogger<Routing> rLogger)

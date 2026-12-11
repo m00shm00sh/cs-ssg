@@ -207,7 +207,7 @@ file static class FormHelpers
 {
     internal static string? ExtractEmailFromDeleteForm(IFormCollection form)
     {
-        var confirmDelete = ((string?)form["cb_delete"])?.ToLower() == "on";
+        var confirmDelete = ((string?)form["cb_delete"])?.ToLowerInvariant() == "on";
         var email = (string?)form["old_email"];
         return confirmDelete ? email : null;
     }

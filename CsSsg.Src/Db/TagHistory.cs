@@ -12,6 +12,10 @@ public interface ITagHistoryItem
 public interface ITagHistory<TTagHistoryItem> : IRevisionWithAuthor
     where TTagHistoryItem : ITagHistoryItem
 {
+    public DateTime CreatedAt { get; set; }
+
+    public User? Author { get; set; }
+
     public ICollection<TTagHistoryItem> Items { get; set; }
 }
 

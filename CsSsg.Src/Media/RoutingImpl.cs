@@ -40,15 +40,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         }
 
         internal static List<string> ListingTags(Guid? uid, bool isPublic)
-        {
-            List<string> tags = [];
-            if (isPublic) tags.Add("listing-media");
-            if (uid is not null) tags.Add($"listing-media/{uid}");
-            return tags;
-        }
+            => ContentCacheHelpers.ListingTags("listing-media", uid, isPublic);
 
         internal static string LocationKey(string name, int revision)
-            => _maybeAppendRevision($"media.location/{name}", revision);
+            => ContentCacheHelpers.MaybeAppendRevision($"media.location/{name}", revision);
 
         internal static string SlugTag(string name)
             => $"media.*/{name}";
@@ -57,13 +52,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
 
         internal static string RevisionsKey(string name)
             => $"media.revisions/{name}";
-
-        private static string _maybeAppendRevision(string s, int revision)
-            => revision > 0 ? $"{s}@{revision}" : s;
     }
 
     internal static Task InvalidateListingCachesForUserAsync(IFusionCache cache, Guid uid, CancellationToken token)
-        => cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token).AsTask();
+        => ContentCacheHelpers.InvalidateListingCachesForUserAsync(cache, "listing-media", uid, token);
 
     /// <summary>
     ///     This is a wrapper for DoGetMediaAsync that saves the modify time and re-types `IResult` to `Results&lt;...>`
@@ -128,7 +120,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 // a conflict is a transient state caused by a stale permissions snapshot; caching it would keep
                 // answering with the same failure after the access cache entry has been invalidated
                 if (result.Match(_ => false, f => f == Failure.Conflict))
-                    _skipCacheWrite(ctx.Options);
+                    ContentCacheHelpers.SkipCacheWrite(ctx.Options);
                 return result;
             }, tags: CacheHelpers.LocationTags.Concat([CacheHelpers.SlugTag(slug)]), token: token);
 
@@ -216,8 +208,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                     return f;
             }
 
-            RoutingLogging.LogUpdater_CommitBySlugName(_logger, name);
-            RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger, "updater",
+            ContentRoutingLogging.LogUpdater_CommitBySlugName(_logger, name);
+            ContentRoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger, "updater",
                 name, uid, isPublic);
             await Task.WhenAll(
                 _clearCacheEntriesAsync(new InsertResult(name, false), token),
@@ -285,7 +277,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             }
 
             var insertStatus = await repo.CreateNewMediaAsync(uid, filename, mEntry, token);
-            RoutingLogging.LogSubmitNew_InsertResultByStatus(_logger, insertStatus);
+            ContentRoutingLogging.LogSubmitNew_InsertResultByStatus(_logger, insertStatus);
             var insertResult = default(InsertResult);
 
             switch (insertStatus.Case)
@@ -310,8 +302,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             if (!insertResult.DidDuplicateResolution)
                 await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
                     ContentAccessFilterConfig, "insert", insertResult.InsertedName, token);
-            // we don't invalidate the listing caches because the insert won't cause the cached snapshot to become invalid
-            // (unlike temporal or permissions update)
+            // we don't invalidate the listing caches because the insert won't cause the cached snapshot
+            // to become invalid (unlike temporal or permissions update)
             return insertResult.InsertedName;
         }
         finally
@@ -331,7 +323,9 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     /// <param name="repo">request's database context</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>the <see cref="Stats"/> for the post referenced by slug</returns>
-    /// <exception cref="InvalidOperationException">if there was an internal error due to missing middleware filtering</exception>
+    /// <exception cref="InvalidOperationException">
+    /// if there was an internal error due to missing middleware filtering
+    /// </exception>
     public async Task<Either<Failure, Stats>> DoGetManagePageForNameAndPermissionAsync(
         string name, IManageCommand.PostTags tags, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
@@ -371,15 +365,16 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         AppDbContext repo, CancellationToken token)
     {
         var newSlug = SlugifyFilename(renameCommand.RenameTo);
-        RoutingLogging.LogSubmitManage_RenameBySlug(_logger, name, uid, newSlug);
+        ContentRoutingLogging.LogSubmitManage_RenameBySlug(_logger, name, uid, newSlug);
         var renameResult = await repo.RenameMediaSlugAsync(uid, name, newSlug, cToken, token);
-        RoutingLogging.LogSubmitManage_RenameResultByStatus(_logger, renameResult);
+        ContentRoutingLogging.LogSubmitManage_RenameResultByStatus(_logger, renameResult);
 
         if (renameResult.IsRight)
-            // invalidate cache entries related to old name
+            // invalidate cache entries related to old name and listings that contain the slug
             await Task.WhenAll(
                     ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                         ContentAccessFilterConfig, "manager:rename", token),
+                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
                     _clearCacheEntriesAsync(new InsertResult(name, false), token));
         return renameResult;
     }
@@ -401,24 +396,21 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         var newTags = tagsCommand.Tags;
         if (newTags.Visibility == IManageCommand.PostVisibility.Public)
             throw new ArgumentOutOfRangeException(nameof(tagsCommand), "invalid: media && visibility=public");
-        RoutingLogging.LogSubmitManage_ChangeTagsBySlug(_logger, name, uid, newTags);
+        ContentRoutingLogging.LogSubmitManage_ChangeTagsBySlug(_logger, name, uid, newTags);
         var changeTagsResult = await repo.UpdateMediaTagsAsync(uid, name, newTags, cToken, token);
-        RoutingLogging.LogSubmitManage_ChangeTagsResultByStatus(_logger, changeTagsResult);
+        ContentRoutingLogging.LogSubmitManage_ChangeTagsResultByStatus(_logger, changeTagsResult);
 
         if (changeTagsResult.IsNone)
         {
-            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
-                ContentAccessFilterConfig, "manager:chperm", name, token);
-            await _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token);
-            if (newTags.Visibility != IManageCommand.PostVisibility.Public)
-            {
-                await Task.WhenAll(
-                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token)
-                        .AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
-                        ContentAccessFilterConfig, "manager:chperm -public", token)
-                );
-            }
+            await Task.WhenAll(
+                ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chperm", name, token).AsTask(),
+                _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    IfModifiedSinceFilterConfig, "manager:chperm", name, token),
+                _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chperm", token));
         }
         return changeTagsResult;
     }
@@ -442,26 +434,25 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         AppDbContext repo, CancellationToken token)
     {
         var newAuthor = authorCommand.NewAuthor;
-        RoutingLogging.LogSubmitManage_ChangeAuthorBySlug(_logger, name, uid, newAuthor);
+        ContentRoutingLogging.LogSubmitManage_ChangeAuthorBySlug(_logger, name, uid, newAuthor);
         var changeAuthorResult = await repo.UpdateMediaAuthorAsync(uid, name, newAuthor, cToken, token);
-        RoutingLogging.LogSubmitManage_ChangeAuthorResultByStatus(_logger, changeAuthorResult);
+        ContentRoutingLogging.LogSubmitManage_ChangeAuthorResultByStatus(_logger, changeAuthorResult);
         if (changeAuthorResult.IsRight)
         {
             var newAuthorId = (Guid)changeAuthorResult.Case;
-            // we only need to invalidate the perms and listing caches if author changes for private post
-            if (!isPublic)
-            {
-                RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
-                    "manager:chauthor", name, uid, false);
-                await Task.WhenAll(
-                    _cache.RemoveByTagAsync(
-                    [
-                        ..CacheHelpers.ListingTags(uid, false),
-                        ..CacheHelpers.ListingTags(newAuthorId, false)
-                    ], token: token).AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
-                        ContentAccessFilterConfig, "manager:chauthor", token));
-            }
+            // both the old and new author listings contain this entry; public listings contain the author handle
+            ContentRoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
+                "manager:chauthor", name, uid, isPublic);
+            await Task.WhenAll(
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    IfModifiedSinceFilterConfig, "manager:chauthor", name, token),
+                _cache.RemoveByTagAsync(
+                [
+                    ..CacheHelpers.ListingTags(uid, true),
+                    ..CacheHelpers.ListingTags(newAuthorId, true)
+                ], token: token).AsTask(),
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chauthor", token));
         }
         return changeAuthorResult;
     }
@@ -483,7 +474,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         var repo = conns.DbContext;
         var resolver = _resolver;
 
-        RoutingLogging.LogSubmitManage_ExecuteDeleteForSlug(_logger, name, uid);
+        ContentRoutingLogging.LogSubmitManage_ExecuteDeleteForSlug(_logger, name, uid);
         // preflight inside the delete transaction: locations are read before the metadata delete, so an
         // unavailable handler aborts without orphaning the revisions
         var execDeleteResult = await repo.DeleteMediaAsync(uid, name, cToken,
@@ -506,7 +497,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 await repo.RemoveCompletedInflightBlobsAsync(storageDeleteResult, token);
                 break;
         }
-        RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
+        ContentRoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
             "manager:delete", name, uid, false);
         await Task.WhenAll(
             _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token)
@@ -536,7 +527,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             auth.RequireUid();
             var date = beforeOrAt is null
                 ? DateTime.UtcNow
-                : DateTime.Parse(beforeOrAt, null, DateTimeStyles.RoundtripKind);
+                : DateTime.Parse(beforeOrAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
             var listing = await DoGetAllAvailableMediaEntriesForUserAsync(auth, limit, date,
                 repo, token, xtags, user);
@@ -577,21 +568,12 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
 
         xTags ??= [];
         for (var i = 0; i < xTags.Count; i++)
-            xTags[i] = xTags[i].ToLower();
+            xTags[i] = xTags[i].ToLowerInvariant();
 
         var listing = await _cache.GetOrSetAsync(CacheHelpers.ListingKey(uid, beforeOrAtUtc, limit),
             _ => repo.GetAllMediaForOwnerAsync(user, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(uid, false), token: token);
         return Either<Failure, IEnumerable<Entry>>.Right(listing);
-    }
-
-    /// <summary>
-    /// Prevents the current cache factory invocation from writing its result to any cache level.
-    /// </summary>
-    private static void _skipCacheWrite(FusionCacheEntryOptions options)
-    {
-        options.SkipMemoryCacheWrite = true;
-        options.SkipDistributedCacheWrite = true;
     }
 
     private async Task _clearCacheEntriesAsync(
@@ -603,48 +585,22 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             _cache.RemoveAsync(CacheHelpers.LocationKey(name, 0), token: token).AsTask(),
             // also drop every revision-specific location entry for this slug
             _cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token).AsTask(),
-            _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
+            _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+            IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                IfModifiedSinceFilterConfig, "content:clear", name, token));
     }
 
     internal static (string, string) SplitFilenameComponents(string filename)
-    {
-        var ext = "";
-        var dot = filename.LastIndexOf('.');
-
-        if (dot != -1 && filename.Length > dot + 1)
-        {
-            ext = filename[(dot + 1)..].ToLower();
-            filename = filename[..dot];
-        }
-
-        filename = Contents.ComputeSlugName(filename);
-        if (ext.Length > 0)
-            ext = Contents.ComputeSlugName(ext);
-
-        return (filename, ext);
-    }
+        => Slug.SplitFilenameComponents(filename);
 
     internal static string SlugifyFilename(string filename)
-    {
-        var (name, ext) = SplitFilenameComponents(filename);
-        return ext.Length > 0 ? name + '.' + ext : name;
-    }
+        => Slug.SlugifyFilename(filename);
 }
 
 internal static partial class RoutingLogging
 {
-    [LoggerMessage(LogLevel.Debug, "content cacher: set slug {name}")]
-    internal static partial void LogContentCacher_SetForSlug(ILogger<Routing> logger, string name);
-
     [LoggerMessage(LogLevel.Debug, "content cacher: clear slug {name}")]
     internal static partial void LogMediaCacher_ClearForSlug(ILogger<Routing> logger, string name);
-
-    [LoggerMessage(LogLevel.Debug, "{context}: slug {name}: invalidate cache: uid={uid} public={isPublic}")]
-    internal static partial void LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(ILogger<Routing> logger,
-        string context, string name, Guid uid, bool isPublic);
-
-    [LoggerMessage(LogLevel.Information, "updater: commit slug {name}")]
-    internal static partial void LogUpdater_CommitBySlugName(ILogger<Routing> logger, string name);
 
     [LoggerMessage(LogLevel.Information, "submit new: filename {name} from {uid}")]
     internal static partial void LogSubmitNew_ForNameWithUidAndPublic(ILogger<Routing> logger,
@@ -657,37 +613,6 @@ internal static partial class RoutingLogging
     [LoggerMessage(LogLevel.Debug, "{op} failed: {failCode} for uri {uri}")]
     internal static partial void LogSubmit_OperationFailedForUri(ILogger<Routing> logger,
         string op, Failure failCode, string uri);
-
-    [LoggerMessage(LogLevel.Debug, "insert result: {insertStatus}")]
-    internal static partial void LogSubmitNew_InsertResultByStatus(ILogger<Routing> logger,
-        Either<Failure, InsertResult> insertStatus);
-
-    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: rename to {newName}")]
-    internal static partial void LogSubmitManage_RenameBySlug(ILogger<Routing> logger,
-        string name, Guid uid, string newName);
-
-    [LoggerMessage(LogLevel.Debug, "rename result: {renameStatus}")]
-    internal static partial void LogSubmitManage_RenameResultByStatus(ILogger<Routing> logger,
-        Either<Failure, string> renameStatus);
-
-    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: change permission to {newTags}")]
-    internal static partial void LogSubmitManage_ChangeTagsBySlug(ILogger<Routing> logger,
-        string name, Guid uid, IManageCommand.PostTags newTags);
-
-    [LoggerMessage(LogLevel.Debug, "change permission result: {status}")]
-    internal static partial void LogSubmitManage_ChangeTagsResultByStatus(ILogger<Routing> logger,
-        Option<Failure> status);
-
-    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: change owner to email={newAuthor}")]
-    internal static partial void LogSubmitManage_ChangeAuthorBySlug(ILogger<Routing> logger,
-        string name, Guid uid, string newAuthor);
-
-    [LoggerMessage(LogLevel.Debug, "change author result: {authorResult}")]
-    internal static partial void LogSubmitManage_ChangeAuthorResultByStatus(ILogger<Routing> logger,
-        Either<Failure, Guid> authorResult);
-
-    [LoggerMessage(LogLevel.Information, "manager: slug {name}: uid={uid}: execute delete")]
-    internal static partial void LogSubmitManage_ExecuteDeleteForSlug(ILogger<Routing> logger, string name, Guid uid);
 
     [LoggerMessage(LogLevel.Debug, "delete result: {status}")]
     internal static partial void LogSubmitManage_DeleteResultByStatus(ILogger<Routing> logger,

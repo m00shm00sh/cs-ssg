@@ -7,6 +7,7 @@ using NpgsqlTypes;
 using CsSsg.Src.Db;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
+using static CsSsg.Src.Post.RepositorySupport;
 
 namespace CsSsg.Src.Post;
 
@@ -158,5 +159,105 @@ internal static class SharedContent
         var insertResult = await attemptInsert(toInsert, token);
         insertResult.IfSome(f => throw new FailureException(f));
         return toInsert.Slug != requestedSlug;
+    }
+
+    /// <summary>
+    /// Maps a loaded tag history to the shared revision shape.
+    /// </summary>
+    internal static TagRevision ToTagRevision<TItem>(ITagHistory<TItem> history)
+        where TItem : ITagHistoryItem
+        => new(
+            history.RevisionNumber,
+            history.Author != null ? history.Author.Email : null!,
+            history.CreatedAt,
+            history.Items
+                .Where(item => item.Type == TagHistoryItemType.Del)
+                .Select(item => item.Tag)
+                .ToList(),
+            history.Items
+                .Where(item => item.Type == TagHistoryItemType.Add)
+                .Select(item => item.Tag)
+                .ToList());
+
+    /// <summary>
+    /// Locks a content row for update and verifies its permissions version.
+    /// </summary>
+    internal static async Task<TTable> RequireForUpdateAsync<TTable>(AppDbContext ctx, DbSet<TTable> table,
+        string slug, ConcurrencyToken cToken, CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion
+    {
+        var row = await table
+            .Where(item => item.Slug == slug)
+            .ForUpdate()
+            .SingleOrDefaultAsync(token);
+        if (row is null)
+            throw new FailureException(Failure.NotFound);
+        if (row.PVer != cToken.Value)
+            throw new FailureException(Failure.Conflict);
+        return row;
+    }
+
+    /// <summary>
+    /// Inserts a content row and reads back the slug after the conflict trigger resolves duplicates.
+    /// </summary>
+    internal static async Task<Option<Failure>> TryInsertWithSlugReadbackAsync<TTable>(AppDbContext ctx,
+        DbSet<TTable> table, TTable row, CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IIdTable
+    {
+        await table.AddAsync(row, token);
+        var result = await ctx.TryToCommitChangesAsync(token);
+        if (result.IsNone)
+        {
+            // the slug conflict trigger may have changed the slug; read the winning value back
+            row.Slug = await table
+                .Where(item => item.Id == row.Id)
+                .Select(item => item.Slug)
+                .SingleAsync(token);
+        }
+
+        // the revision insert trigger updates the parent row and its revision counters
+        ctx.ChangeTracker.Clear();
+        return result;
+    }
+
+    /// <summary>
+    /// Gets content permissions for a slug and joins the viewer's current auth version into the same query.
+    /// </summary>
+    internal static async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsWithAuthVersionAsync
+        <TTable, TTag>(AppDbContext ctx, IQueryable<TTable> table, string slug, Guid viewerUid,
+            CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion, IHasTag<TTag>
+        where TTag : class, ITag
+    {
+        var row = await table.AsNoTracking()
+            .Where(row => row.Slug == slug)
+            .Select(row => new
+            {
+                row.AuthorId,
+                Tags = row.Tags.Select(tag => tag.Tag).ToList(),
+                row.PVer,
+                ViewerPVer = ctx.Users
+                    .Where(user => user.Id == viewerUid)
+                    .Select(user => (int?)user.PVer)
+                    .FirstOrDefault()
+            })
+            .SingleOrDefaultAsync(token);
+        if (row is null)
+            return (null, null);
+        return (new PostPermissions(row.AuthorId, row.Tags, new ConcurrencyToken(row.PVer)), row.ViewerPVer);
+    }
+
+    /// <summary>
+    /// Queries the modification timestamp for a slug.
+    /// </summary>
+    internal static async Task<Option<DateTimeOffset>> GetModifyTimeAsync<TTable>(AppDbContext ctx,
+        IQueryable<TTable> table, string slug, CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IHasUpdatedAt
+    {
+        var row = await table.AsNoTracking()
+            .Where(item => item.Slug == slug)
+            .Select(item => item.UpdatedAt)
+            .SingleOrDefaultAsync(token);
+        return row != default ? (DateTimeOffset)row.ToUniversalTime() : Option<DateTimeOffset>.None;
     }
 }

@@ -2,6 +2,7 @@ using System.Security.Claims;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
+using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Filters;
 
@@ -87,20 +88,17 @@ internal record CommentsAccessPermissionFilterConfigurator(
 
 file static class CommentsAccessPermissionsConfigExtensions
 {
-    private const string COMMENTS_ACCESS_CONFIG_KEY = "CommentsAccessPermissionsConfig";
+    private static readonly HttpContextItem<CommentsAccessPermissionFilterConfigurator> ConfigItem =
+        new("CommentsAccessPermissionsConfig");
 
     extension(HttpContext ctx)
     {
         internal CommentsAccessPermissionFilterConfigurator? TryGetCommentsAccessPermissionFilterConfigurator()
-        {
-            if (!ctx.Items.TryGetValue(COMMENTS_ACCESS_CONFIG_KEY, out var obj))
-                return null;
-            return obj as CommentsAccessPermissionFilterConfigurator ?? null;
-        }
+            => ConfigItem.TryGet(ctx);
 
         internal void SetCommentsAccessPermissionFilterConfigurator(
             CommentsAccessPermissionFilterConfigurator config)
-            => ctx.Items[COMMENTS_ACCESS_CONFIG_KEY] = config;
+            => ConfigItem.Set(ctx, config);
     }
 }
 
@@ -125,12 +123,6 @@ internal static class CommentsAccessPermissionsLevelExtensions
 
         internal void SetCommentsAccessContext(CommentsAccessContext context)
             => ctx.Items[COMMENTS_ACCESS_CONTEXT_KEY] = context;
-
-        internal CommentAccessLevel GetCommentAccessLevel(Guid commentAuthorId, bool isRedacted)
-            => ctx.RequireCommentsAccessContext().GetAccessLevel(commentAuthorId, isRedacted);
-
-        internal bool CanReadCommentHistory(Guid commentAuthorId, bool isRedacted)
-            => ctx.RequireCommentsAccessContext().CanReadHistory(commentAuthorId, isRedacted);
     }
 
     /// <summary>

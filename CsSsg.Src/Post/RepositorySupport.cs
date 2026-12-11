@@ -56,13 +56,13 @@ internal static class RepositorySupport
             switch (pTags.Visibility)
             {
                 case IManageCommand.PostVisibility.Public:
-                    l.Add("public");
+                    l.Add(RepositoryConstants.TAG_PUBLIC);
                     break;
                 case IManageCommand.PostVisibility.Unlisted:
-                    l.Add("unlisted");
+                    l.Add(RepositoryConstants.TAG_UNLISTED);
                     break;
             }
-            l.AddRange(pTags.Tags.Select(s => s.ToLower()));
+            l.AddRange(pTags.Tags.Select(s => s.ToLowerInvariant()));
             return l;
         }
     }

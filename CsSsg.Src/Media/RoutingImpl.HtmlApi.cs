@@ -161,17 +161,15 @@ internal partial class RoutingImpl
             FailureExtensions.AsResult);
     }
 
-    private async Task<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>
+    private async Task<Results<RazorSlice<ManageEntryBase>, NotFound, Conflict>>
     GetManagePageForNameAsync(string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         IAntiforgery af, CancellationToken token)
     {
-        var cToken = ctx.RequireConcurrencyToken();
         var aft = af.GetAndStoreTokens(ctx);
-        var tags = ctx.TryGetTags() ?? [];
-        var perms = Post.RepositorySupport.StringListToTags(tags);
-        var statsResult = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token);
+        var (statsResult, perms) = await ManageCommandResults.FetchManageStatsAsync(ctx,
+            (cToken, perms) => DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token));
         if (statsResult.IsLeft)
-            return statsResult.Match<Results<RazorSlice<MediaManageEntry>, NotFound, Conflict>>(
+            return statsResult.Match<Results<RazorSlice<ManageEntryBase>, NotFound, Conflict>>(
                 _ => throw new InvalidOperationException("unexpected: right state"),
                 failure => failure switch
                 {
@@ -184,23 +182,18 @@ internal partial class RoutingImpl
             _ => throw new InvalidOperationException("unexpected: left state"));
         var hasWritePermission = ctx.TryGetAccessLevel()?.IsWrite ?? false;
 
-        var editActions = hasWritePermission ? new ManageEntry.EditMetadataActionLinks(aft,
-                InitialVisibility: perms.Visibility,
-                RenameActionLink: ActionLinkForName(name, SUBMIT_RENAME_SUFFIX),
-                PermissionsActionLink: ActionLinkForName(name, SUBMIT_TAGS_SUFFIX),
-                AuthorActionLink: ActionLinkForName(name, SUBMIT_AUTHOR_SUFFIX),
-                DeleteActionLink: ActionLinkForName(name, SUBMIT_DELETE_SUFFIX))
+        var editActions = hasWritePermission
+            ? ManageEntryActions.Create(aft, perms.Visibility,
+                suffix => ActionLinkForName(name, suffix), SUBMIT_TAGS_SUFFIX)
             : null;
 
 
         if (ForbiddenVisibilities.Contains(perms.Visibility))
             throw new InvalidOperationException($"media:{name}: invalid visibility: {perms.Visibility}");
 
-        return TypedResults.RazorSlice<ManageEntryView, MediaManageEntry>(
-            new MediaManageEntry(_makeHeader(),
-                SlugName: name, ContentType: stats.ContentType, Size: stats.Size,
-                stats.Revisions,
-                EditMetadata: editActions));
+        return TypedResults.RazorSlice<CsSsg.Src.Slices.Post.ManageEntryView, ManageEntryBase>(
+            new MediaManageEntry(_makeHeader(), name, stats.ContentType, stats.Size,
+                stats.Revisions, editActions));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitRenameForNameAsync(
@@ -209,14 +202,9 @@ internal partial class RoutingImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Rename);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var renameCommand = (IManageCommand.Rename)mc;
-            return (await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken, repo, token))
-                .Match(s => Results.Redirect(LinkForName(s)),
-                    FailureExtensions.AsResult);
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.Rename>(form, IManageCommand.FormFrom.Rename,
+            async renameCommand => (await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken, repo, token))
+                .Match(s => Results.Redirect(LinkForName(s)), FailureExtensions.AsResult));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeTagsForNameAsync(
@@ -225,14 +213,10 @@ internal partial class RoutingImpl
     {
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Tags);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var setPermissionsCommand = (IManageCommand.SetTags)mc;
-            return (await DoSubmitChangeTagsForNameAsync(name, uid, setPermissionsCommand, cToken, repo, token))
-                .Match(FailureExtensions.AsResult,
-                    () => Results.Redirect(MEDIA_PREFIX));
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.SetTags>(form, IManageCommand.FormFrom.Tags,
+            async setTagsCommand => (await DoSubmitChangeTagsForNameAsync(name, uid, setTagsCommand, cToken, repo,
+                    token))
+                .Match(FailureExtensions.AsResult, () => Results.Redirect(MEDIA_PREFIX)));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitChangeAuthorForNameAsync(
@@ -242,14 +226,10 @@ internal partial class RoutingImpl
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Author);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var authorCommand = (IManageCommand.SetAuthor)mc;
-            return (await DoSubmitSetAuthorForNameAsync(name, uid, initiallyPublic, authorCommand, cToken, repo, token))
-                .Match(_ => Results.Redirect(MEDIA_PREFIX),
-                    FailureExtensions.AsResult);
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.SetAuthor>(form, IManageCommand.FormFrom.Author,
+            async authorCommand => (await DoSubmitSetAuthorForNameAsync(name, uid, initiallyPublic, authorCommand,
+                    cToken, repo, token))
+                .Match(_ => Results.Redirect(MEDIA_PREFIX), FailureExtensions.AsResult));
     }
 
     private async Task<IResult /* 400 | (transitive: 403 | 404) | 302 */> SubmitDeleteForNameAsync(
@@ -259,14 +239,9 @@ internal partial class RoutingImpl
         var uid = auth.RequireUid();
         var cToken = ctx.RequireConcurrencyToken();
         var initiallyPublic = ctx.TryGetTags()?.Contains(Post.RepositoryConstants.TAG_PUBLIC) ?? false;
-        var formParseResult = IManageCommand.FromForm(form, IManageCommand.FormFrom.Delete);
-        return await formParseResult.MatchAsync(async mc =>
-        {
-            var _ = (IManageCommand.Delete)mc; // type check and discard
-            return (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, conns, token))
-                .Match(FailureExtensions.AsResult,
-                    () => Results.Redirect(MEDIA_PREFIX));
-        }, ex => Results.BadRequest(ex.Message));
+        return await ManageCommandForms.SubmitAsync<IManageCommand.Delete>(form, IManageCommand.FormFrom.Delete,
+            async _ => (await DoDeleteMediumAsync(name, initiallyPublic, uid, cToken, conns, token))
+                .Match(FailureExtensions.AsResult, () => Results.Redirect(MEDIA_PREFIX)));
     }
 
     private static PostLayout _makeHeader()

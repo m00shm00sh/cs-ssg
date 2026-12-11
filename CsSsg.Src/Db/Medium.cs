@@ -1,8 +1,8 @@
 ﻿namespace CsSsg.Src.Db;
 
 public class Medium
-    : IIdTable, IHasAuthorAndSlug, IHasTag<MediaTag>, IUsesRowVersion, IHasRevisionWithAuthor<MediaRevision>,
-        IHasTagHistory<MediaTagHistory, MediaTagHistoryItem>
+    : IIdTable, IHasAuthorAndSlug, IHasTag<MediaTag>, IHasUpdatedAt, IUsesRowVersion,
+        IHasRevisionWithAuthor<MediaRevision>, IHasTagHistory<MediaTagHistory, MediaTagHistoryItem>
 {
     public Guid Id { get; set; }
 

@@ -5,6 +5,7 @@ using LanguageExt;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
+using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Filters;
 
@@ -61,18 +62,16 @@ internal record WritePermissionFilterConfigurator(
 
 file static class WritePermissionsConfigExtensions
 {
-    private const string WRITE_CONFIG_KEY = "WritePermissionsConfig";
+    private static readonly HttpContextItem<WritePermissionFilterConfigurator> ConfigItem =
+        new("WritePermissionsConfig");
+
     extension(HttpContext ctx)
     {
         internal WritePermissionFilterConfigurator? TryGetWritePermissionFilterConfigurator()
-        {
-            if (!ctx.Items.TryGetValue(WRITE_CONFIG_KEY, out var obj))
-                return null;
-            return obj as WritePermissionFilterConfigurator ?? null;
-        }
+            => ConfigItem.TryGet(ctx);
 
         internal void SetWritePermissionFilterConfigurator(WritePermissionFilterConfigurator config)
-            => ctx.Items[WRITE_CONFIG_KEY] = config;
+            => ConfigItem.Set(ctx, config);
     }
 }
 
@@ -121,7 +120,8 @@ internal partial class WritePermissionFilter(
     }
 
     internal async ValueTask<Option<IResult>> VerifyPermissionAsync(WritePermissionFilterConfigurator config,
-        AccessLevel? existingPermission, string? updateSlugNameForLogger, ClaimsPrincipal? user, CancellationToken token)
+        AccessLevel? existingPermission, string? updateSlugNameForLogger, ClaimsPrincipal? user,
+        CancellationToken token)
     {
         var hasCreatePermission = existingPermission is null
                         && !config.ForbidCreate && await config.GetCreatePermissionsAsync(repo, user, token);

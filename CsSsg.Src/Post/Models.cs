@@ -1,10 +1,10 @@
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using LanguageExt;
 
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
+using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Post;
 
@@ -45,11 +45,6 @@ public interface IHasRevisionList
     int RevisionCount { get; init; }
 }
 
-public interface IHasRevisions
-{
-    IEnumerable<IRevision> Revisions { get; init; }
-}
-
 public interface IHasRevisionsWithAuthor
 {
     IEnumerable<IRevisionWithAuthor> Revisions { get; init; }
@@ -87,7 +82,7 @@ public readonly record struct Entry(
     Guid AuthorId,
     IReadOnlyCollection<string> Tags,
     int CommentCount
-) : IHasTags, IHasRevisionsWithAuthor, IHasRevisionList;
+) : IContentEntry, IHasTags, IHasRevisionsWithAuthor, IHasRevisionList;
 
 /// <summary>
 /// A revision entry representing a revision of a Post.
@@ -132,13 +127,10 @@ public partial record Contents(
 {
     /// Computes slug (link) name for given title
     public static string ComputeSlugName(string title)
-        => MatchOneOrMoreNonWords().Replace(title, "-").ToLower().Trim('-');
+        => Slug.Compute(title);
 
     /// Computes slug (link) name from title
     public string ComputeSlugName() => ComputeSlugName(Title);
-
-    [GeneratedRegex(@"[^\w]+")]
-    private static partial Regex MatchOneOrMoreNonWords();
 }
 
 /// <summary>
@@ -194,7 +186,7 @@ public record Comment(
     Guid AuthorId,
     int RevisionCount,
     IEnumerable<IRevision> Revisions
-) : CommentRequest(PostId, InReplyToId, AuthorId, LatestContents), IHasRevisions, IHasRevisionList
+) : CommentRequest(PostId, InReplyToId, AuthorId, LatestContents), IHasRevisionList
 {
     /// <summary>
     /// Whether the comment has been redacted. Redacted comments cannot be edited by anyone except a post
@@ -321,7 +313,8 @@ public interface IManageCommand
                     "public" => PostVisibility.Public,
                     _ => PostVisibility.Tags
                 };
-                IReadOnlyList<string> forbidTags = ["unlisted", "public"];
+                IReadOnlyList<string> forbidTags =
+                    [RepositoryConstants.TAG_UNLISTED, RepositoryConstants.TAG_PUBLIC];
                 var newTags = new PostTags(visibility, [])
                 {
                     Tags = ((string?)form["tags"])
@@ -338,7 +331,7 @@ public interface IManageCommand
                     return new ArgumentException("missing or invalid parameter: newauthor");
                 return new SetAuthor(newAuthor);
             case FormFrom.Delete:
-                var confirmDelete = ((string?)form["cb_delete"])?.ToLower() == "on";
+                var confirmDelete = ((string?)form["cb_delete"])?.ToLowerInvariant() == "on";
                 if (!confirmDelete)
                     return new ArgumentException("missing or invalid parameter: delete confirmation");
                 return new Delete();

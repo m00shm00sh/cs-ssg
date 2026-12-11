@@ -1,5 +1,6 @@
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
+using CsSsg.Src.SharedTypes;
 using static CsSsg.Src.Post.IManageCommand;
 
 namespace CsSsg.Src.Media;
@@ -23,11 +24,11 @@ public readonly record struct Entry(
     string AuthorHandle, DateTimeOffset LastModified,
     AccessLevel AccessLevel, Guid AuthorId, IReadOnlyCollection<string> Tags,
     int RevisionCount, IEnumerable<IRevisionWithAuthor> Revisions
-) : IHasTags, IHasRevisionList, IHasRevisionsWithAuthor
+) : IContentEntry, IHasTags, IHasRevisionList, IHasRevisionsWithAuthor
 {
     /// Computes slug (link) name from filename
     public static string SlugifyFilename(string fileName)
-        => RoutingImpl.SlugifyFilename(fileName);
+        => SharedTypes.Slug.SlugifyFilename(fileName);
 }
 
 /// <summary>

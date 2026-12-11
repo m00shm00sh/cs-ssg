@@ -1,3 +1,4 @@
+using System.Globalization;
 using LanguageExt;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
@@ -49,6 +50,37 @@ public class ModelsTest
         const string s = "-你好-";
         const string expSlug = "你好";
         Assert.Equal(expSlug, Contents.ComputeSlugName(s));
+    }
+
+    [Fact]
+    public void VerifyContents_SlugGeneration_UsesInvariantLowerCasing()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+            Assert.Equal("i", Contents.ComputeSlugName("I"));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public void VerifyTags_LowerToStringList_UsesInvariantLowerCasing()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+            var tags = new IManageCommand.PostTags(IManageCommand.PostVisibility.Tags, ["I"]);
+            Assert.Contains("i", tags.LowerToStringList());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     #endregion

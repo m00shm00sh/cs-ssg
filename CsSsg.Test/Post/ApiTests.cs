@@ -985,6 +985,61 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
             Assert.DoesNotContain(post.Title, entryTitles);
     }
 
+    [Fact]
+    public async Task TestChangeVisibility_AfterListingCached_RefreshesPublicListing()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        var post = new Contents($"Visibility {Guid.NewGuid():N}", "# World");
+        var inserted = (await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext, token))
+            .RequireSuccess(_logger, "create-post");
+        var utcNow = DateTime.UtcNow.AddMinutes(1);
+        var flags = RepositorySupport.ListingFilter.Tags;
+
+        var before = await PostRouting.DoGetAllAvailableBlogEntriesAsync(null, flags, 10, utcNow, dbContext,
+            token);
+        Assert.DoesNotContain(inserted, before.Select(entry => entry.Slug));
+
+        var command = new SetTags(new PostTags(visibility: PostVisibility.Public));
+        var manageResult = await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, command,
+            new SharedContent.ConcurrencyToken(), dbContext, token);
+        manageResult.RequireSuccess(_logger, "chtag");
+
+        var after = await PostRouting.DoGetAllAvailableBlogEntriesAsync(null, flags, 10, utcNow, dbContext,
+            token);
+        Assert.Contains(inserted, after.Select(entry => entry.Slug));
+    }
+
+    [Fact]
+    public async Task TestRenamePost_AfterListingCached_RefreshesListing()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        var post = new Contents($"Rename {Guid.NewGuid():N}", "# World");
+        var insertResult = await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext, token);
+        var oldSlug = insertResult.RequireSuccess(_logger, "create-post");
+        var utcNow = DateTime.UtcNow.AddMinutes(1);
+        var flags = RepositorySupport.ListingFilter.UserOnly;
+
+        var before = await PostRouting.DoGetAllAvailableBlogEntriesAsync(user, flags, 10, utcNow, dbContext,
+            token);
+        Assert.Contains(oldSlug, before.Select(entry => entry.Slug));
+
+        var renameTo = $"Renamed Post {_nextPostId}";
+        var renameResult = await PostRouting.DoSubmitRenameForNameAsync(oldSlug, uid,
+            new IManageCommand.Rename(renameTo), new SharedContent.ConcurrencyToken(), dbContext, token);
+        var newSlug = renameResult.RequireSuccess(_logger, "rename-post");
+
+        var after = await PostRouting.DoGetAllAvailableBlogEntriesAsync(user, flags, 10, utcNow, dbContext,
+            token);
+        Assert.Contains(newSlug, after.Select(entry => entry.Slug));
+        Assert.DoesNotContain(oldSlug, after.Select(entry => entry.Slug));
+    }
+
     #endregion
 
     #region Change post author tests
@@ -1041,6 +1096,38 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         Assert.NotNull(perms);
         Assert.Equal(uid2, perms.AuthorId);
         Assert.Equal(cToken, perms.ConcurrencyToken);
+    }
+
+    [Fact]
+    public async Task TestChangeAuthor_AfterPublicListingCached_RefreshesListing()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (email1, user) = await _nextUserAsync(dbContext);
+        var (email2, _) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        var post = new Contents($"Author {Guid.NewGuid():N}", "# World");
+        var inserted = (await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext, token))
+            .RequireSuccess(_logger, "create-post");
+        var cToken = new SharedContent.ConcurrencyToken();
+        var publish = new SetTags(new PostTags(visibility: PostVisibility.Public));
+        (await PostRouting.DoSubmitChangeTagsForNameAsync(inserted, uid, publish, cToken, dbContext, token))
+            .RequireSuccess(_logger, "chtag");
+
+        var utcNow = DateTime.UtcNow.AddMinutes(1);
+        var flags = RepositorySupport.ListingFilter.Tags;
+        var before = await PostRouting.DoGetAllAvailableBlogEntriesAsync(null, flags, 10, utcNow, dbContext,
+            token);
+        Assert.Equal(email1, before.Single(entry => entry.Slug == inserted).AuthorHandle);
+
+        cToken = cToken.Next();
+        var command = new IManageCommand.SetAuthor(email2);
+        (await PostRouting.DoSubmitSetAuthorForNameAsync(inserted, uid, true, command, cToken, dbContext, token))
+            .RequireSuccess(_logger, "chauthor");
+
+        var after = await PostRouting.DoGetAllAvailableBlogEntriesAsync(null, flags, 10, utcNow, dbContext,
+            token);
+        Assert.Equal(email2, after.Single(entry => entry.Slug == inserted).AuthorHandle);
     }
 
     [Fact]
@@ -1109,6 +1196,28 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     #endregion
 
     #region Delete post tests
+
+    [Fact]
+    public async Task TestDeletePost_AfterRevisionFetched_ClearsRevisionCache()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        var post = new Contents($"Revision cache {Guid.NewGuid():N}", "# World");
+        var inserted = (await PostRouting.DoSubmitBlogEntryCreationAsync(post, uid, dbContext, token))
+            .RequireSuccess(_logger, "create-post");
+        var cToken = new SharedContent.ConcurrencyToken();
+
+        var cached = await PostRouting.FetchMarkdownAsync(inserted, cToken, dbContext, token, revision: 1);
+        Assert.Equal(post.Body, cached.RequireSuccess(_logger, "fetch-revision").Body);
+
+        (await PostRouting.DoDeleteBlogEntryAsync(inserted, false, uid, cToken, dbContext, token))
+            .RequireSuccess(_logger, "delete");
+
+        var after = await PostRouting.FetchMarkdownAsync(inserted, cToken, dbContext, token, revision: 1);
+        after.RequireFailure(_logger, "fetch-revision", Failure.NotFound);
+    }
 
     [Fact]
     public async Task TestCreatePost_ThenDeleteIt()

@@ -1403,8 +1403,8 @@ public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHa
                     var comText = revComNode.InnerText;
                     var author = Regex.Match(comText, @"Author: (.*)\s*$").Groups[1].Value;
                     var isTagEntry = classes.Contains("tag-revision");
-                    var isPostEntry = classes.Contains("media-revision");
-                    if (!(isTagEntry ^ isPostEntry))
+                    var isContentEntry = classes.Contains("content-revision");
+                    if (!(isTagEntry ^ isContentEntry))
                         throw new InvalidOperationException("invalid: both or neither of: media tag");
                     if (isTagEntry)
                     {

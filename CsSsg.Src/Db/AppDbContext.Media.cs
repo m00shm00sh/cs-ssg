@@ -59,21 +59,11 @@ public partial class AppDbContext
 
             entity.HasIndex(e => e.Tag, "media_tag_tag");
 
-            entity.Property(e => e.Id)
-                .HasDefaultValueSql("uuidv7()")
-                .HasColumnName("id");
-            entity.Property(e => e.CreatedAt)
-                .HasDefaultValueSql("now()")
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("created_at");
+            entity.HasUuidV7Id(e => e.Id);
+            entity.HasCreatedAt(e => e.CreatedAt);
             entity.Property(e => e.MediaId).HasColumnName("media_id");
-            entity.Property(e => e.Tag)
-                .HasMaxLength(256)
-                .HasColumnName("tag");
-            entity.Property(e => e.UpdatedAt)
-                .HasDefaultValueSql("now()")
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("updated_at");
+            entity.HasTag(e => e.Tag);
+            entity.HasUpdatedAt(e => e.UpdatedAt);
 
             entity.HasOne(d => d.Media).WithMany(p => p.Tags)
                 .HasForeignKey(d => d.MediaId)
@@ -90,22 +80,12 @@ public partial class AppDbContext
 
             entity.HasIndex(e => e.MediaId, "media_tag_history_mediaid");
 
-            entity.Property(e => e.Id)
-                .HasDefaultValueSql("uuidv7()")
-                .HasColumnName("id");
+            entity.HasUuidV7Id(e => e.Id);
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
-            entity.Property(e => e.CreatedAt)
-                .HasDefaultValueSql("now()")
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("created_at");
+            entity.HasCreatedAt(e => e.CreatedAt);
             entity.Property(e => e.MediaId).HasColumnName("media_id");
-            entity.Property(e => e.RevisionNumber)
-                .HasDefaultValue(1)
-                .HasColumnName("rev_num");
-            entity.Property(e => e.UpdatedAt)
-                .HasDefaultValueSql("now()")
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("updated_at");
+            entity.HasRevisionNumber(e => e.RevisionNumber);
+            entity.HasUpdatedAt(e => e.UpdatedAt);
 
             entity.HasOne(d => d.Author).WithMany(p => p.MediaTagHistories)
                 .HasForeignKey(d => d.AuthorId)
@@ -125,13 +105,9 @@ public partial class AppDbContext
 
             entity.HasIndex(e => e.Hist, "media_tag_history_item_hist");
 
-            entity.Property(e => e.Id)
-                .HasDefaultValueSql("uuidv7()")
-                .HasColumnName("id");
+            entity.HasUuidV7Id(e => e.Id);
             entity.Property(e => e.Hist).HasColumnName("hist");
-            entity.Property(e => e.Tag)
-                .HasMaxLength(256)
-                .HasColumnName("tag");
+            entity.HasTag(e => e.Tag);
             entity.Property(e => e.Type).HasColumnName("type");
 
             entity.HasOne(d => d.HistNavigation).WithMany(p => p.Items)
@@ -147,14 +123,9 @@ public partial class AppDbContext
 
             entity.HasIndex(e => e.Slug, "media_slug_key").IsUnique();
 
-            entity.Property(e => e.Id)
-                .HasDefaultValueSql("uuidv7()")
-                .HasColumnName("id");
+            entity.HasUuidV7Id(e => e.Id);
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
-            entity.Property(e => e.CreatedAt)
-                .HasDefaultValueSql("now()")
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("created_at");
+            entity.HasCreatedAt(e => e.CreatedAt);
             entity.Property(e => e.LatestRevisionAuthorId).HasColumnName("latest_revision_author_id");
             entity.Property(e => e.LatestContentRevisionId).HasColumnName("latest_revision_id");
             entity.Property(e => e.NumberOfRevisions)
@@ -163,19 +134,10 @@ public partial class AppDbContext
                 .HasColumnName("num_revs");
             entity.ToTable(t =>
                 t.HasCheckConstraint("media_num_revs_check", "num_revs > 0"));
-            entity.Property(e => e.PVer)
-                .HasDefaultValue(1)
-                .IsConcurrencyToken()
-                .HasColumnName("pver");
-            entity.Property(e => e.RowVersion)
-                .IsRowVersion();
-            entity.Property(e => e.Slug)
-                .HasMaxLength(245)
-                .HasColumnName("slug");
-            entity.Property(e => e.UpdatedAt)
-                .HasDefaultValueSql("now()")
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("updated_at");
+            entity.HasPVer(e => e.PVer);
+            entity.HasRowVersion(e => e.RowVersion);
+            entity.HasSlug(e => e.Slug, 245);
+            entity.HasUpdatedAt(e => e.UpdatedAt);
 
             entity.HasOne(d => d.Author).WithMany(p => p.MediumAuthors)
                 .HasForeignKey(d => d.AuthorId)

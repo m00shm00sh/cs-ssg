@@ -3,6 +3,7 @@ using KotlinScopeFunctions;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
+using CsSsg.Src.SharedTypes;
 using static CsSsg.Src.Post.RepositoryExtensions;
 using CsSsg.Src.User;
 
@@ -37,33 +38,15 @@ internal static class FilterConfigurationExtensions
     extension(RouteHandlerBuilder route)
     {
         internal RouteHandlerBuilder AddContentAccessPermissionsFilter()
-        {
-            route.WithMetadata(ContentAccessValidatesAuthVersionMetadata.Instance);
-            route.AddEndpointFilter(ContentAccessFilterConfig);
-            route.AddEndpointFilter<ContentAccessPermissionFilter>();
-            return route;
-        }
-        
-        internal RouteHandlerBuilder AddWritePermissionsFilter()
-        {
+            => route.AddContentAccessPermissionsFilter(ContentAccessFilterConfig);
 
-            route.AddEndpointFilter(WriteFilterConfig);
-            route.AddEndpointFilter<WritePermissionFilter>();
-            return route;
-        }
-        
+        internal RouteHandlerBuilder AddWritePermissionsFilter()
+            => route.AddWritePermissionsFilter(WriteFilterConfig);
+
         internal RouteHandlerBuilder AddWriteMetadataPermissionsFilter()
-        {
-            route.AddEndpointFilter(WriteMetadataFilterConfig);
-            route.AddEndpointFilter<WritePermissionFilter>();
-            return route;
-        }
+            => route.AddWriteMetadataPermissionsFilter(WriteMetadataFilterConfig);
 
         internal RouteHandlerBuilder AddIfModifiedSinceFilter()
-        {
-            route.AddEndpointFilter(IfModifiedSinceFilterConfig);
-            route.AddEndpointFilter<IfModifiedSinceFilter>();
-            return route;
-        }
+            => route.AddIfModifiedSinceFilter(IfModifiedSinceFilterConfig);
     }
 }

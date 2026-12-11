@@ -3,6 +3,7 @@ using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
+using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Filters;
 
@@ -37,19 +38,16 @@ internal record IfModifiedSinceFilterConfigurator(
 
 file static class IfModifiedSinceConfigExtensions
 {
-    private const string IFMS_CONFIG_KEY = "IfModifiedSinceConfig";
-    
+    private static readonly HttpContextItem<IfModifiedSinceFilterConfigurator> ConfigItem =
+        new("IfModifiedSinceConfig");
+
     extension(HttpContext ctx)
     {
         internal IfModifiedSinceFilterConfigurator? TryGetIfModifiedSinceFilterConfigurator()
-        {
-            if (!ctx.Items.TryGetValue(IFMS_CONFIG_KEY, out var obj))
-                return null;
-            return obj as IfModifiedSinceFilterConfigurator ?? null;
-        }
+            => ConfigItem.TryGet(ctx);
 
         internal void SetIfmsFilterConfigurator(IfModifiedSinceFilterConfigurator config)
-            => ctx.Items[IFMS_CONFIG_KEY] = config;
+            => ConfigItem.Set(ctx, config);
     }
 }
 internal static class ModifiedSinceValueExtensions
@@ -140,15 +138,6 @@ internal partial class IfModifiedSinceFilter(
     private static string _mtimeKeyForName(IfModifiedSinceFilterConfigurator config, string name)
         => $"{_ifmsTag(config)}/{name}";
     
-    public static async Task InvalidateAccessCacheAsync(ILogger logger, IFusionCache cache,
-        IfModifiedSinceFilterConfigurator config, string logContext, CancellationToken token,
-        ICollection<string>? extraKeys = null)
-    {
-        extraKeys ??= Array.Empty<string>();
-        LogInvalidateAccessCaches(logger, config.Category, logContext, extraKeys);
-        await cache.RemoveByTagAsync([_ifmsTag(config), ..extraKeys], token: token);
-    }
-
     public static async Task InvalidateAccessCacheForKeyAsync(ILogger logger, IFusionCache cache,
         IfModifiedSinceFilterConfigurator config, string context, string name, CancellationToken token)
     {
@@ -167,10 +156,6 @@ internal partial class IfModifiedSinceFilter(
         "ifms: manual: name={name}, mtime={mtime}")]
     static partial void LogIfmsManuallyForName(ILogger<IfModifiedSinceFilter> logger,
         string name, DateTimeOffset? mtime);    
-    
-    [LoggerMessage(LogLevel.Information, "{category}/{context}: invalidate ifms caches; ek={extraKeys}")]
-    static partial void LogInvalidateAccessCaches(ILogger logger,
-        string category, string context, IEnumerable<string> extraKeys);
     
     [LoggerMessage(LogLevel.Information, "{category}/{context}: invalidate ifms cache entry: name={name}")]
     static partial void LogInvalidateCacheForName(ILogger logger,

@@ -1,7 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
+using CsSsg.Src.Auth;
+using CsSsg.Src.Filters;
 using CsSsg.Src.Media;
+using static CsSsg.Src.Media.FilterConfigurationExtensions;
+using static CsSsg.Src.Post.IManageCommand;
 using SharedContent = CsSsg.Src.Post.SharedContent;
 using Routing = CsSsg.Src.Media.Routing;
 
@@ -12,6 +16,74 @@ namespace CsSsg.Test.Media;
 
 public partial class ApiTests
 {
+    #region if-modified-since caching tests
+
+    [Fact]
+    public async Task TestChangeMediaTags_AfterIfModifiedSinceCached_InvalidatesEntry()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        await using var stream = new RepeatingByteStream(1, 1);
+        var file = _makeMediaObject("xxx/aaa", stream);
+        var name = $"smiley{_nextFileId}.png";
+        var slug = (await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+                new StorageConnections(dbContext), token))
+            .RequireSuccess(_logger, "create-media");
+
+        var filter = new IfModifiedSinceFilter(_loggerFactory.CreateLogger<IfModifiedSinceFilter>(), _cache,
+            dbContext);
+        var before = await filter.GetModifyTimeAsync(IfModifiedSinceFilterConfig, slug, token);
+        var beforeValue = before.Match(value => value, () => throw new InvalidOperationException("missing mtime"));
+
+        await dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE media SET updated_at = updated_at + interval '1 minute' WHERE slug = {slug}", token);
+
+        var command = new SetTags(new PostTags { Tags = ["aux"] });
+        (await MediaRouting.DoSubmitChangeTagsForNameAsync(slug, uid, command,
+                new SharedContent.ConcurrencyToken(), dbContext, token))
+            .RequireSuccess(_logger, "chtag");
+
+        var after = await filter.GetModifyTimeAsync(IfModifiedSinceFilterConfig, slug, token);
+        var afterValue = after.Match(value => value, () => throw new InvalidOperationException("missing mtime"));
+        Assert.True(afterValue > beforeValue);
+    }
+
+    [Fact]
+    public async Task TestChangeMediaAuthor_AfterIfModifiedSinceCached_InvalidatesEntry()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var (email2, _) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        await using var stream = new RepeatingByteStream(1, 1);
+        var file = _makeMediaObject("xxx/aaa", stream);
+        var name = $"smiley{_nextFileId}.png";
+        var slug = (await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+                new StorageConnections(dbContext), token))
+            .RequireSuccess(_logger, "create-media");
+
+        var filter = new IfModifiedSinceFilter(_loggerFactory.CreateLogger<IfModifiedSinceFilter>(), _cache,
+            dbContext);
+        var before = await filter.GetModifyTimeAsync(IfModifiedSinceFilterConfig, slug, token);
+        var beforeValue = before.Match(value => value, () => throw new InvalidOperationException("missing mtime"));
+
+        await dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE media SET updated_at = updated_at + interval '1 minute' WHERE slug = {slug}", token);
+
+        (await MediaRouting.DoSubmitSetAuthorForNameAsync(slug, uid, false, new SetAuthor(email2),
+                new SharedContent.ConcurrencyToken(), dbContext, token))
+            .RequireSuccess(_logger, "chauthor");
+
+        var after = await filter.GetModifyTimeAsync(IfModifiedSinceFilterConfig, slug, token);
+        var afterValue = after.Match(value => value, () => throw new InvalidOperationException("missing mtime"));
+        Assert.True(afterValue > beforeValue);
+    }
+
+    #endregion
+
     #region location lookup caching tests
 
     [Fact]

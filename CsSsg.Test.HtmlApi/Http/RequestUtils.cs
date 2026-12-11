@@ -4,16 +4,13 @@ using HtmlAgilityPack;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 
+using CsSsg.Test.SharedTypes;
 using CsSsg.Test.StreamSupport;
 
 namespace CsSsg.Test.HtmlApi.Http;
 
 internal static class RequestUtils
 {
-    internal record GetOptions(
-        string? Cookie = null,
-        DateTimeOffset? IfModifiedSince = null);
-    
     extension(HttpContent req)
     {
         private HttpContent WithHeaders(IHeaderDictionary headers)
@@ -61,10 +58,7 @@ internal static class RequestUtils
         {
             if (options is null)
                 return req;
-            req.WithCookie(options.Cookie); 
-            if (options.IfModifiedSince is not null)
-                req.Headers.IfModifiedSince = options.IfModifiedSince;
-            return req;
+            return req.WithCookie(options.Cookie).ApplyIfModifiedSince(options.IfModifiedSince);
         }
 
         private HttpRequestMessage WithCookie(string? cookie)

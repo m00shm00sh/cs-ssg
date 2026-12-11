@@ -130,70 +130,39 @@ internal partial class RoutingImpl
             FailureExtensions.AsResult);
     }
 
-    private async Task<Results<Ok<IManageCommand.Stats>, NotFound, Conflict>> GetStatsForNameAsync(
+    private Task<Results<Ok<IManageCommand.Stats>, NotFound, Conflict>> GetStatsForNameAsync(
         string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         CancellationToken token)
-    {
-        var cToken = ctx.RequireConcurrencyToken();
-        var tags = ctx.TryGetTags() ?? [];
-        var perms = RepositorySupport.StringListToTags(tags);
-        var stats = await DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token);
-        return stats.Match<Results<Ok<IManageCommand.Stats>, NotFound, Conflict>>(
-            s => TypedResults.Ok(s),
-            failure => failure switch
-            {
-                Failure.NotFound => TypedResults.NotFound(),
-                Failure.Conflict => TypedResults.Conflict(),
-                _ => throw UnexpectedEnumValueException.Create(failure)
-            });
-    }
+        => ManageCommandResults.ExecuteStatsAsync(ctx,
+            (cToken, perms) => DoGetManagePageForNameAndPermissionAsync(name, perms, cToken, repo, token));
 
-    private async Task<IResult> RenameBlogEntryAsync(
-        string name, IManageCommand.Rename renameCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, 
+    private Task<IResult> RenameBlogEntryAsync(
+        string name, IManageCommand.Rename renameCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         CancellationToken token)
-    {
-        var uid = auth.RequireUid();
-        var cToken = ctx.RequireConcurrencyToken();
-        var result = await DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken,
-            repo, token);
-        return result.Match(_ => Results.NoContent(),
-            FailureExtensions.AsResult);
-    }
+        => ManageCommandResults.ExecuteNoContentAsync(auth, ctx,
+            (uid, cToken) => DoSubmitRenameForNameAsync(name, uid, renameCommand, cToken, repo, token));
 
-    private async Task<IResult> ChangeTagsForNameAsync(
+    private Task<IResult> ChangeTagsForNameAsync(
         string name, IManageCommand.SetTags tagsCommand, ClaimsPrincipal auth, HttpContext ctx,
         AppDbContext repo, CancellationToken token)
+        => ManageCommandResults.ExecuteNoContentAsync(auth, ctx,
+            (uid, cToken) => DoSubmitChangeTagsForNameAsync(name, uid, tagsCommand, cToken, repo, token));
+
+    private Task<IResult> ChangeAuthorForNameAsync(
+        string name, IManageCommand.SetAuthor authorCommand, ClaimsPrincipal auth, HttpContext ctx,
+        AppDbContext repo, CancellationToken token)
     {
-        var uid = auth.RequireUid();
-        var cToken = ctx.RequireConcurrencyToken();
-        var result = await DoSubmitChangeTagsForNameAsync(name, uid, tagsCommand, cToken,
-            repo, token);
-        return result.Match(FailureExtensions.AsResult,
-            Results.NoContent);
-    } 
-    
-    private async Task<IResult> ChangeAuthorForNameAsync(
-        string name, IManageCommand.SetAuthor authorCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, 
-        CancellationToken token)
-    {
-        var uid = auth.RequireUid();
-        var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
-        var result = await DoSubmitSetAuthorForNameAsync(name, uid, isPublic, authorCommand, cToken,
-            repo, token);
-        return result.Match(_ => Results.NoContent(),
-            FailureExtensions.AsResult);
-    } 
+        return ManageCommandResults.ExecuteNoContentAsync(auth, ctx,
+            (uid, cToken) => DoSubmitSetAuthorForNameAsync(name, uid, isPublic, authorCommand, cToken, repo, token));
+    }
     
-    private async Task<IResult> DeleteBlogEntryAsync(
+    private Task<IResult> DeleteBlogEntryAsync(
         string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
         CancellationToken token)
     {
-        var uid = auth.RequireUid();
-        var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
-        return await DoDeleteBlogEntryAsync(name, isPublic, uid, cToken, repo, token)
-            .Match(FailureExtensions.AsResult,
-                Results.NoContent);
+        return ManageCommandResults.ExecuteNoContentAsync(auth, ctx,
+            (uid, cToken) => DoDeleteBlogEntryAsync(name, isPublic, uid, cToken, repo, token));
     }
 }

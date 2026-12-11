@@ -1,11 +1,12 @@
-@inherits RazorSlice<ManageEntry>
+@inherits RazorSlice<ManageEntryBase>
+@using CsSsg.Src.Media
 @using CsSsg.Src.Post
 @implements IUsesLayout<_PostLayout, PostLayout>
 
 <article class="hcenter">
     <div>
-        Title: @Model.Title<br/>
-        Link: <a href="/media/@Model.SlugName"></a><br/>
+        @Model.HeaderLabel: @Model.HeaderValue<br/>
+        Link: <a href="@Model.LinkPath"></a><br/>
         Article size: @Model.Size
     </div>
     <div>
@@ -25,9 +26,13 @@
                     <td>
                         @switch (rev)
                         {
-                            case Revision r:
-                                @await RenderPartialAsync(_PostRevisionEntry.Create(new PostRevisionViewEntry(
-                                    r.ContentLength, r.Title,  $"{Model.SlugName}?revision={r.Number}")))
+                            case CsSsg.Src.Post.Revision r:
+                                @await RenderPartialAsync(_RevisionEntry.Create(new PostRevisionViewEntry(
+                                    r.ContentLength, r.Title, $"{Model.LinkPath}?revision={r.Number}")))
+                                break;
+                            case CsSsg.Src.Media.Revision r:
+                                @await RenderPartialAsync(_RevisionEntry.Create(new MediaRevisionViewEntry(
+                                    r.Size, r.ContentType, $"{Model.LinkPath}?revision={r.Number}")))
                                 break;
                             case TagRevision tr:
                                 @await RenderPartialAsync(_TagRevisionEntry.Create(tr))
@@ -47,5 +52,5 @@
 
 @functions
 {
-    public PostLayout LayoutModel => Model.Header with { Title = $"Manage post: {Model.Title}" };
+    public PostLayout LayoutModel => Model.Header with { Title = Model.LayoutTitle };
 }

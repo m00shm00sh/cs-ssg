@@ -36,15 +36,6 @@ internal static class UserSnapshotCache
     internal static async Task InvalidateAsync(IFusionCache cache, Guid uid, CancellationToken token)
         => await cache.RemoveByTagAsync([_tag(uid)], token: token);
 
-    internal static async Task InvalidateForEmailAsync(IFusionCache cache, AppDbContext repo, string email,
-        CancellationToken token)
-    {
-        var uid = (await repo.FindUserByEmailAsync(email, token))
-            .Match(id => id, _ => Guid.Empty);
-        if (uid != Guid.Empty)
-            await InvalidateAsync(cache, uid, token);
-    }
-
     private static async Task<UserSnapshot?> _loadAsync(AppDbContext repo, Guid uid, CancellationToken token)
     {
         var row = await repo.Users.AsNoTracking()

@@ -1,5 +1,6 @@
 using CsSsg.Src.Auth;
 using CsSsg.Src.Filters;
+using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 
 namespace CsSsg.Src.Post;
@@ -35,42 +36,18 @@ internal static class FilterConfigurationExtensions
     extension(RouteHandlerBuilder route)
     {
         internal RouteHandlerBuilder AddContentAccessPermissionsFilter()
-        {
-            route.WithMetadata(ContentAccessValidatesAuthVersionMetadata.Instance);
-            route.AddEndpointFilter(ContentAccessFilterConfig);
-            route.AddEndpointFilter<ContentAccessPermissionFilter>();
-            return route;
-        }
+            => route.AddContentAccessPermissionsFilter(ContentAccessFilterConfig);
 
         internal RouteHandlerBuilder AddWritePermissionsFilter()
-        {
-            route.AddEndpointFilter(WriteFilterConfig);
-            route.AddEndpointFilter<WritePermissionFilter>();
-            return route;
-        }
+            => route.AddWritePermissionsFilter(WriteFilterConfig);
 
         internal RouteHandlerBuilder AddCommentsAccessPermissionsFilter()
-        {
-            route.AddEndpointFilter(CommentsAccessFilterConfig);
-            route.AddEndpointFilter<CommentsAccessPermissionFilter>();
-            return route;
-        }
+            => route.AddCommentsAccessPermissionsFilter(CommentsAccessFilterConfig);
 
         internal RouteHandlerBuilder AddWriteMetadataPermissionsFilter()
-        {
-            route.AddEndpointFilter(WriteMetadataFilterConfig);
-            route.AddEndpointFilter<WritePermissionFilter>();
-            return route;
-        }
+            => route.AddWriteMetadataPermissionsFilter(WriteMetadataFilterConfig);
 
         internal RouteHandlerBuilder AddIfModifiedSinceFilter(bool variesByAuthentication = false)
-        {
-            var config = variesByAuthentication
-                ? IfModifiedSinceConfig with { VariesByAuthentication = true }
-                : IfModifiedSinceConfig;
-            route.AddEndpointFilter(config);
-            route.AddEndpointFilter<IfModifiedSinceFilter>();
-            return route;
-        }
+            => route.AddIfModifiedSinceFilter(IfModifiedSinceConfig, variesByAuthentication);
     }
 }

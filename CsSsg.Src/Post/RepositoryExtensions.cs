@@ -35,30 +35,10 @@ internal static partial class RepositoryExtensions
         /// <param name="viewerUid">current user id</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>the permissions and the viewer's current auth version, if either exists</returns>
-        public async Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForContentWithAuthVersionAsync(
+        public Task<(PostPermissions? Permissions, int? ViewerPVer)> GetPermissionsForContentWithAuthVersionAsync(
             string slug, Guid viewerUid, CancellationToken token)
-        {
-            var row = await ctx.Posts.AsNoTracking()
-                .Where(p => p.Slug == slug)
-                .Select(p => new
-                {
-                    p.AuthorId,
-                    Tags = p.Tags.Select(t => t.Tag).ToList(),
-                    p.PVer,
-                    ViewerPVer = ctx.Users
-                        .Where(u => u.Id == viewerUid)
-                        .Select(u => (int?)u.PVer)
-                        .FirstOrDefault()
-                })
-                .SingleOrDefaultAsync(token);
-            if (row is null)
-                return (null, null);
-            return (new PostPermissions(
-                row.AuthorId,
-                row.Tags,
-                new ConcurrencyToken(row.PVer)
-            ), row.ViewerPVer);
-        }
+            => SharedContent.GetPermissionsWithAuthVersionAsync<Src.Db.Post, PostTag>(ctx, ctx.Posts, slug,
+                viewerUid, token);
 
         /// <summary>
         /// Gets revisions for content.
@@ -72,11 +52,6 @@ internal static partial class RepositoryExtensions
         {
             var meta = await ctx.Posts.AsNoTracking()
                 .Where(p => p.Slug == slug)
-                .Include(p => p.ContentRevisions)
-                .Include(p => p.TagHistories)
-                    .ThenInclude(pt => pt.Items)
-                .Include(p => p.TagHistories)
-                    .ThenInclude(pt => pt.Author)
                 .Select(p => new
                 {
                     ContentRevisions = p.ContentRevisions
@@ -89,22 +64,6 @@ internal static partial class RepositoryExtensions
                             AuthorHandle = r.Author != null ? r.Author.Email : null!,
                             Created = r.CreatedAt
                         } as IRevisionWithAuthor),
-                    TagRevisions = p.TagHistories
-                        .OrderByDescending(r => r.RevisionNumber)
-                        .Select(h => new TagRevision
-                        {
-                            Number = h.RevisionNumber,
-                            Deleted = h.Items
-                                .Where(hi => hi.Type == TagHistoryItemType.Del)
-                                .Select(hi => hi.Tag)
-                                .ToList(),
-                            Added = h.Items
-                                .Where(hi => hi.Type == TagHistoryItemType.Add)
-                                .Select(hi => hi.Tag)
-                                .ToList(),
-                            AuthorHandle = h.Author != null ? h.Author.Email : null!,
-                            Created = h.CreatedAt
-                        } as IRevisionWithAuthor),
                     p.PVer
                 })
                 .SingleOrDefaultAsync(token);
@@ -112,8 +71,18 @@ internal static partial class RepositoryExtensions
                 return Failure.NotFound;
             if (meta.PVer != cToken.Value)
                 return Failure.Conflict;
+
+            var tagHistories = await ctx.PostTagHistories.AsNoTracking()
+                .Where(history => history.Post.Slug == slug)
+                .Include(history => history.Items)
+                .Include(history => history.Author)
+                .OrderByDescending(history => history.RevisionNumber)
+                .ToListAsync(token);
+            var tagRevisions = tagHistories
+                .Select(history => (IRevisionWithAuthor)SharedContent.ToTagRevision(history))
+                .ToList();
             var revisions = meta.ContentRevisions.SortedMerge(OrderByDirection.Descending,
-                RevisionExtensions.Comparer, meta.TagRevisions).Cast<IRevisionWithAuthor>();
+                RevisionExtensions.Comparer, tagRevisions).Cast<IRevisionWithAuthor>();
             // we don't have this verbose nonsense if we eagerize it to list instead of returning enumerable
             return Either<Failure, IEnumerable<IRevisionWithAuthor>>.Right(revisions);
         }
@@ -239,14 +208,8 @@ internal static partial class RepositoryExtensions
         /// <param name="slug">slug name</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>an Optional of <see cref="DateTimeOffset"/> or <c>None</c></returns>
-        public async Task<Option<DateTimeOffset>> GetModifyTimeAsync(string slug, CancellationToken token)
-        {
-            var row = await ctx.Posts.AsNoTracking()
-                .Where(p => p.Slug == slug)
-                .Select(p => p.UpdatedAt)
-                .SingleOrDefaultAsync(token);
-            return row != default ? (DateTimeOffset)row.ToUniversalTime() : Option<DateTimeOffset>.None;
-        }
+        public Task<Option<DateTimeOffset>> GetModifyTimeAsync(string slug, CancellationToken token)
+            => SharedContent.GetModifyTimeAsync(ctx, ctx.Posts, slug, token);
 
         /// <summary>
         /// Fetches the content. Will fail if post is missing.
@@ -255,7 +218,9 @@ internal static partial class RepositoryExtensions
         /// <param name="cToken">concurrent change detection token</param>
         /// <param name="token">async cancellation token</param>
         /// <param name="revision">optional revision number</param>
-        /// <returns>the result of fetching, <see cref="Either"/> <see cref="Failure"/> or <see cref="PostContents"/></returns>
+        /// <returns>
+        /// the result of fetching, <see cref="Either"/> <see cref="Failure"/> or <see cref="PostContents"/>
+        /// </returns>
         public async Task<Either<Failure, PostContents>> GetContentAsync(string slug, ConcurrencyToken cToken,
             CancellationToken token, int revision = 0)
         {
@@ -339,8 +304,12 @@ internal static partial class RepositoryExtensions
         /// <param name="userId">user id of author</param>
         /// <param name="contents">post contents</param>
         /// <param name="token">async cancellation token</param>
-        /// <returns>the result of inserting, <see cref="Either"/> <see cref="Failure"/> or inserted slug name</returns>
-        /// <exception cref="InvalidOperationException">if an internal error occurs during duplicate handling</exception>
+        /// <returns>
+        /// the result of inserting, <see cref="Either"/> <see cref="Failure"/> or inserted slug name
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        /// if an internal error occurs during duplicate handling
+        /// </exception>
         public async Task<Either<Failure, InsertResult>> CreateContentAsync(Guid userId, Contents contents,
             CancellationToken token)
         {
@@ -370,20 +339,7 @@ internal static partial class RepositoryExtensions
         {
             if (post.ContentRevisions.Count != 1)
                 throw new InvalidOperationException("an initial revision must be supplied");
-            await ctx.Posts.AddAsync(post, token);
-            var result = await ctx.TryToCommitChangesAsync(token);
-            if (result.IsNone)
-            {
-                // the slug conflict trigger may have changed the slug; read the winning value back
-                post.Slug = await ctx.Posts
-                    .Where(p => p.Id == post.Id)
-                    .Select(p => p.Slug)
-                    .SingleAsync(token);
-            }
-
-            // the revision insert trigger points the post at this revision and updates num_revs
-            ctx.ChangeTracker.Clear();
-            return result;
+            return await SharedContent.TryInsertWithSlugReadbackAsync(ctx, ctx.Posts, post, token);
         }
 
         /// <summary>
@@ -400,14 +356,7 @@ internal static partial class RepositoryExtensions
             ConcurrencyToken cToken, CancellationToken token)
             => ctx.ExecuteFailableTransactionAsync(async _ =>
             {
-
-                var postRow = await ctx.Posts.Where(p => p.Slug == slug)
-                    .ForUpdate()
-                    .SingleOrDefaultAsync(token);
-                if (postRow is null)
-                    throw new FailureException(Failure.NotFound);
-                if (postRow.PVer != cToken.Value)
-                    throw new FailureException(Failure.Conflict);
+                var postRow = await SharedContent.RequireForUpdateAsync(ctx, ctx.Posts, slug, cToken, token);
 
                 var revRow = new PostRevision
                 {
