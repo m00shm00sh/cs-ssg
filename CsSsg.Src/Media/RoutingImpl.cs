@@ -376,10 +376,11 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         RoutingLogging.LogSubmitManage_RenameResultByStatus(_logger, renameResult);
 
         if (renameResult.IsRight)
-            // invalidate cache entries related to old name
+            // invalidate cache entries related to old name and listings that contain the slug
             await Task.WhenAll(
                     ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                         ContentAccessFilterConfig, "manager:rename", token),
+                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
                     _clearCacheEntriesAsync(new InsertResult(name, false), token));
         return renameResult;
     }
@@ -407,18 +408,13 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
 
         if (changeTagsResult.IsNone)
         {
-            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
-                ContentAccessFilterConfig, "manager:chperm", name, token);
-            await _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token);
-            if (newTags.Visibility != IManageCommand.PostVisibility.Public)
-            {
-                await Task.WhenAll(
-                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token)
-                        .AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
-                        ContentAccessFilterConfig, "manager:chperm -public", token)
-                );
-            }
+            await Task.WhenAll(
+                ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chperm", name, token).AsTask(),
+                _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+                _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chperm", token));
         }
         return changeTagsResult;
     }
@@ -448,20 +444,17 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         if (changeAuthorResult.IsRight)
         {
             var newAuthorId = (Guid)changeAuthorResult.Case;
-            // we only need to invalidate the perms and listing caches if author changes for private post
-            if (!isPublic)
-            {
-                RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
-                    "manager:chauthor", name, uid, false);
-                await Task.WhenAll(
-                    _cache.RemoveByTagAsync(
-                    [
-                        ..CacheHelpers.ListingTags(uid, false),
-                        ..CacheHelpers.ListingTags(newAuthorId, false)
-                    ], token: token).AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
-                        ContentAccessFilterConfig, "manager:chauthor", token));
-            }
+            // both the old and new author listings contain this entry; public listings contain the author handle
+            RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
+                "manager:chauthor", name, uid, isPublic);
+            await Task.WhenAll(
+                _cache.RemoveByTagAsync(
+                [
+                    ..CacheHelpers.ListingTags(uid, true),
+                    ..CacheHelpers.ListingTags(newAuthorId, true)
+                ], token: token).AsTask(),
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chauthor", token));
         }
         return changeAuthorResult;
     }

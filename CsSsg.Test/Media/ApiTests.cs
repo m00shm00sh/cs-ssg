@@ -789,6 +789,38 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     }
 
     [Fact]
+    public async Task TestRenameMedia_AfterListingCached_RefreshesListing()
+    {
+        await using var dbContext = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var (_, user) = await _nextUserAsync(dbContext);
+        var uid = user.RequireUid();
+        await using var stream = new RepeatingByteStream(1, 1);
+        var file = _makeMediaObject("xxx/aaa", stream);
+        var name = $"smiley{_nextFileId}.png";
+        var slug = (await MediaRouting.DoSubmitMediaCreationAsync(name, file, stream, user,
+                new StorageConnections(dbContext), token))
+            .RequireSuccess(_logger, "create-media");
+
+        var utcNow = DateTime.UtcNow.AddMinutes(1);
+        var before = (await MediaRouting.DoGetAllAvailableMediaEntriesForUserAsync(user, 10, utcNow, dbContext,
+                token))
+            .RequireSuccess(_logger, "media-listing");
+        Assert.Contains(slug, before.Select(entry => entry.Slug));
+
+        var renameTo = $"renamed{_nextFileId}.png";
+        var newSlug = (await MediaRouting.DoSubmitRenameForNameAsync(slug, uid, new Rename(renameTo),
+                new SharedContent.ConcurrencyToken(), dbContext, token))
+            .RequireSuccess(_logger, "rename-media");
+
+        var after = (await MediaRouting.DoGetAllAvailableMediaEntriesForUserAsync(user, 10, utcNow, dbContext,
+                token))
+            .RequireSuccess(_logger, "media-listing");
+        Assert.Contains(newSlug, after.Select(entry => entry.Slug));
+        Assert.DoesNotContain(slug, after.Select(entry => entry.Slug));
+    }
+
+    [Fact]
     public async Task TestRenameMedia_FailsForMissing()
     {
         await using var dbContext = _contextFactory();

@@ -191,10 +191,11 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         RoutingLogging.LogSubmitManage_RenameResultByStatus(_logger, renameResult);
 
         if (renameResult.IsRight)
-            // invalidate cache entries related to old name
+            // invalidate cache entries related to old name and listings that contain the slug
             await Task.WhenAll(
                     ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                         ContentAccessFilterConfig, "manager:rename", token),
+                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
                     _clearCacheEntriesAsync(new InsertResult(name, false), token));
         return renameResult;
     }
@@ -225,16 +226,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                     ContentAccessFilterConfig, "manager:chperm", name, token).AsTask(),
                 _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
                 IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache, IfModifiedSinceConfig,
-                    "manager:chperm", name, token));
-            if (newTags.Visibility != IManageCommand.PostVisibility.Public)
-            {
-                await Task.WhenAll(
-                    _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, false), token: token)
-                        .AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
-                        ContentAccessFilterConfig, "manager:chperm -public", token)
-                );
-            }
+                    "manager:chperm", name, token),
+                _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chperm", token));
         }
         return changeTagsResult;
     }
@@ -265,22 +260,18 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         {
             var newAuthorId = (Guid)changeAuthorResult.Case;
             // author changes affect comment access even on public posts (the new author gains full control)
-            await IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache, IfModifiedSinceConfig,
-                "manager:chauthor", name, token);
-            // we only need to invalidate the perms and listing caches if author changes for private post
-            if (!isPublic)
-            {
-                RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
-                    "manager:chauthor", name, uid, false);
-                await Task.WhenAll(
-                    _cache.RemoveByTagAsync(
-                    [
-                        ..CacheHelpers.ListingTags(uid, false),
-                        ..CacheHelpers.ListingTags(newAuthorId, false)
-                    ], token: token).AsTask(),
-                    ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
-                        ContentAccessFilterConfig, "manager:chauthor", token));
-            }
+            RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
+                "manager:chauthor", name, uid, isPublic);
+            await Task.WhenAll(
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache, IfModifiedSinceConfig,
+                    "manager:chauthor", name, token),
+                _cache.RemoveByTagAsync(
+                [
+                    ..CacheHelpers.ListingTags(uid, true),
+                    ..CacheHelpers.ListingTags(newAuthorId, true)
+                ], token: token).AsTask(),
+                ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
+                    ContentAccessFilterConfig, "manager:chauthor", token));
         }
         return changeAuthorResult;
     }
