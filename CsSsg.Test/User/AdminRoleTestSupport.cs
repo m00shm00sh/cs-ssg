@@ -15,7 +15,7 @@ internal static class AdminRoleTestSupport
             .Match(id => id, _ => throw new InvalidOperationException("user not found"));
         var entry = (await db.FindEntryForUserAsync(uid, token))
             .Match(e => e, () => throw new InvalidOperationException("user not found"));
-        var result = await db.SetUserRolesAsync(uid, [.. entry.Roles, role], token);
+        var result = await db.SetUserRolesAsync(uid, [.. entry.Roles, role], uid, token);
         Assert.True(result.IsNone, $"failed to grant {role}: {result}");
     }
 

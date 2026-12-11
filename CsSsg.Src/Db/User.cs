@@ -33,4 +33,9 @@ public class User : IHasTag<UserRole>
     public virtual ICollection<PostComment> PostComments { get; set; } = new List<PostComment>();
 
     public virtual ICollection<UserRole> Tags { get; set; } = new List<UserRole>();
+
+    public virtual ICollection<UserRoleHistory> RoleHistories { get; set; } = new List<UserRoleHistory>();
+
+    public virtual ICollection<UserRoleHistory> AuthoredRoleHistories { get; set; } =
+        new List<UserRoleHistory>();
 }
