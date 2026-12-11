@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Security.Claims;
 using CsSsg.Src.Auth;
 using Microsoft.AspNetCore.Http.HttpResults;
 using ZiggyCreatures.Caching.Fusion;
@@ -23,20 +22,6 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
     {
         flags.Gate(Features.HtmlApi, () => AddUserHtmlRoutes(app, envGate));
         flags.Gate(Features.JsonApi, () => AddUserJsonRoutes(app, envGate, apiPrefix));
-
-        // UnauthorizedHttpResult has no OpenAPI metadata provider, so annotate 401 explicitly
-        envGate.Gate(EnvironmentFeature.Dev, () =>
-            app.MapGet(CHECK_AUTH_ENDPOINT, CheckAuthentication)
-                .Produces(StatusCodes.Status401Unauthorized));
-    }
-
-    /// Extract authentication extracted by middleware, if such exists.
-    private static Results<UnauthorizedHttpResult, Ok> CheckAuthentication(ClaimsPrincipal? auth)
-    {
-        var uid = auth.TryGetUid();
-        if (uid is null || uid == Guid.Empty)
-            return TypedResults.Unauthorized();
-        return TypedResults.Ok();
     }
 
     /// <summary>

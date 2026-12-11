@@ -16,5 +16,4 @@ internal static class RoutingConstants
     internal const string UPDATE_ACTION = UPDATE_ENDPOINT + ".1";
     internal const string DELETE_ACTION = USER_PREFIX + "/delete";
     internal const string ROLES_ACTION = USER_PREFIX + "/roles";
-    internal const string CHECK_AUTH_ENDPOINT = USER_PREFIX + "/checkauth";
 }
