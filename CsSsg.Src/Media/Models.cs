@@ -1,5 +1,6 @@
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
+using CsSsg.Src.SharedTypes;
 using static CsSsg.Src.Post.IManageCommand;
 
 namespace CsSsg.Src.Media;
@@ -27,7 +28,7 @@ public readonly record struct Entry(
 {
     /// Computes slug (link) name from filename
     public static string SlugifyFilename(string fileName)
-        => RoutingImpl.SlugifyFilename(fileName);
+        => SharedTypes.Slug.SlugifyFilename(fileName);
 }
 
 /// <summary>

@@ -5,7 +5,7 @@ namespace CsSsg.Src.Blog;
 internal static class MarkdownHandler
 {
     // ReSharper disable once InconsistentNaming
-    private static readonly MarkdownPipeline _pipeline =
+    internal static readonly MarkdownPipeline Pipeline =
         new MarkdownPipelineBuilder()
             /* expand MarkdownPipelineBuilder.UseAdvancedExtensions() (mostly) */
             .UseAbbreviations()
@@ -38,8 +38,8 @@ internal static class MarkdownHandler
     /// <returns>HTML string</returns>
     public static string RenderMarkdownToHtmlArticle(string contents)
     {
-        var md = Markdown.Parse(contents, _pipeline);
-        var docArticle = md.ToHtml(_pipeline);
+        var md = Markdown.Parse(contents, Pipeline);
+        var docArticle = md.ToHtml(Pipeline);
         return docArticle;
     }
 }

@@ -591,28 +591,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     }
 
     internal static (string, string) SplitFilenameComponents(string filename)
-    {
-        var ext = "";
-        var dot = filename.LastIndexOf('.');
-
-        if (dot != -1 && filename.Length > dot + 1)
-        {
-            ext = filename[(dot + 1)..].ToLowerInvariant();
-            filename = filename[..dot];
-        }
-
-        filename = Contents.ComputeSlugName(filename);
-        if (ext.Length > 0)
-            ext = Contents.ComputeSlugName(ext);
-
-        return (filename, ext);
-    }
+        => Slug.SplitFilenameComponents(filename);
 
     internal static string SlugifyFilename(string filename)
-    {
-        var (name, ext) = SplitFilenameComponents(filename);
-        return ext.Length > 0 ? name + '.' + ext : name;
-    }
+        => Slug.SlugifyFilename(filename);
 }
 
 internal static partial class RoutingLogging

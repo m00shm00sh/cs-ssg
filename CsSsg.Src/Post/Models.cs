@@ -1,10 +1,10 @@
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using LanguageExt;
 
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
+using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Post;
 
@@ -127,13 +127,10 @@ public partial record Contents(
 {
     /// Computes slug (link) name for given title
     public static string ComputeSlugName(string title)
-        => MatchOneOrMoreNonWords().Replace(title, "-").ToLowerInvariant().Trim('-');
+        => Slug.Compute(title);
 
     /// Computes slug (link) name from title
     public string ComputeSlugName() => ComputeSlugName(Title);
-
-    [GeneratedRegex(@"[^\w]+")]
-    private static partial Regex MatchOneOrMoreNonWords();
 }
 
 /// <summary>
