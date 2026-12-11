@@ -13,6 +13,7 @@ using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
 
 using CsSsg.Test.Fixtures;
+using CsSsg.Test.SharedTypes;
 using CsSsg.Test.User;
 using RepositoryConstants = CsSsg.Src.Post.RepositoryConstants;
 
@@ -28,8 +29,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
     private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
     private CsSsg.Src.Post.RoutingImpl PostRouting { get; }
     private CsSsg.Src.User.RoutingImpl UserRouting { get; }
-    // these two must be static for adequate sharing as xunit seems to be producing multiple instances
-    private static int _userCounter;
+    // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _postCounter;
     
     public FilterTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
@@ -45,20 +45,11 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
     }
     
-    private static int _nextUserId =>  Interlocked.Increment(ref _userCounter);
-    private static int _nextPostId =>  Interlocked.Increment(ref _postCounter);
+    private static int _nextPostId => Interlocked.Increment(ref _postCounter);
 
-    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
-    {
-        var next = _nextUserId;
-        var nextUserId = $"{next:00}";
-        _logger.LogInformation("Create user {nextUserId}", nextUserId);
-        var user = new Request(Email: $"{nextUserId}@test!post.filter", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await UserRouting.DoPostUserSignupActionAsync(continueContext, user,
+    private Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
+        => TestUserFactory.SignUpAsync(UserRouting, continueContext, _logger, "post.filter",
             TestContext.Current.CancellationToken);
-        Assert.NotNull(signupResult as RedirectHttpResult);
-        return (user.Email, signupClaims.ToIdentity());
-    }
 #endregion
 #region ContentAccessPermissionFilter
     [Fact]
@@ -138,31 +129,12 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
 #endregion
 #region WritePermissionFilter
     public static IList<object?[]> TestDataForWritePermissionFilter()
-    {
-        List<object?[]> l = 
-        [ // [ AccessLevel? existingAccess, bool createUser, Type<? : IResult>? ExpectedResult ]
-            [ null, false, typeof(NotFound)], // anonymous user attempts to create new post
-            [null, true, null], // known user attempts to create new post
-        ];
-        l.AddRange(
-            ((AccessLevel[])[AccessLevel.Read, AccessLevel.None]).SelectMany(a => 
-                    (bool[])[false, true],
-                // (b=anonymous|known) user attempts to edit post given (a=RO|None) perms
-                (a, b) => (object?[])[a, b, typeof(ForbidHttpResult)])
-        );
-        
-        l.AddRange(
-            ((AccessLevel[])[AccessLevel.Write, AccessLevel.FullControl]).SelectMany(a => 
-                    (bool[])[false, true],
-                        // (b=anonymous|known) user attempts to edit post given (a=Wwrite|WritePublic) perms
-                        (a, b) => (object?[])[a, b, null])
-        );
-        return l;
-    }
+        => WritePermissionFilterTestData.Data();
 
     [Theory]
     [MemberData(nameof(TestDataForWritePermissionFilter))]
-    public async Task TestDefaultWritePermissionFilter(object? oExistingAccessLevel, bool createUser, Type? expectedResult)
+    public async Task TestDefaultWritePermissionFilter(object? oExistingAccessLevel, bool createUser,
+        Type? expectedResult)
     {
         await using var dbContext = _contextFactory();
         var user = AuthenticationExtensions.NullUser;

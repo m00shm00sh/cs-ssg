@@ -126,8 +126,8 @@ public class FilterTests
         return (http, new TestEndpointFilterInvocationContext(http));
     }
 
-    private (ContentAccessPermissionFilter Filter, ContentAccessPermissionFilterConfigurator Config, RefBox<int> Lookups)
-        _makeConflictFilter(string category)
+    private (ContentAccessPermissionFilter Filter, ContentAccessPermissionFilterConfigurator Config,
+        RefBox<int> Lookups) _makeConflictFilter(string category)
     {
         var lookups = RefBox.Create(0);
         var config = new ContentAccessPermissionFilterConfigurator(category, (_, _, _, _) =>
@@ -292,27 +292,7 @@ public class FilterTests
 #endregion
 #region WritePermissionFilter
     public static IList<object?[]> TestDataForWritePermissionFilter()
-    {
-        List<object?[]> l = 
-        [ // [ AccessLevel? existingAccess, bool createUser, Type<out IResult>? ExpectedResult ]
-            [ null, false, typeof(NotFound)], // anonymous user attempts to create new post
-            [null, true, null], // known user attempts to create new post
-        ];
-        l.AddRange(
-            ((AccessLevel[])[AccessLevel.Read, AccessLevel.None]).SelectMany(a => 
-                    (bool[])[false, true],
-                // (b=anonymous|known) user attempts to edit post given (a=RO|None) perms
-                (a, b) => (object?[])[a, b, typeof(ForbidHttpResult)])
-        );
-        
-        l.AddRange(
-            ((AccessLevel[])[AccessLevel.Write, AccessLevel.FullControl]).SelectMany(a => 
-                    (bool[])[false, true],
-                        // (b=anonymous|known) user attempts to edit post given (a=Wwrite|WritePublic) perms
-                        (a, b) => (object?[])[a, b, null])
-        );
-        return l;
-    }
+        => WritePermissionFilterTestData.Data();
 
     [Theory]
     [MemberData(nameof(TestDataForWritePermissionFilter))]

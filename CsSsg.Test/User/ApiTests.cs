@@ -10,6 +10,7 @@ using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
 
 using CsSsg.Test.Fixtures;
+using CsSsg.Test.SharedTypes;
 
 namespace CsSsg.Test.User;
 
@@ -23,9 +24,6 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
     private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
     private CsSsg.Src.Post.RoutingImpl PostRouting { get; }
     private CsSsg.Src.User.RoutingImpl UserRouting { get; }
-    // this must be static for adequate sharing as xunit seems to be producing multiple instances
-    private static int _userCounter;
-
     public ApiTests(PostgresFixture fixture, PasswordHashingFixture hashingFixture,
         ITestOutputHelper outputHelper)
     {
@@ -39,15 +37,11 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
     }
     
-    private static int _nextUserId =>  Interlocked.Increment(ref _userCounter);
-    
     private Request _nextDetails()
     {
-        var next = _nextUserId;
-        var nextUserId = $"{next:00}";
-        _logger.LogInformation("Create user {nextUserId}", nextUserId);
-        var user = new Request(Email: $"{nextUserId}@test!user", Password: $"test{nextUserId}");
-        return user;
+        var details = TestUserFactory.NextDetails("user");
+        _logger.LogInformation("Create user {nextUserId}", details.Email);
+        return details;
     }
 #endregion
 #region Signup and login

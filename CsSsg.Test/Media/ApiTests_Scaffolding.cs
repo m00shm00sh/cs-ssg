@@ -11,6 +11,7 @@ using static CsSsg.Src.User.RoutingExtensions;
 using MObject = CsSsg.Src.Media.Object;
 
 using CsSsg.Test.Fixtures;
+using CsSsg.Test.SharedTypes;
 using CsSsg.Test.StreamSupport;
 using CsSsg.Test.User;
 
@@ -30,8 +31,7 @@ public partial class ApiTests
     private CsSsg.Src.Post.RoutingImpl PostRouting { get; }
     private CsSsg.Src.User.RoutingImpl UserRouting { get; }
 
-    // these two must be static for adequate sharing as xunit seems to be producing multiple instances
-    private static int _userCounter;
+    // this must be static for adequate sharing as xunit seems to be producing multiple instances
     private static int _fileCounter;
 
     const string IMPOSSIBLE_SLUG = "-"; // this slug can never appear because it is invalid
@@ -62,20 +62,11 @@ public partial class ApiTests
         UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
     }
 
-    private static int _nextUserId => Interlocked.Increment(ref _userCounter);
     private static int _nextFileId => Interlocked.Increment(ref _fileCounter);
 
-    private async Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
-    {
-        var next = _nextUserId;
-        var nextUserId = $"{next:00}";
-        _logger.LogInformation("Create user {nextUserId}", nextUserId);
-        var user = new Request(Email: $"{nextUserId}@test!media", Password: $"test{nextUserId}");
-        var (signupResult, signupClaims) = await UserRouting.DoPostUserSignupActionAsync(continueContext, user,
+    private Task<(string, ClaimsPrincipal)> _nextUserAsync(AppDbContext continueContext)
+        => TestUserFactory.SignUpAsync(UserRouting, continueContext, _logger, "media",
             TestContext.Current.CancellationToken);
-        Assert.NotNull(signupResult as RedirectHttpResult);
-        return (user.Email, signupClaims.ToIdentity());
-    }
 
     private static MObject _makeMediaObject(string cType, RepeatingByteStream stream)
         => new(cType, ":inline:", stream.DeclaredLength);
