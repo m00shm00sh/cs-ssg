@@ -289,9 +289,8 @@ internal static class RepositoryExtensions
         /// <param name="user">user identity to query</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>whether the user can create new content</returns>
-        public async ValueTask<bool> DoesUserHaveCreatePermissionAsync(ClaimsPrincipal user, CancellationToken token)
-            => user.GetRoles(RoleNamespace.Special)
-                .Contains(TAG_SPECIAL_CREATE_POST);
+        public ValueTask<bool> DoesUserHaveCreatePermissionAsync(ClaimsPrincipal user, CancellationToken token)
+            => new(HasSpecialRole(user, TAG_SPECIAL_CREATE_POST));
 
         /// <summary>
         /// Checks if user can create new media.
@@ -299,10 +298,9 @@ internal static class RepositoryExtensions
         /// <param name="user">user identity to query</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>whether the user can create new content</returns>
-        public async ValueTask<bool> DoesUserHaveCreateMediaPermissionAsync(ClaimsPrincipal user,
+        public ValueTask<bool> DoesUserHaveCreateMediaPermissionAsync(ClaimsPrincipal user,
             CancellationToken token)
-            => user.GetRoles(RoleNamespace.Special)
-                .Contains(TAG_SPECIAL_CREATE_MEDIA);
+            => new(HasSpecialRole(user, TAG_SPECIAL_CREATE_MEDIA));
 
         /// <summary>
         /// Fetches user max upload size.
@@ -310,11 +308,7 @@ internal static class RepositoryExtensions
         /// <param name="user">user identity to query</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>upload file limit</returns>
-        public async ValueTask<int> GetUserMediaUploadSizeLimitAsync(ClaimsPrincipal user, CancellationToken token)
-        {
-            var s = user.GetRoles(RoleNamespace.Special)
-                .FirstOrDefault(s => s.StartsWith(TAG_SPECIAL_BIG_UPLOAD))?[TAG_SPECIAL_BIG_UPLOAD.Length..];
-            return s != null ? int.Parse(s) : 50 * (1024 * 1024);
-        }
+        public ValueTask<int> GetUserMediaUploadSizeLimitAsync(ClaimsPrincipal user, CancellationToken token)
+            => new(GetSpecialRoleValue(user, TAG_SPECIAL_BIG_UPLOAD));
     }
 }

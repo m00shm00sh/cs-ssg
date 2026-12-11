@@ -480,7 +480,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         Assert.Equal(initial.PVer, stillCached.PVer);
         Assert.DoesNotContain((RoleNamespace.Edit, "cached-role"), stillCached.Roles);
 
-        await UserSnapshotCache.InvalidateForEmailAsync(_cache, dbContext, request.Email,
+        await UserCacheInvalidation.InvalidateAllForEmailAsync(_cache, dbContext, request.Email,
             TestContext.Current.CancellationToken);
         var refreshed = await UserSnapshotCache.GetAsync(_cache, dbContext, uid,
             TestContext.Current.CancellationToken);

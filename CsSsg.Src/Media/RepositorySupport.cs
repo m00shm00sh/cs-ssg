@@ -174,21 +174,7 @@ internal static class RepositorySupport
         /// </summary>
         /// <returns>a <see cref="Failure"/> describing the invalid field, or <c>null</c> when valid</returns>
         internal Failure? CheckValidity()
-        {
-            if (entry.Size < 0)
-                return Failure.Conflict;
-            if (entry.Size > int.MaxValue)
-                return Failure.TooLong;
-            if (string.IsNullOrWhiteSpace(entry.ContentType))
-                return Failure.Conflict;
-            if (entry.ContentType.Length > RepositoryConstants.MEDIA_CTYPE_MAXLEN)
-                return Failure.TooLong;
-            if (string.IsNullOrWhiteSpace(entry.ContentLocation))
-                return Failure.Conflict;
-            if (entry.ContentLocation.Length > RepositoryConstants.MEDIA_LOCATION_MAXLEN)
-                return Failure.TooLong;
-            return null;
-        }
+            => ValidateMediaFields(entry.Size, entry.ContentType, entry.ContentLocation);
     }
 
     extension(Medium medium)
@@ -206,18 +192,23 @@ internal static class RepositorySupport
     extension(MediaRevision revision)
     {
         internal Failure? CheckValidity()
-        {
-            if (revision.ContentLength < 0)
-                return Failure.Conflict;
-            if (string.IsNullOrWhiteSpace(revision.ContentType))
-                return Failure.Conflict;
-            if (revision.ContentType.Length > RepositoryConstants.MEDIA_CTYPE_MAXLEN)
-                return Failure.TooLong;
-            if (string.IsNullOrWhiteSpace(revision.Location))
-                return Failure.Conflict;
-            if (revision.Location.Length > RepositoryConstants.MEDIA_LOCATION_MAXLEN)
-                return Failure.TooLong;
-            return null;
-        }
+            => ValidateMediaFields(revision.ContentLength, revision.ContentType, revision.Location);
+    }
+
+    private static Failure? ValidateMediaFields(long size, string contentType, string location)
+    {
+        if (size < 0)
+            return Failure.Conflict;
+        if (size > int.MaxValue)
+            return Failure.TooLong;
+        if (string.IsNullOrWhiteSpace(contentType))
+            return Failure.Conflict;
+        if (contentType.Length > RepositoryConstants.MEDIA_CTYPE_MAXLEN)
+            return Failure.TooLong;
+        if (string.IsNullOrWhiteSpace(location))
+            return Failure.Conflict;
+        if (location.Length > RepositoryConstants.MEDIA_LOCATION_MAXLEN)
+            return Failure.TooLong;
+        return null;
     }
 }

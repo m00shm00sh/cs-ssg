@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Security.Claims;
 
 using CsSsg.Src.Auth;
@@ -44,6 +45,16 @@ internal static class RepositorySupport
     internal static bool IsAdminRole(Role role)
         => role.Item1 == RoleNamespace.Special
            && role.Item2 is RepositoryConstants.TAG_ADMIN_CONTENT or RepositoryConstants.TAG_ADMIN_USERS;
+
+    internal static bool HasSpecialRole(ClaimsPrincipal user, string tag)
+        => user.GetRoles(RoleNamespace.Special).Contains(tag);
+
+    internal static int GetSpecialRoleValue(ClaimsPrincipal user, string prefix)
+    {
+        var value = user.GetRoles(RoleNamespace.Special)
+            .FirstOrDefault(role => role.StartsWith(prefix))?[prefix.Length..];
+        return value != null ? int.Parse(value, CultureInfo.InvariantCulture) : 50 * (1024 * 1024);
+    }
 
     internal static UserEntry _toUserEntry(Src.Db.User user)
         => new()
