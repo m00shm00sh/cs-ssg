@@ -160,30 +160,20 @@ internal partial class RoutingImpl
             FailureExtensions.AsResult);
     }
 
-    private async Task<IResult> ChangeTagsForNameAsync(
+    private Task<IResult> ChangeTagsForNameAsync(
         string name, IManageCommand.SetTags tagsCommand, ClaimsPrincipal auth, HttpContext ctx,
         AppDbContext repo, CancellationToken token)
+        => ManageCommandResults.ExecuteNoContentAsync(auth, ctx,
+            (uid, cToken) => DoSubmitChangeTagsForNameAsync(name, uid, tagsCommand, cToken, repo, token));
+
+    private Task<IResult> ChangeAuthorForNameAsync(
+        string name, IManageCommand.SetAuthor authorCommand, ClaimsPrincipal auth, HttpContext ctx,
+        AppDbContext repo, CancellationToken token)
     {
-        var uid = auth.RequireUid();
-        var cToken = ctx.RequireConcurrencyToken();
-        var result = await DoSubmitChangeTagsForNameAsync(name, uid, tagsCommand, cToken,
-            repo, token);
-        return result.Match(FailureExtensions.AsResult,
-            Results.NoContent);
-    } 
-    
-    private async Task<IResult> ChangeAuthorForNameAsync(
-        string name, IManageCommand.SetAuthor authorCommand, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo, 
-        CancellationToken token)
-    {
-        var uid = auth.RequireUid();
-        var cToken = ctx.RequireConcurrencyToken();
         var isPublic = ctx.TryGetTags()?.Contains(RepositoryConstants.TAG_PUBLIC) ?? false;
-        var result = await DoSubmitSetAuthorForNameAsync(name, uid, isPublic, authorCommand, cToken,
-            repo, token);
-        return result.Match(_ => Results.NoContent(),
-            FailureExtensions.AsResult);
-    } 
+        return ManageCommandResults.ExecuteNoContentAsync(auth, ctx,
+            (uid, cToken) => DoSubmitSetAuthorForNameAsync(name, uid, isPublic, authorCommand, cToken, repo, token));
+    }
     
     private async Task<IResult> DeleteBlogEntryAsync(
         string name, ClaimsPrincipal auth, HttpContext ctx, AppDbContext repo,
