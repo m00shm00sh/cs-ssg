@@ -15,7 +15,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Slug, "posts_slug_key").IsUnique();
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
             entity.Property(e => e.CreatedAt)
@@ -68,7 +68,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.PostId, "post_revisions_pid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
             entity.Property(e => e.Contents).HasColumnName("contents");
@@ -112,7 +112,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Tag, "post_rolegroup_tag");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("now()")
@@ -143,7 +143,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.PostId, "post_tag_history_postid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
             entity.Property(e => e.CreatedAt)
@@ -178,7 +178,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.Hist, "post_tag_history_item_hist");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.Hist).HasColumnName("hist");
             entity.Property(e => e.Tag)

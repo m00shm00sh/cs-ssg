@@ -17,7 +17,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.PostId, "post_comments_pid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.AuthorId).HasColumnName("author_id");
             entity.Property(e => e.CreatedAt)
@@ -71,7 +71,7 @@ public partial class AppDbContext
             entity.HasIndex(e => e.CommentId, "post_comment_revisions_cid");
 
             entity.Property(e => e.Id)
-                .HasDefaultValueSql("gen_random_uuid()")
+                .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");
             entity.Property(e => e.CommentId).HasColumnName("comment_id");
             entity.Property(e => e.Contents).HasColumnName("contents");
