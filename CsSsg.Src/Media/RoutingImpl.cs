@@ -412,6 +412,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
                     ContentAccessFilterConfig, "manager:chperm", name, token).AsTask(),
                 _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    IfModifiedSinceFilterConfig, "manager:chperm", name, token),
                 _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
                 ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                     ContentAccessFilterConfig, "manager:chperm", token));
@@ -448,6 +450,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             RoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger,
                 "manager:chauthor", name, uid, isPublic);
             await Task.WhenAll(
+                IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                    IfModifiedSinceFilterConfig, "manager:chauthor", name, token),
                 _cache.RemoveByTagAsync(
                 [
                     ..CacheHelpers.ListingTags(uid, true),
@@ -596,7 +600,9 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             _cache.RemoveAsync(CacheHelpers.LocationKey(name, 0), token: token).AsTask(),
             // also drop every revision-specific location entry for this slug
             _cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token).AsTask(),
-            _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask());
+            _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
+            IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                IfModifiedSinceFilterConfig, "content:clear", name, token));
     }
 
     internal static (string, string) SplitFilenameComponents(string filename)
