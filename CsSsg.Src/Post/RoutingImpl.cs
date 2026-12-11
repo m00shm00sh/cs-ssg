@@ -141,6 +141,9 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         if (failCode != default)
             return failCode;
         await _clearCacheEntriesAsync(insertedName, token);
+        if (!insertedName.DidDuplicateResolution)
+            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
+                ContentAccessFilterConfig, "insert", insertedName.InsertedName, token);
         // we don't invalidate the listing caches because the insert won't cause the cached snapshot to become invalid
         // (unlike temporal or permissions update)
         return insertedName.InsertedName;
@@ -460,16 +463,13 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     private async Task _clearCacheEntriesAsync(InsertResult result, CancellationToken token,
         bool clearRevisions = false)
     {
-        var (name, dup) = result;
+        var name = result.InsertedName;
         RoutingLogging.LogContentCacher_ClearForSlug(_logger, name);
         await Task.WhenAll(
             _cache.RemoveAsync(CacheHelpers.MarkdownContentsKey(name, 0), token: token).AsTask(),
             _cache.RemoveAsync(CacheHelpers.RevisionsKey(name), token: token).AsTask(),
             IfModifiedSinceFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache, IfModifiedSinceConfig,
                 "content:clear", name, token));
-        if (!dup)
-            await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
-                ContentAccessFilterConfig, "insert", name, token);
         if (clearRevisions)
             await _cache.RemoveByTagAsync(CacheHelpers.SlugTag(name), token: token);
     }
