@@ -34,6 +34,21 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status204NoContent)
             .AnnotateProducesFailure()
             .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapGet(USER_PREFIX, GetUserDetailsJsonAsync)
+            .UseJwtBearerAuthentication()
+            .Produces<UserDetails>()
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapGet(USER_PREFIX + "/{name}" + ROLES_SUFFIX, GetUserRolesJsonAsync)
+            .UseJwtBearerAuthentication()
+            .Produces<IReadOnlyCollection<RoleAssignment>>()
+            .AnnotateProducesFailure(badRequest: false)
+            .Produces(StatusCodes.Status401Unauthorized);
+        apiGroup.MapGet(USER_PREFIX + "/{name}" + ROLE_HISTORY_SUFFIX, GetUserRoleHistoryJsonAsync)
+            .UseJwtBearerAuthentication()
+            .Produces<IReadOnlyCollection<Post.TagRevision>>()
+            .AnnotateProducesFailure(badRequest: false)
+            .Produces(StatusCodes.Status401Unauthorized);
         apiGroup.MapPut(USER_PREFIX + "/{name}/roles", ReplaceUserRolesActionAsync)
             .UseJwtBearerAuthentication()
             .Produces(StatusCodes.Status204NoContent)
@@ -41,6 +56,26 @@ internal partial class RoutingImpl
             .AnnotateProducesFailure(badRequest: false)
             .Produces(StatusCodes.Status401Unauthorized);
     }
+
+    private async Task<IResult> GetUserDetailsJsonAsync(ClaimsPrincipal auth, AppDbContext dbRepo,
+        CancellationToken token)
+    {
+        var result = await DoGetUserDetailsAsync(auth, dbRepo, token);
+        return result.Result switch
+        {
+            Ok<UserEntry> ok => TypedResults.Ok(ok.Value.ToDetails()),
+            ForbidHttpResult forbid => forbid,
+            _ => throw new InvalidOperationException($"unexpected result type {result.Result.GetType()}")
+        };
+    }
+
+    private Task<Results<Ok<IReadOnlyCollection<RoleAssignment>>, NotFound>> GetUserRolesJsonAsync(
+        string name, ClaimsPrincipal auth, AppDbContext dbRepo, CancellationToken token)
+        => DoGetUserRolesAsync(auth, name, dbRepo, token);
+
+    private Task<IResult> GetUserRoleHistoryJsonAsync(string name, ClaimsPrincipal auth, AppDbContext dbRepo,
+        CancellationToken token)
+        => DoGetUserRoleHistoryAsync(auth, name, dbRepo, token);
 
     private async Task<IResult> PostUserLoginActionAsync(Request req, TokenService tokSvc, AppDbContext dbRepo,
         CancellationToken token)

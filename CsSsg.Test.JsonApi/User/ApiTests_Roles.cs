@@ -189,4 +189,55 @@ public partial class ApiTests
             new GetOptions { Bearer = reader.Bearer }, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task TestUserRoles_AllowsAnyAuthenticatedUser()
+    {
+        var viewer = _nextDetails();
+        var target = _nextDetails();
+        var viewerLogin = await _signupAsync(viewer);
+        _ = await _signupAsync(target);
+
+        var response = await _client.ApiGetWithOptionsAsync($"/user/{target.Email}/roles",
+            new GetOptions { Bearer = viewerLogin.Token }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var roles = await response.ReadAsJsonAsync<List<RoleAssignment>>(TestContext.Current.CancellationToken);
+        Assert.NotNull(roles);
+        Assert.Contains(new RoleAssignment("view", "public"), roles);
+    }
+
+    [Fact]
+    public async Task TestUserRoleHistory_AllowsSelfAndAdminButForbidsOtherUsers()
+    {
+        var admin = _nextDetails();
+        var target = _nextDetails();
+        var other = _nextDetails();
+        _ = await _signupAsync(admin);
+        _ = await _signupAsync(target);
+        var otherLogin = await _signupAsync(other);
+        await GrantRoleAsync(admin.Email, (RoleNamespace.Special, TAG_ADMIN_USERS));
+        var adminLogin = await _loginAsync(admin);
+
+        var response = await _client.ApiPutJsonWithBearerAsync($"/user/{target.Email}/roles",
+            adminLogin.Token, new[] { new RoleAssignment("view", "history") },
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        // the role change invalidated the target's previous token
+        var targetLogin = await _loginAsync(target);
+
+        response = await _client.ApiGetWithOptionsAsync($"/user/{target.Email}/roles/history",
+            new GetOptions { Bearer = targetLogin.Token }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var history = await response.ReadAsJsonAsync<List<TagRevision>>(TestContext.Current.CancellationToken);
+        Assert.NotNull(history);
+        Assert.Contains(history, revision => revision.Added.Contains("view:history"));
+
+        response = await _client.ApiGetWithOptionsAsync($"/user/{target.Email}/roles/history",
+            new GetOptions { Bearer = otherLogin.Token }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        response = await _client.ApiGetWithOptionsAsync($"/user/{target.Email}/roles/history",
+            new GetOptions { Bearer = adminLogin.Token }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
 }

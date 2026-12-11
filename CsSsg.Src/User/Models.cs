@@ -40,6 +40,26 @@ public readonly record struct UserEntry(string Email, DateTimeOffset CreatedAt, 
     List<Role> Roles);
 
 /// <summary>
+/// User details returned by the JSON API.
+/// </summary>
+/// <param name="Email">user email</param>
+/// <param name="CreatedAt">timestamp of user create</param>
+/// <param name="UpdatedAt">timestamp of user modify</param>
+/// <param name="Roles">user's current roles</param>
+public readonly record struct UserDetails(string Email, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    IReadOnlyCollection<RoleAssignment> Roles);
+
+/// <summary>
+/// Maps <see cref="UserEntry"/> into the JSON-friendly <see cref="UserDetails"/> shape.
+/// </summary>
+internal static class UserEntryExtensions
+{
+    internal static UserDetails ToDetails(this UserEntry entry)
+        => new(entry.Email, entry.CreatedAt, entry.UpdatedAt,
+            entry.Roles.Select(RoleTokens.ToAssignment).ToList());
+}
+
+/// <summary>
 /// A role assignment accepted by the user role replacement API.
 /// </summary>
 /// <param name="Namespace">role namespace token (search, view, edit, special, edit-comment)</param>
