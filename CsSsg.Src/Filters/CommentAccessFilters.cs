@@ -125,12 +125,6 @@ internal static class CommentsAccessPermissionsLevelExtensions
 
         internal void SetCommentsAccessContext(CommentsAccessContext context)
             => ctx.Items[COMMENTS_ACCESS_CONTEXT_KEY] = context;
-
-        internal CommentAccessLevel GetCommentAccessLevel(Guid commentAuthorId, bool isRedacted)
-            => ctx.RequireCommentsAccessContext().GetAccessLevel(commentAuthorId, isRedacted);
-
-        internal bool CanReadCommentHistory(Guid commentAuthorId, bool isRedacted)
-            => ctx.RequireCommentsAccessContext().CanReadHistory(commentAuthorId, isRedacted);
     }
 
     /// <summary>

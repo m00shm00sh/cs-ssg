@@ -45,11 +45,6 @@ public interface IHasRevisionList
     int RevisionCount { get; init; }
 }
 
-public interface IHasRevisions
-{
-    IEnumerable<IRevision> Revisions { get; init; }
-}
-
 public interface IHasRevisionsWithAuthor
 {
     IEnumerable<IRevisionWithAuthor> Revisions { get; init; }
@@ -194,7 +189,7 @@ public record Comment(
     Guid AuthorId,
     int RevisionCount,
     IEnumerable<IRevision> Revisions
-) : CommentRequest(PostId, InReplyToId, AuthorId, LatestContents), IHasRevisions, IHasRevisionList
+) : CommentRequest(PostId, InReplyToId, AuthorId, LatestContents), IHasRevisionList
 {
     /// <summary>
     /// Whether the comment has been redacted. Redacted comments cannot be edited by anyone except a post
@@ -321,7 +316,8 @@ public interface IManageCommand
                     "public" => PostVisibility.Public,
                     _ => PostVisibility.Tags
                 };
-                IReadOnlyList<string> forbidTags = ["unlisted", "public"];
+                IReadOnlyList<string> forbidTags =
+                    [RepositoryConstants.TAG_UNLISTED, RepositoryConstants.TAG_PUBLIC];
                 var newTags = new PostTags(visibility, [])
                 {
                     Tags = ((string?)form["tags"])

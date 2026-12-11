@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using E = LanguageExt;
@@ -11,7 +10,6 @@ internal class Resolver
 {
     private readonly ILogger<Resolver> _logger;
     private readonly ImmutableArray<IStorageHandler> _storageHandlers;
-    private readonly FrozenDictionary<string, IStorageHandler> _storageHandlersByName;
 
     /// <summary>
     /// Whether at least one storage handler is registered.
@@ -31,19 +29,17 @@ internal class Resolver
             ResolverLogging.LogNoHandlersAvailable_AtConstruction(_logger);
         AssertAtMostOneDatabaseHandler();
         AssertUniquePrefixes();
-        _storageHandlersByName = _storageHandlers
-            .ToDictionary(h => h.StorageName)
-            .ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
     /// Asserts that at most one registered handler uses the shared database connection.
     /// </summary>
     /// <remarks>
-    /// <see cref="DeleteBlobsAsync"/> fans out to all matching handlers with <see cref="Task.WhenAll(IEnumerable{Task})"/>.
-    /// <see cref="StorageConnections"/> exposes a single <see cref="AppDbContext"/> (and therefore a single underlying
-    /// Npgsql connection), so two database-backed handlers running concurrently would corrupt each other's
-    /// reader/command state. Independent, non-database handlers may still run concurrently.
+    /// <see cref="DeleteBlobsAsync"/> fans out to all matching handlers with
+    /// <see cref="Task.WhenAll(IEnumerable{Task})"/>. <see cref="StorageConnections"/> exposes a single
+    /// <see cref="AppDbContext"/> (and therefore a single underlying Npgsql connection), so two database-backed
+    /// handlers running concurrently would corrupt each other's reader/command state. Independent, non-database
+    /// handlers may still run concurrently.
     /// </remarks>
     /// <exception cref="InvalidOperationException">when more than one handler uses the shared database</exception>
     private void AssertAtMostOneDatabaseHandler()
@@ -55,7 +51,8 @@ internal class Resolver
             throw LogMessageAndReturnException(
                 () => ResolverLogging.LogMultipleDatabaseHandlers_AtConstruction(_logger, databaseHandlers),
                 () => new InvalidOperationException(
-                    $"at most one storage handler may use the shared database connection, but {databaseHandlers} were registered"));
+                    "at most one storage handler may use the shared database connection, but "
+                    + $"{databaseHandlers} were registered"));
         }
     }
 
@@ -146,8 +143,8 @@ internal class Resolver
     }
 
     // NOTE: uris is IEnumerable not IAsyncEnumerable to force a prior command (like a DELETE RETURNING) to finish
-    public async Task<IEnumerable<(string, Failure)>> DeleteBlobsAsync(StorageConnections conns, IEnumerable<string> uris,
-        CancellationToken token)
+    public async Task<IEnumerable<(string, Failure)>> DeleteBlobsAsync(StorageConnections conns,
+        IEnumerable<string> uris, CancellationToken token)
     {
         if (_storageHandlers.Length == 0)
             return uris.Select(u => (u, Failure.NoHandler)).ToList();
@@ -192,14 +189,6 @@ internal class Resolver
         }
     }
 
-    public IAsyncEnumerable<string> ListBlobsForResolverAsync(StorageConnections conns, string resolver,
-        DateTime? createdBefore, CancellationToken token)
-        => _storageHandlersByName.TryGetValue(resolver, out var handler)
-            ? handler.ListBlobsAsync(conns, createdBefore, token)
-            : throw LogMessageAndReturnException(
-                () => ResolverLogging.LogCouldNotFindHandler_ForResolver(_logger, resolver),
-                () => new InvalidOperationException("couldn't find supported storage handler"));
-
     // fallback handler that should never match nor ever be invoked
     private class MissingStorageHandler : IStorageHandler
     {
@@ -208,7 +197,8 @@ internal class Resolver
         public bool CanHandleUri(string uri) => false;
         public bool CanStore(BlobStoreRequest request) => false;
 
-        public Task<E.Either<Failure, Stream>> FetchBlobByIdAsync(StorageConnections conns, string uri, CancellationToken token)
+        public Task<E.Either<Failure, Stream>> FetchBlobByIdAsync(StorageConnections conns, string uri,
+            CancellationToken token)
             => Task.FromResult<E.Either<Failure, Stream>>(Failure.NoHandler);
 
         public Task<E.Either<Failure, string>> InsertBlobAsync(StorageConnections conns, Guid saveName, Stream data,
@@ -251,9 +241,6 @@ internal static partial class ResolverLogging
 
     [LoggerMessage(LogLevel.Error, "no media storage handler found for uri {uri}")]
     internal static partial void LogCouldNotFindHandler_ForUri(ILogger<Resolver> logger, string uri);
-
-    [LoggerMessage(LogLevel.Error, "no media storage handler found for resolver {resolver}")]
-    internal static partial void LogCouldNotFindHandler_ForResolver(ILogger<Resolver> logger, string resolver);
 
     [LoggerMessage(LogLevel.Error, "invalid stream state: seekable={canSeek} pos={pos}")]
     internal static partial void LogInvalidStreamState(ILogger<Resolver> logger, bool canSeek, long pos);

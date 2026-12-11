@@ -141,22 +141,6 @@ internal static class RepositorySupport
         }
     }
 
-    private static async Task<Option<Failure>> PgExecAsync(
-        Func<NpgsqlCommand, CancellationToken, Task<Option<Failure>>> func, NpgsqlCommand cmd, CancellationToken token)
-    {
-        try
-        {
-            return await func(cmd, token);
-        }
-        catch (NpgsqlException e)
-        {
-            var asFailure = e.AsFailure();
-            if (asFailure != default)
-                return asFailure;
-            throw;
-        }
-    }
-
     extension(long l)
     {
         private int AssertLength()

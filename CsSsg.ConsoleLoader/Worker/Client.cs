@@ -127,18 +127,10 @@ internal partial class Client(ILoggerFactory loggerFactory, Request user, string
         }
     }
 
-    public async Task<TResponse?> GetJsonAsync<TResponse>(string url, CancellationToken token)
-        => (TResponse?)await _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
-            Method.Get, url, () => null, token);
-    
     public async Task<TResponse?> PostJsonAsync<TRequest, TResponse>(string url, TRequest body, CancellationToken token)
         => (TResponse?)await _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
             Method.Post, url, _jsonContentFactory(body), token);
 
-    public async Task<TResponse?> PutJsonAsync<TRequest, TResponse>(string url, TRequest body, CancellationToken token)
-        => (TResponse?)await _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
-            Method.Put, url, _jsonContentFactory(body), token);
-    
     public async Task PostJsonNoResponseAsync<TRequest>(string url, TRequest body, CancellationToken token)
         => await _tryRequestRetryingOnUnauthorizedAsync<Unused>(Method.Post, url, _jsonContentFactory(body), token);
 
@@ -148,16 +140,9 @@ internal partial class Client(ILoggerFactory loggerFactory, Request user, string
     private Func<HttpContent> _jsonContentFactory<TRequest>(TRequest body)
         => () => JsonContent.Create(body, mediaType: null, JSON_OPTIONS);
 
-    public async Task<TResponse?> PostFileAsync<TResponse>(string url, FileStream file, string filename, CancellationToken token)
+    public async Task<TResponse?> PostFileAsync<TResponse>(string url, FileStream file, string filename,
+        CancellationToken token)
         => (TResponse?)await _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
-            Method.Post, url, _fileContentFactory(file, filename), token);
-
-    public async Task<TResponse?> PutFileAsync<TResponse>(string url, FileStream file, CancellationToken token)
-        => (TResponse?)await _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
-            Method.Put, url, _fileContentFactory(file, filename: null), token);
-    
-    public async Task PostFileNoResponseAsync(string url, FileStream file, string filename, CancellationToken token)
-        => await _tryRequestRetryingOnUnauthorizedAsync<Unused>(
             Method.Post, url, _fileContentFactory(file, filename), token);
 
     public async Task PutFileNoResponseAsync(string url, FileStream file, CancellationToken token)
