@@ -162,6 +162,24 @@ internal static class SharedContent
     }
 
     /// <summary>
+    /// Locks a content row for update and verifies its permissions version.
+    /// </summary>
+    internal static async Task<TTable> RequireForUpdateAsync<TTable>(AppDbContext ctx, DbSet<TTable> table,
+        string slug, ConcurrencyToken cToken, CancellationToken token)
+        where TTable : class, IHasAuthorAndSlug, IHasPermissionsVersion
+    {
+        var row = await table
+            .Where(item => item.Slug == slug)
+            .ForUpdate()
+            .SingleOrDefaultAsync(token);
+        if (row is null)
+            throw new FailureException(Failure.NotFound);
+        if (row.PVer != cToken.Value)
+            throw new FailureException(Failure.Conflict);
+        return row;
+    }
+
+    /// <summary>
     /// Inserts a content row and reads back the slug after the conflict trigger resolves duplicates.
     /// </summary>
     internal static async Task<Option<Failure>> TryInsertWithSlugReadbackAsync<TTable>(AppDbContext ctx,

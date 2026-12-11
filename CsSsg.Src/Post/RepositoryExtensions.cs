@@ -367,14 +367,7 @@ internal static partial class RepositoryExtensions
             ConcurrencyToken cToken, CancellationToken token)
             => ctx.ExecuteFailableTransactionAsync(async _ =>
             {
-
-                var postRow = await ctx.Posts.Where(p => p.Slug == slug)
-                    .ForUpdate()
-                    .SingleOrDefaultAsync(token);
-                if (postRow is null)
-                    throw new FailureException(Failure.NotFound);
-                if (postRow.PVer != cToken.Value)
-                    throw new FailureException(Failure.Conflict);
+                var postRow = await SharedContent.RequireForUpdateAsync(ctx, ctx.Posts, slug, cToken, token);
 
                 var revRow = new PostRevision
                 {

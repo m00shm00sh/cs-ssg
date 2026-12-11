@@ -343,14 +343,7 @@ internal static partial class RepositoryExtensions
             {
                 // a retry must start from a clean tracker so the revision is inserted exactly once
                 ctx.ChangeTracker.Clear();
-                var row = await ctx.Media
-                    .Where(p => p.Slug == slug)
-                    .ForUpdate()
-                    .SingleOrDefaultAsync(token);
-                if (row == null)
-                    throw new FailureException(Failure.NotFound);
-                if (row.PVer != cToken.Value)
-                    throw new FailureException(Failure.Conflict);
+                var row = await SharedContent.RequireForUpdateAsync(ctx, ctx.Media, slug, cToken, token);
 
                 mediaId = row.Id;
                 revision.MediaId = row.Id;
