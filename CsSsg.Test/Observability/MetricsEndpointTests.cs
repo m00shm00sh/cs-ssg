@@ -18,6 +18,19 @@ public class MetricsEndpointTests
     }
 
     [Fact]
+    public async Task DevelopmentScrapeExposesHttpAndRuntimeMetrics()
+    {
+        await using var factory = Factory("Development", remoteIp: null, enabled: true);
+        using var client = factory.CreateClient();
+        await client.GetAsync("/does-not-exist", TestContext.Current.CancellationToken);
+
+        var body = await client.GetStringAsync("/metrics", TestContext.Current.CancellationToken);
+
+        Assert.Contains("http_server_request_duration_seconds", body);
+        Assert.Contains("dotnet_process_memory_working_set_bytes", body);
+    }
+
+    [Fact]
     public async Task ProductionIsDisabledByDefault()
     {
         await using var factory = Factory("Production", IPAddress.Parse("203.0.113.10"), enabled: null);

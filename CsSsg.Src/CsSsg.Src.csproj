@@ -35,6 +35,7 @@
         <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.21.0-beta.1" />
         <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
         <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+        <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
         <PackageReference Include="RazorSlices" Version="0.12.2" />
         <PackageReference Include="Soenneker.Hashing.Argon2" Version="4.0.882" />
         <!-- 11.x depends on Microsoft.OpenApi 3.x, which conflicts with the
