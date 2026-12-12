@@ -6,11 +6,13 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.RateLimiting;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Program;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.Slices.User;
 using CsSsg.Src.Slices.ViewModels.User;
@@ -25,38 +27,49 @@ internal partial class RoutingImpl
 {
     private void AddUserHtmlRoutes(WebApplication app, EnvironmentFeature envGate)
     {
-        app.MapGet(LOGIN_ENDPOINT, GetUserLoginPageAsync(envGate.Query(EnvironmentFeature.Dev)));
+        app.MapGet(LOGIN_ENDPOINT, GetUserLoginPageAsync(envGate.Query(EnvironmentFeature.Dev)))
+            .RequireRateLimiting(RateLimitBuckets.LoginSignup);
 
-        app.MapPost(LOGIN_ACTION, PostUserLoginHtmlActionAsync);
+        app.MapPost(LOGIN_ACTION, PostUserLoginHtmlActionAsync)
+            .RequireRateLimiting(RateLimitBuckets.LoginSignup);
 
         envGate.Gate(EnvironmentFeature.Dev, () =>
         {
-            app.MapPost(SIGNUP_ACTION, PostUserSignupHtmlActionAsync);
+            app.MapPost(SIGNUP_ACTION, PostUserSignupHtmlActionAsync)
+                .RequireRateLimiting(RateLimitBuckets.LoginSignup);
         });
 
         app.MapGet(USER_PREFIX, GetUserHomePageAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.OtherUserActions);
 
         app.MapPost(SIGNOUT_ACTION, SignoutUserActionAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.UserSelfWrites);
 
         app.MapGet(UPDATE_ENDPOINT, GetUserModifyPageAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.OtherUserActions);
 
         app.MapGet(DETAILS_ROLES_ENDPOINT, GetUserRolesPageAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.ViewRoles);
 
         app.MapGet(DETAILS_ROLE_HISTORY_ENDPOINT, GetUserRoleHistoryPageAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.AdminRoleActions);
 
         app.MapPost(UPDATE_ACTION, PostUserModifyActionAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.UserSelfWrites);
 
         app.MapPost(DELETE_ACTION, PostDeleteUserActionAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.UserSelfWrites);
 
         app.MapPost(ROLES_ACTION, PostReplaceUserRolesActionAsync)
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.AdminRoleActions);
     }
 
     private static Func<HttpContext, IAntiforgery, RazorSlice<LoginSignupForm>>

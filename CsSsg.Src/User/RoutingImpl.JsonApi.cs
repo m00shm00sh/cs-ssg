@@ -1,11 +1,13 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.RateLimiting;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Program;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
@@ -20,37 +22,44 @@ internal partial class RoutingImpl
     {
         var apiGroup = app.MapGroup(apiPrefix);
         apiGroup.MapPost(LOGIN_ENDPOINT, PostUserLoginActionAsync)
+            .RequireRateLimiting(RateLimitBuckets.LoginSignup)
             .Produces<LoginResponse>()
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status403Forbidden);
         envGate.Gate(EnvironmentFeature.Dev, () =>
         {
             apiGroup.MapPost(SIGNUP_ENDPOINT, PostUserSignupActionAsync)
+                .RequireRateLimiting(RateLimitBuckets.LoginSignup)
                 .Produces<LoginResponse>()
                 .Produces(StatusCodes.Status400BadRequest);
         });
         apiGroup.MapDelete(USER_PREFIX + "/{name}", DeleteUserActionAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.UserSelfWrites)
             .Produces(StatusCodes.Status204NoContent)
             .AnnotateProducesFailure()
             .Produces(StatusCodes.Status401Unauthorized);
         apiGroup.MapGet(USER_PREFIX, GetUserDetailsJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.OtherUserActions)
             .Produces<UserDetails>()
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status401Unauthorized);
         apiGroup.MapGet(USER_PREFIX + "/{name}" + ROLES_SUFFIX, GetUserRolesJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.ViewRoles)
             .Produces<IReadOnlyCollection<RoleAssignment>>()
             .AnnotateProducesFailure(badRequest: false)
             .Produces(StatusCodes.Status401Unauthorized);
         apiGroup.MapGet(USER_PREFIX + "/{name}" + ROLE_HISTORY_SUFFIX, GetUserRoleHistoryJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.AdminRoleActions)
             .Produces<IReadOnlyCollection<Post.TagRevision>>()
             .AnnotateProducesFailure(badRequest: false)
             .Produces(StatusCodes.Status401Unauthorized);
         apiGroup.MapPut(USER_PREFIX + "/{name}/roles", ReplaceUserRolesActionAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.AdminRoleActions)
             .Produces(StatusCodes.Status204NoContent)
             .Produces(StatusCodes.Status400BadRequest)
             .AnnotateProducesFailure(badRequest: false)

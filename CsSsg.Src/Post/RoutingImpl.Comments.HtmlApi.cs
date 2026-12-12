@@ -3,12 +3,14 @@ using LanguageExt;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Blog;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.Slices.Post;
 using CsSsg.Src.Slices.ViewModels.Post;
@@ -22,6 +24,7 @@ internal partial class RoutingImpl
     {
         app.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENTS_SUFFIX, PostCommentCreationHtmlAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
 
@@ -29,42 +32,49 @@ internal partial class RoutingImpl
                 GetCommentRevisionsHtmlAsync)
             .UseCookieAuthentication()
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitBuckets.ViewCommentHistory)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
 
         app.MapGet(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_EDIT_SUFFIX,
                 GetCommentEditorHtmlAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_EDIT_SUFFIX,
                 PostCommentEditorHtmlAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
 
         app.MapGet(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REPLY_SUFFIX,
                 GetCommentReplyHtmlAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REPLY_SUFFIX,
                 PostCommentReplyHtmlAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REDACT_SUFFIX,
                 PostCommentRedactHtmlAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_DELETE_SUFFIX,
                 PostCommentDeleteHtmlAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter();
     }

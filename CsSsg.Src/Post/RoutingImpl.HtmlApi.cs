@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RazorSlices;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -13,6 +14,7 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.Slices.Post;
 using CsSsg.Src.Slices.ViewModels.Post;
@@ -50,11 +52,13 @@ internal partial class RoutingImpl
                     })
             )
             .UseCookieAuthentication()
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(RateLimitBuckets.ViewPosts);
 
         app.MapGet(BLOG_PREFIX + NAME_SLUG, GetBlogEntryHtmlForNameAsync)
             .UseCookieAuthentication()
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitBuckets.ViewPosts)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
             .AddIfModifiedSinceFilter(variesByAuthentication: true);
@@ -63,53 +67,64 @@ internal partial class RoutingImpl
 
         app.MapGet(BLOG_PREFIX + NAME_SLUG + EDIT_SUFFIX, GetBlogEntryEditorForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
             .AddContentAccessPermissionsFilter()
             .AddWritePermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + EDIT_SUFFIX, PostBlogEntryEditorForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
             .AddContentAccessPermissionsFilter()
             .AddWritePermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG, SubmitBlogEntryEditFormForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
             .AddContentAccessPermissionsFilter()
             .AddWritePermissionsFilter();
 
         app.MapGet(BLOG_PREFIX + NEW_SLUG, GetBlogEntryCreatorAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
             .AddWritePermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NEW_SLUG, PostBlogEntryCreatorAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
             .AddWritePermissionsFilter();
 
         app.MapPost(BLOG_PREFIX, SubmitBlogEntryCreationFormAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
             .AddWritePermissionsFilter();
 
         app.MapGet(BLOG_PREFIX + NAME_SLUG + MANAGE_SUFFIX, GetManagePageForNameAsync)
             .UseCookieAuthentication()
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitBuckets.ViewPostHistory)
             .AddContentAccessPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_RENAME_SUFFIX, SubmitRenameForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_TAGS_SUFFIX, SubmitChangeTagsForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_AUTHOR_SUFFIX, SubmitChangeAuthorForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
 
         app.MapPost(BLOG_PREFIX + NAME_SLUG + SUBMIT_DELETE_SUFFIX, SubmitDeleteForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
 

@@ -17,6 +17,33 @@
 - `./inspect-code.sh` (after a build/test) runs ReSharper InspectCode and writes SARIF and
   text reports to `artifacts/inspectcode/`; only ERROR-level findings fail the run
 
+## Rate limiting:
+- Enabled by default; disable with `RateLimiting:Enabled=false` (environment form: `RateLimiting__Enabled=false`).
+- Each endpoint selects a named bucket. Authenticated requests are limited per user; anonymous requests are
+  limited per remote IP. Every bucket also has an overall per-instance cap.
+- `admin-users` gets the elevated limit for user/role buckets; `admin-content` gets it for content buckets.
+- Normal role reads use `view-roles`; role updates and role history share the administrative `admin-role-actions`
+  bucket. Post writes are split into `post-content-writes` and `post-metadata-writes`, mirroring the media
+  upload/metadata split.
+- Login/signup is limited per-IP and globally, but not per account. Distributed attempts can still target one
+  account, while users behind a shared NAT share one IP budget. If credential stuffing matters, add per-account
+  failed-login backoff/lockout (or MFA/device checks), keep the counters shared across instances, and make any
+  lockout temporary and observable so it does not become an account-lockout DoS.
+- Defaults live in `CsSsg.Src/RateLimiting/RateLimitOptions.cs` and can be overridden per bucket, for example:
+  ```json
+  "RateLimiting": {
+    "Enabled": true,
+    "Buckets": {
+      "view-posts": { "PermitLimit": 600, "AdminPermitLimit": 2400, "GlobalPermitLimit": 12000 },
+      "login-signup": { "PermitLimit": 5, "GlobalPermitLimit": 120 }
+    }
+  }
+  ```
+- Limits are in-memory per app instance. If the app runs on multiple instances, the effective limit is the
+  configured limit multiplied by the instance count; use a gateway or a shared counter store for a single
+  cluster-wide limit. Anonymous IP partitioning also requires the real client IP to reach the app (configure
+  forwarded headers at the reverse proxy if applicable).
+
 ## TODO:
 - implement non-static functionality for static content (media, styling, etc)
 - document the rest+json api
