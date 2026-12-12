@@ -7,6 +7,7 @@ using Npgsql;
 using NpgsqlTypes;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.Post;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
@@ -140,6 +141,53 @@ internal static class RepositoryExtensions
                 .Include(u => u.Tags)
                 .FirstOrDefaultAsync(u => u.Id == userId, token);
             return row is null ? Option<UserEntry>.None : Option<UserEntry>.Some(_toUserEntry(row));
+        }
+
+        /// <summary>
+        /// Fetches the role revision history of a user, newest first.
+        /// </summary>
+        /// <param name="userId">user id whose history will be fetched</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>
+        ///     the user's role revisions, or <see cref="Failure.NotFound"/> if the user does not exist
+        /// </returns>
+        public async Task<Either<Failure, IReadOnlyCollection<TagRevision>>> GetRoleHistoryForUserAsync(
+            Guid userId, CancellationToken token)
+        {
+            var row = await ctx.Users.AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new
+                {
+                    Histories = u.RoleHistories
+                        .OrderByDescending(h => h.RevisionNumber)
+                        .Select(h => new
+                        {
+                            Number = h.RevisionNumber,
+                            // the initial revision is system-authored
+                            AuthorHandle = h.Author != null ? h.Author.Email : null!,
+                            h.CreatedAt,
+                            Deleted = h.Items
+                                .Where(i => i.Type == TagHistoryItemType.Del)
+                                .Select(i => new { i.Namespace, i.Tag })
+                                .ToList(),
+                            Added = h.Items
+                                .Where(i => i.Type == TagHistoryItemType.Add)
+                                .Select(i => new { i.Namespace, i.Tag })
+                                .ToList()
+                        })
+                        .ToList()
+                })
+                .SingleOrDefaultAsync(token);
+            if (row is null)
+                return Failure.NotFound;
+
+            return row.Histories.Select(h => new TagRevision(
+                    h.Number,
+                    h.AuthorHandle,
+                    h.CreatedAt,
+                    h.Deleted.Select(i => RoleTokens.Format((i.Namespace, i.Tag))).ToList(),
+                    h.Added.Select(i => RoleTokens.Format((i.Namespace, i.Tag))).ToList()))
+                .ToList();
         }
 
         /// <summary>

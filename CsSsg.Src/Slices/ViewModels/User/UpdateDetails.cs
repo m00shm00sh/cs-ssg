@@ -10,5 +10,7 @@ public record UpdateDetails(AntiforgeryTokenSet Antiforgery,
     bool CanChangeRoles,
     string RoleDestination,
     string Roles,
-    string EditableRoles)
+    string EditableRoles,
+    string RolesLink,
+    string RoleHistoryLink)
     : Form(Destination, "Update Details", Antiforgery);

@@ -43,7 +43,8 @@
 
     <div>
         <h2>Roles</h2>
-        <div>@(Model.Roles)</div>
+        <div><a href="@(Model.RolesLink)">@(Model.Roles)</a></div>
+        <div><a href="@(Model.RoleHistoryLink)">Role history</a></div>
         @if (Model.CanChangeRoles)
         {
             <form action="@(Model.RoleDestination)" method="post">

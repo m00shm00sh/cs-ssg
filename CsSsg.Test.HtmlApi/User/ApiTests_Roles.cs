@@ -86,4 +86,70 @@ public partial class ApiTests
             new GetOptions { Cookie = readerSession }, token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task TestUserRolesPage_RequiresAuth()
+    {
+        var response = await _client.GetAsync("/user/details/roles",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TestUserRolesPage_AllowsAnyAuthenticatedUser()
+    {
+        var viewer = _nextDetails();
+        var target = _nextDetails();
+        _ = await _signupAndGetCookieAsync(viewer);
+        _ = await _signupAndGetCookieAsync(target);
+        var viewerCookie = await _loginAndGetCookieAsync(viewer);
+
+        var response = await _client.GetWithOptionsAsync(
+            "/user/details/roles?user=" + Uri.EscapeDataString(target.Email),
+            new GetOptions { Cookie = viewerCookie }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var contents = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(target.Email, contents);
+        Assert.Contains("view:public", contents);
+    }
+
+    [Fact]
+    public async Task TestUserRoleHistoryPage_AllowsSelfAndAdminButForbidsOtherUsers()
+    {
+        var admin = _nextDetails();
+        var target = _nextDetails();
+        var other = _nextDetails();
+        _ = await _signupAndGetCookieAsync(target);
+        _ = await _signupAndGetCookieAsync(other);
+        _ = await _signupAndGetCookieAsync(admin);
+        var otherCookie = await _loginAndGetCookieAsync(other);
+        await _grantRoleAsync(admin.Email, (RoleNamespace.Special, TAG_ADMIN_USERS));
+        var adminCookie = await _loginAndGetCookieAsync(admin);
+
+        var detailsUri = "/user/details?user=" + Uri.EscapeDataString(target.Email);
+        var response = await _client.PostProtectedFormAsync(detailsUri, "value=Change roles".AsFormSubmitSelector(),
+            new Dictionary<string, string>
+            {
+                ["old_email"] = target.Email,
+                ["roles"] = "view:history"
+            }, adminCookie, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        // the role change invalidated the target's previous cookie
+        var targetCookie = await _loginAndGetCookieAsync(target);
+
+        response = await _client.GetWithOptionsAsync("/user/details/roles/history",
+            new GetOptions { Cookie = targetCookie }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var contents = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("view:history", contents);
+
+        var targetHistoryUri = "/user/details/roles/history?user=" + Uri.EscapeDataString(target.Email);
+        response = await _client.GetWithOptionsAsync(targetHistoryUri,
+            new GetOptions { Cookie = otherCookie }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        response = await _client.GetWithOptionsAsync(targetHistoryUri,
+            new GetOptions { Cookie = adminCookie }, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 }

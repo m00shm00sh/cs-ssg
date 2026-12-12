@@ -223,4 +223,29 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 #endregion
+#region User details
+    [Fact]
+    public async Task TestUserDetails_ReturnsCurrentUser()
+    {
+        var user = _nextDetails();
+        var login = await _signupAsync(user);
+
+        var response = await _client.ApiGetWithOptionsAsync("/user",
+            new GetOptions { Bearer = login.Token }, token: TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var body = await response.ReadAsJsonAsync<UserDetails>(TestContext.Current.CancellationToken);
+        Assert.Equal(user.Email, body.Email);
+        Assert.Contains(new RoleAssignment("view", "public"), body.Roles);
+        Assert.InRange(Math.Abs((body.CreatedAt.DateTime - DateTime.UtcNow).TotalHours), 0, 1);
+        Assert.True(body.UpdatedAt >= body.CreatedAt);
+    }
+
+    [Fact]
+    public async Task TestUserDetails_RequiresAuthentication()
+    {
+        var response = await _client.ApiGetWithOptionsAsync("/user", new GetOptions(),
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+#endregion
 }

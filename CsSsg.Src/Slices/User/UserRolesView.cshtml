@@ -1,0 +1,27 @@
+@inherits RazorSlice<UserRolesPage>
+@implements IUsesLayout<_Layout, Layout>
+
+<article class="hcenter">
+    <h1>Roles for @Model.TargetEmail</h1>
+    <ul>
+        @foreach (var role in Model.Roles)
+        {
+            <li>@role</li>
+        }
+    </ul>
+    <div class="flex-row hcenter">
+        @if (Model.DetailsLink is not null)
+        {
+            <a href="@Model.DetailsLink">User details</a>
+        }
+        @if (Model.RoleHistoryLink is not null)
+        {
+            <a href="@Model.RoleHistoryLink">Role history</a>
+        }
+    </div>
+</article>
+
+@functions
+{
+    public Layout LayoutModel => new() { Title = "User roles" };
+}
