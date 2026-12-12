@@ -54,9 +54,12 @@ public readonly record struct UserDetails(string Email, DateTimeOffset CreatedAt
 /// </summary>
 internal static class UserEntryExtensions
 {
-    internal static UserDetails ToDetails(this UserEntry entry)
-        => new(entry.Email, entry.CreatedAt, entry.UpdatedAt,
-            entry.Roles.Select(RoleTokens.ToAssignment).ToList());
+    extension(UserEntry entry)
+    {
+        internal UserDetails ToDetails()
+            => new(entry.Email, entry.CreatedAt, entry.UpdatedAt,
+                entry.Roles.Select(RoleTokens.ToAssignment).ToList());
+    }
 }
 
 /// <summary>
