@@ -1,5 +1,6 @@
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 
 namespace CsSsg.Src.Observability;
 
@@ -31,6 +32,10 @@ internal static class ObservabilityExtensions
                             options.Environment ?? builder.Environment.EnvironmentName
                     }));
 
+            otel.WithTracing(tracing => tracing
+                .AddSource(AppTelemetry.SourceName)
+                .AddAspNetCoreInstrumentation());
+
             if (options.Prometheus.Enabled)
             {
                 otel.WithMetrics(metrics => metrics
@@ -47,7 +52,11 @@ internal static class ObservabilityExtensions
         /// </summary>
         internal void UseAppObservability()
         {
-            _ = app.Services.GetRequiredService<ObservabilityOptions>();
+            var options = app.Services.GetRequiredService<ObservabilityOptions>();
+            if (!options.Enabled)
+                return;
+
+            app.UseMiddleware<TraceContextMiddleware>();
         }
     }
 }

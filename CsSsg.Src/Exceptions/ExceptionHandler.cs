@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Microsoft.AspNetCore.Diagnostics;
 
 namespace CsSsg.Src.Exceptions;
@@ -6,7 +8,9 @@ internal class ExceptionHandler(ILogger<ExceptionHandler> logger) : IExceptionHa
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken token)
     {
-        logger.LogError("An exception occurred: <{excType}> {excMsg}", exception.GetType(), exception.Message);
+        var traceId = Activity.Current?.TraceId.ToHexString();
+        logger.LogError("An exception occurred: trace_id={traceId} <{excType}> {excMsg}", traceId,
+            exception.GetType(), exception.Message);
         
         var status = 500;
         var message = "Server error";
