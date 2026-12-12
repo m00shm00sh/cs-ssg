@@ -59,7 +59,7 @@ public partial class ApiTests
         MediaRouting = mediaRouting.Shared;
         MediaRoutingNoStorage = mediaRouting.NoStorage;
         PostRouting = new CsSsg.Test.Post.PostRouting(_loggerFactory, _cache).Shared;
-        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory).Shared;
     }
 
     private static int _nextFileId => Interlocked.Increment(ref _fileCounter);

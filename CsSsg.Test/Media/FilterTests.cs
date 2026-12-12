@@ -54,7 +54,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
         MediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory, _cache).Shared;
-        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory).Shared;
     }
 
     private static int _nextFileId => Interlocked.Increment(ref _fileCounter);

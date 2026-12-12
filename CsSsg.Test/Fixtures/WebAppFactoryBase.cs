@@ -36,7 +36,10 @@ internal abstract class WebAppFactoryBase(
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DbUrl"] = dbFixture.ConnectionString,
-                ["Features"] = FeatureFlags
+                ["Features"] = FeatureFlags,
+                // Existing integration tests exercise many requests through one test host; dedicated rate-limit
+                // tests enable the middleware explicitly.
+                ["RateLimiting:Enabled"] = "false"
             });
             ConfigureHost(configuration);
         });

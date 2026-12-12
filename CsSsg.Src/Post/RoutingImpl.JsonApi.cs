@@ -7,6 +7,7 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Post;
@@ -23,11 +24,13 @@ internal partial class RoutingImpl
                     TryExtractUidFromOptionalClaimsThenInvokeGetAllAvailableBlogEntriesThenTransformResultAsync(
                         (listing, _) => listing.ToList()))
                 .UseJwtBearerAuthentication()
-                .AllowAnonymous();
+                .AllowAnonymous()
+                .RequireRateLimiting(RateLimitBuckets.ViewPosts);
             
             apiGroup.MapGet(BLOG_PREFIX + NAME_SLUG, GetBlogEntryContentsForNameAsync)
                 .UseJwtBearerAuthentication()
                 .AllowAnonymous()
+                .RequireRateLimiting(RateLimitBuckets.ViewPosts)
                 .AddContentAccessPermissionsFilter()
                 .AddCommentsAccessPermissionsFilter()
                 .AddIfModifiedSinceFilter()
@@ -36,6 +39,7 @@ internal partial class RoutingImpl
 
             apiGroup.MapPut(BLOG_PREFIX + NAME_SLUG, SubmitBlogEntryEditForNameAsync)
                 .UseJwtBearerAuthentication()
+                .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWritePermissionsFilter()
                 .Produces(StatusCodes.Status204NoContent)
@@ -46,6 +50,7 @@ internal partial class RoutingImpl
 
             apiGroup.MapPost(BLOG_PREFIX, SubmitBlogEntryCreationAsync)
                 .UseJwtBearerAuthentication()
+                .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
                 .AddWritePermissionsFilter()
                 .Produces<string>(StatusCodes.Status201Created)
                 .AnnotateProducesFailure()
@@ -54,11 +59,13 @@ internal partial class RoutingImpl
             apiGroup.MapGet(BLOG_PREFIX + NAME_SLUG + STATS_SUFFIX, GetStatsForNameAsync)
                 .UseJwtBearerAuthentication()
                 .AllowAnonymous()
+                .RequireRateLimiting(RateLimitBuckets.ViewPostHistory)
                 .AddContentAccessPermissionsFilter()
                 .AnnotateProducesFailure(badRequest: false);
 
             apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + RENAME_SUFFIX, RenameBlogEntryAsync)
                 .UseJwtBearerAuthentication()
+                .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()
                 .Produces(StatusCodes.Status204NoContent)
@@ -67,6 +74,7 @@ internal partial class RoutingImpl
 
             apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + TAGS_SUFFIX, ChangeTagsForNameAsync)
                 .UseJwtBearerAuthentication()
+                .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()
                 .Produces(StatusCodes.Status204NoContent)
@@ -75,6 +83,7 @@ internal partial class RoutingImpl
 
             apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + CHANGE_AUTHOR_SUFFIX, ChangeAuthorForNameAsync)
                 .UseJwtBearerAuthentication()
+                .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()
                 .Produces(StatusCodes.Status204NoContent)
@@ -83,6 +92,7 @@ internal partial class RoutingImpl
             
             apiGroup.MapDelete(BLOG_PREFIX + NAME_SLUG, DeleteBlogEntryAsync)
                 .UseJwtBearerAuthentication()
+                .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()
                 .Produces(StatusCodes.Status204NoContent)

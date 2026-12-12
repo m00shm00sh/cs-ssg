@@ -1,10 +1,12 @@
 using CsSsg.Src.Auth;
 using KotlinScopeFunctions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.User;
 using static CsSsg.Src.User.RoutingExtensions;
@@ -34,7 +36,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
         PostRouting = new CsSsg.Test.Post.PostRouting(_loggerFactory, _cache).Shared;
-        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory).Shared;
     }
     
     private Request _nextDetails()
@@ -165,6 +167,113 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         var (loginResult, _) = await UserRouting.DoPostUserLoginActionAsync(
             dbContext, user with { Password = "test04b" }, TestContext.Current.CancellationToken);
         Assert.NotNull(loginResult as ForbidHttpResult);
+    }
+
+    [Fact]
+    public async Task TestUserLogin_LocksOutAfterFailureLimit()
+    {
+        await using var dbContext = _contextFactory();
+        var user = _nextDetails();
+        var (signupResult, _) = await UserRouting.DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(signupResult as RedirectHttpResult);
+
+        for (var i = 0; i < 5; i++)
+        {
+            var (failed, _) = await UserRouting.DoPostUserLoginActionAsync(dbContext,
+                user with { Password = "wrong" }, TestContext.Current.CancellationToken);
+            Assert.NotNull(failed as ForbidHttpResult);
+        }
+
+        var (locked, _) = await UserRouting.DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        var http = new DefaultHttpContext();
+        await locked.ExecuteAsync(http);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, http.Response.StatusCode);
+        Assert.NotNull(http.Response.Headers.RetryAfter);
+    }
+
+    [Fact]
+    public async Task TestUserLogin_SuccessfulLoginClearsFailureCounter()
+    {
+        var options = new RateLimitOptions();
+        options.LoginEmail.FailureLimit = 2;
+        var routing = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory, options).Shared;
+        await using var dbContext = _contextFactory();
+        var user = _nextDetails();
+        var (signupResult, _) = await routing.DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(signupResult as RedirectHttpResult);
+
+        var (failed, _) = await routing.DoPostUserLoginActionAsync(dbContext,
+            user with { Password = "wrong" }, TestContext.Current.CancellationToken);
+        Assert.NotNull(failed as ForbidHttpResult);
+
+        var (firstSuccess, _) = await routing.DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(firstSuccess as RedirectHttpResult);
+
+        var (secondFailure, _) = await routing.DoPostUserLoginActionAsync(dbContext,
+            user with { Password = "wrong" }, TestContext.Current.CancellationToken);
+        Assert.NotNull(secondFailure as ForbidHttpResult);
+
+        var (secondSuccess, _) = await routing.DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(secondSuccess as RedirectHttpResult);
+    }
+
+    [Fact]
+    public async Task TestUserLogin_LockoutExpires()
+    {
+        var options = new RateLimitOptions();
+        options.LoginEmail.FailureLimit = 1;
+        options.LoginEmail.FailureWindowSeconds = 1;
+        var routing = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory, options).Shared;
+        await using var dbContext = _contextFactory();
+        var user = _nextDetails();
+        var (signupResult, _) = await routing.DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(signupResult as RedirectHttpResult);
+
+        var (failed, _) = await routing.DoPostUserLoginActionAsync(dbContext,
+            user with { Password = "wrong" }, TestContext.Current.CancellationToken);
+        Assert.NotNull(failed as ForbidHttpResult);
+
+        var (locked, _) = await routing.DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        var lockedHttp = new DefaultHttpContext();
+        await locked.ExecuteAsync(lockedHttp);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, lockedHttp.Response.StatusCode);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(1200), TestContext.Current.CancellationToken);
+
+        var (afterExpiry, _) = await routing.DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(afterExpiry as RedirectHttpResult);
+    }
+
+    [Fact]
+    public async Task TestUserLogin_LockoutNormalizesEmail()
+    {
+        var options = new RateLimitOptions();
+        options.LoginEmail.FailureLimit = 1;
+        var routing = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory, options).Shared;
+        await using var dbContext = _contextFactory();
+        var user = _nextDetails();
+        var (signupResult, _) = await routing.DoPostUserSignupActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(signupResult as RedirectHttpResult);
+
+        var variant = user with { Email = " " + user.Email.ToUpperInvariant() + " ", Password = "wrong" };
+        var (failed, _) = await routing.DoPostUserLoginActionAsync(dbContext, variant,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(failed as ForbidHttpResult);
+
+        var (locked, _) = await routing.DoPostUserLoginActionAsync(dbContext, user,
+            TestContext.Current.CancellationToken);
+        var http = new DefaultHttpContext();
+        await locked.ExecuteAsync(http);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, http.Response.StatusCode);
     }
 #endregion
 #region user details

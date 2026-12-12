@@ -12,6 +12,7 @@ using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
 using CsSsg.Src.Post;
+using CsSsg.Src.RateLimiting;
 using static CsSsg.Src.Post.RepositorySupport;
 using CsSsg.Src.SharedTypes;
 using CsSsg.Src.Slices.Media;
@@ -52,54 +53,65 @@ internal partial class RoutingImpl
                         return TypedResults.RazorSlice<MediaListingView, MediaListing>(listingViewModel);
                     }
                 ))
-            .UseCookieAuthentication();
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.ViewMedia);
 
         app.MapGet(MEDIA_PREFIX + NAME_SLUG, InvokeDoGetMediaAsync)
             .UseCookieAuthentication()
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitBuckets.ViewMediaObjects)
             .AddContentAccessPermissionsFilter()
             .AddIfModifiedSinceFilter();
 
         app.MapGet(MEDIA_PREFIX + NAME_SLUG + EDIT_SUFFIX, GetMediaUpdaterForName)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWritePermissionsFilter();
 
         app.MapPost(MEDIA_PREFIX + NAME_SLUG, SubmitMediaUpdateFormForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaUploads)
             .AddContentAccessPermissionsFilter()
             .AddWritePermissionsFilter();
 
         app.MapGet(MEDIA_PREFIX + NEW_SLUG, GetMediaCreator)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddWritePermissionsFilter();
 
         app.MapPost(MEDIA_PREFIX, SubmitMediaCreationFormAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaUploads)
             .AddWritePermissionsFilter();
 
         app.MapGet(MEDIA_PREFIX + NAME_SLUG + MANAGE_SUFFIX, GetManagePageForNameAsync)
             .UseCookieAuthentication()
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitBuckets.ViewMediaHistory)
             .AddContentAccessPermissionsFilter();
 
         app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_RENAME_SUFFIX, SubmitRenameForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
 
         app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_TAGS_SUFFIX, SubmitChangeTagsForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
 
         app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_AUTHOR_SUFFIX, SubmitChangeAuthorForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
 
         app.MapPost(MEDIA_PREFIX + NAME_SLUG + SUBMIT_DELETE_SUFFIX, SubmitDeleteForNameAsync)
             .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter();
     }

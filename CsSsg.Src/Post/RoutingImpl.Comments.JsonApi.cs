@@ -4,6 +4,7 @@ using ZiggyCreatures.Caching.Fusion;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Post;
@@ -15,6 +16,7 @@ internal partial class RoutingImpl
     {
         apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENTS_SUFFIX, CreateCommentJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
             .Produces<Guid>(StatusCodes.Status201Created)
@@ -24,6 +26,7 @@ internal partial class RoutingImpl
         apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REPLY_SUFFIX,
                 ReplyCommentJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
             .Produces<Guid>(StatusCodes.Status201Created)
@@ -32,6 +35,7 @@ internal partial class RoutingImpl
 
         apiGroup.MapPut(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX, EditCommentJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
             .Produces(StatusCodes.Status204NoContent)
@@ -42,6 +46,7 @@ internal partial class RoutingImpl
                 GetCommentRevisionsJsonAsync)
             .UseJwtBearerAuthentication()
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitBuckets.ViewCommentHistory)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
             .Produces<IEnumerable<CommentRevision>>()
@@ -50,6 +55,7 @@ internal partial class RoutingImpl
         apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REDACT_SUFFIX,
                 RedactCommentJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
             .Produces(StatusCodes.Status204NoContent)
@@ -58,6 +64,7 @@ internal partial class RoutingImpl
 
         apiGroup.MapDelete(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX, DeleteCommentJsonAsync)
             .UseJwtBearerAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
             .Produces(StatusCodes.Status204NoContent)

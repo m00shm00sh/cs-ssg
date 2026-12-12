@@ -42,7 +42,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
         PostRouting = new CsSsg.Test.Post.PostRouting(_loggerFactory, _cache).Shared;
-        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory).Shared;
     }
     
     private static int _nextPostId => Interlocked.Increment(ref _postCounter);

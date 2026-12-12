@@ -10,6 +10,7 @@ using CsSsg.Src.Exceptions;
 using CsSsg.Src.Media;
 using CsSsg.Src.Post;
 using CsSsg.Src.Program;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.Static;
 using CsSsg.Src.User;
 
@@ -49,6 +50,7 @@ flags.Gate(Features.HtmlApi, () =>
     builder.ConfigureCookies();
 });
 builder.Services.AddAuthorization();
+builder.AddAppRateLimiting();
 builder.Services.AddSingleton<IPasswordHasher, Argon2IdPasswordHasher>();
 builder.Services.AddSingleton<PasswordHasherRegistry>();
 builder.Services.AddExceptionHandler<ExceptionHandler>();
@@ -92,6 +94,7 @@ envGate.Gate(EnvironmentFeature.Dev, () =>
     app.UseSwaggerUI();
 });
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 flags.Gate(Features.HtmlApi, () =>
 {
@@ -104,5 +107,6 @@ var cache = app.Services.GetRequiredService<IFusionCache>();
 var loggerFactory = app.Services.GetRequiredService<ILoggerFactory>();
 app.AddBlogRoutes(flags, loggerFactory, cache, API_PREFIX);
 app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolver>(), cache, API_PREFIX);
-app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), cache, API_PREFIX);
+app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), cache,
+    loggerFactory, app.Services.GetRequiredService<ILoginAttemptLimiter>(), API_PREFIX);
 app.Run();
