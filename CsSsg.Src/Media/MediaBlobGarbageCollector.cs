@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.Observability;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.Media;
@@ -79,12 +80,14 @@ internal sealed class MediaBlobGarbageCollector(
 
     private async Task SweepAsync(CancellationToken token)
     {
+        using var operation = RepositoryOperation.Start("repo.media.gc.sweep", "delete");
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var conns = new StorageConnections(db);
         var cutoff = DateTime.UtcNow - _options.GracePeriod;
 
         var deleted = await CleanAsync(resolver, conns, cutoff, _options.BatchSize, logger, token);
+        operation.SetResult("success");
         if (deleted > 0)
             MediaBlobGcLogging.LogSwept(logger, deleted);
     }
