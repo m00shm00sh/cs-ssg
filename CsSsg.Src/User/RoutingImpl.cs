@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using CsSsg.Src.Auth;
 using LanguageExt;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -6,6 +7,7 @@ using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.Program;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
@@ -13,12 +15,13 @@ using static RepositorySupport;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCache cache,
-    ILoggerFactory loggerFactory)
+    ILoggerFactory loggerFactory, ILoginAttemptLimiter loginAttemptLimiter)
 {
     private static readonly UserClaims EmptyClaims = new(Guid.Empty, []);
 
     private readonly IFusionCache _cache = cache;
     private readonly ILogger _logger = loggerFactory.CreateLogger("CsSsg.Src.User.Routing");
+    private readonly ILoginAttemptLimiter _loginAttemptLimiter = loginAttemptLimiter;
 
     internal void AddUserRoutes(WebApplication app, Features flags, EnvironmentFeature envGate, string apiPrefix)
     {
@@ -39,17 +42,28 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
             return (TypedResults.BadRequest(), EmptyClaims);
         }
 
-        return (await dbRepo.LoginUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
-            uc =>
-            {
-                UserRoutingLogging.LogLoginSuccess(_logger, req.Email, uc.Id);
-                return (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc);
-            },
-            failure =>
-            {
-                UserRoutingLogging.LogLoginFailure(_logger, req.Email, failure);
-                return (TypedResults.Forbid(), EmptyClaims);
-            });
+        if (await _loginAttemptLimiter.GetLockoutRemainingAsync(req.Email, token) is { } lockoutRemaining)
+        {
+            UserRoutingLogging.LogLoginLockedOut(_logger, req.Email,
+                (long)Math.Ceiling(lockoutRemaining.TotalSeconds));
+            return (new LoginLockoutResult(lockoutRemaining), EmptyClaims);
+        }
+
+        var loginResult = await dbRepo.LoginUserAsync(req, passwordSvc, token);
+        if (loginResult.IsRight)
+        {
+            var uc = loginResult.Match(user => user,
+                _ => throw new InvalidOperationException("unexpected left state"));
+            await _loginAttemptLimiter.ClearAsync(req.Email, token);
+            UserRoutingLogging.LogLoginSuccess(_logger, req.Email, uc.Id);
+            return (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc);
+        }
+
+        var failure = loginResult.Match(_ => throw new InvalidOperationException("unexpected right state"),
+            reason => reason);
+        await _loginAttemptLimiter.RecordFailureAsync(req.Email, token);
+        UserRoutingLogging.LogLoginFailure(_logger, req.Email, failure);
+        return (TypedResults.Forbid(), EmptyClaims);
     }
 
     /// <summary>
@@ -106,6 +120,18 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
     }
 }
 
+internal sealed class LoginLockoutResult(TimeSpan retryAfter) : IResult
+{
+    public Task ExecuteAsync(HttpContext httpContext)
+    {
+        httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        httpContext.Response.Headers.RetryAfter =
+            ((long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        httpContext.Response.ContentType = "text/plain; charset=utf-8";
+        return httpContext.Response.WriteAsync("Too many login attempts. Please try again later.");
+    }
+}
+
 internal static partial class UserRoutingLogging
 {
     [LoggerMessage(LogLevel.Information, "login: attempt email={email}")]
@@ -119,6 +145,10 @@ internal static partial class UserRoutingLogging
 
     [LoggerMessage(LogLevel.Information, "login: invalid request email={email}")]
     internal static partial void LogLoginInvalidRequest(ILogger logger, string email);
+
+    [LoggerMessage(LogLevel.Warning,
+        "login: lockout active email={email} retry_after_seconds={retryAfterSeconds}")]
+    internal static partial void LogLoginLockedOut(ILogger logger, string email, long retryAfterSeconds);
 
     [LoggerMessage(LogLevel.Information, "signup: attempt email={email}")]
     internal static partial void LogSignupAttempt(ILogger logger, string email);

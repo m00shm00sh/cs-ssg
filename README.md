@@ -25,12 +25,14 @@
 - Normal role reads use `view-roles`; role updates and role history share the administrative `admin-role-actions`
   bucket. Post writes are split into `post-content-writes` and `post-metadata-writes`, mirroring the media
   upload/metadata split.
-- Login/signup is limited per-IP and globally, but not per account. Distributed attempts can still target one
-  account, while users behind a shared NAT share one IP budget. If credential stuffing matters, add per-account
-  failed-login backoff/lockout (or MFA/device checks), keep the counters shared across instances, and make any
-  lockout temporary and observable so it does not become an account-lockout DoS. Prefer an admission check keyed
-  by a normalized email hash before the password verification/DB lookup, incrementing on failure and resetting on
-  success; a UUID-keyed check only happens after the lookup and cannot protect that work.
+- Login/signup is limited per-IP and globally. Login also has a per-email failed-attempt lockout keyed by a
+  normalized email hash before the password verification/DB lookup; it increments on failure and clears on
+  success. The lockout window is a per-cache-insert TTL, so it expires automatically and retries cannot extend
+  it. Configure it with `RateLimiting:LoginEmail` (`FailureLimit`, `FailureWindowSeconds`). The singleton
+  `ILoginAttemptLimiter` is the swap point: the current `FusionCacheLoginAttemptLimiter` can be replaced later by
+  a Redis implementation using atomic `INCR`/`EXPIRE` without changing the login routing. Distributed attempts
+  against one account are still only fully covered when FusionCache's L2 is configured; with memory-only cache
+  the counters are per instance. Users behind a shared NAT share the per-IP budget.
 - Defaults live in `CsSsg.Src/RateLimiting/RateLimitOptions.cs` and can be overridden per bucket, for example:
   ```json
   "RateLimiting": {

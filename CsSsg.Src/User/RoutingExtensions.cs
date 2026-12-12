@@ -7,6 +7,7 @@ using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.Program;
+using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
 
 namespace CsSsg.Src.User;
@@ -17,9 +18,9 @@ internal static class RoutingExtensions
     {
         public void AddUserRoutes(Features featureFlags, EnvironmentFeature envFlags,
             PasswordHasherRegistry passwordSvc, IFusionCache cache, ILoggerFactory loggerFactory,
-            string apiPrefix)
+            ILoginAttemptLimiter loginAttemptLimiter, string apiPrefix)
         {
-            var impl = new RoutingImpl(passwordSvc, cache, loggerFactory);
+            var impl = new RoutingImpl(passwordSvc, cache, loggerFactory, loginAttemptLimiter);
             impl.AddUserRoutes(app, featureFlags, envFlags, apiPrefix);
         }
     }

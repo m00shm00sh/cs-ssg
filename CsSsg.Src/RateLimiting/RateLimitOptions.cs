@@ -14,6 +14,12 @@ public sealed class RateLimitOptions
     public bool Enabled { get; set; } = true;
 
     /// <summary>
+    /// Per-email failed-login lockout settings. These entries are stored in the application cache and expire
+    /// automatically after the configured window.
+    /// </summary>
+    public LoginEmailLimitOptions LoginEmail { get; set; } = new();
+
+    /// <summary>
     /// Limits for requests that do not resolve to an endpoint (unknown paths and other probes).
     /// </summary>
     public BucketLimitOptions Unmatched { get; set; } = new()
@@ -49,6 +55,7 @@ public sealed class RateLimitOptions
             configuration.GetSection($"{SectionName}:Buckets:{bucket}").Bind(bucketOptions);
         }
 
+        configuration.GetSection($"{SectionName}:LoginEmail").Bind(options.LoginEmail);
         configuration.GetSection($"{SectionName}:Unmatched").Bind(options.Unmatched);
         return options;
     }
@@ -168,6 +175,28 @@ public sealed class RateLimitOptions
             WindowSeconds = 60
         }
     };
+}
+
+/// <summary>
+/// Per-email failed-login lockout settings.
+/// </summary>
+public sealed class LoginEmailLimitOptions
+{
+    /// <summary>
+    /// Whether failed-login lockout is enforced. Defaults to enabled.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Number of failed attempts within the window that triggers the lockout.
+    /// </summary>
+    public int FailureLimit { get; set; } = 5;
+
+    /// <summary>
+    /// Fixed window for counting failures. The cache entry expires after this window, so the lockout does not
+    /// need a separate cleanup path.
+    /// </summary>
+    public int FailureWindowSeconds { get; set; } = 900;
 }
 
 /// <summary>

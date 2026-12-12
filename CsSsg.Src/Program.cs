@@ -108,5 +108,5 @@ var loggerFactory = app.Services.GetRequiredService<ILoggerFactory>();
 app.AddBlogRoutes(flags, loggerFactory, cache, API_PREFIX);
 app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolver>(), cache, API_PREFIX);
 app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), cache,
-    loggerFactory, API_PREFIX);
+    loggerFactory, app.Services.GetRequiredService<ILoginAttemptLimiter>(), API_PREFIX);
 app.Run();

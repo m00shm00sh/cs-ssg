@@ -22,6 +22,7 @@ internal static class RateLimitingExtensions
         {
             var rateOptions = RateLimitOptions.Load(builder.Configuration);
             builder.Services.AddSingleton(rateOptions);
+            builder.Services.AddSingleton<ILoginAttemptLimiter, FusionCacheLoginAttemptLimiter>();
 
             builder.Services.AddRateLimiter(options =>
             {

@@ -18,7 +18,8 @@ public class RateLimitPolicyTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["RateLimiting:Enabled"] = "false",
-                ["RateLimiting:Buckets:view-posts:PermitLimit"] = "7"
+                ["RateLimiting:Buckets:view-posts:PermitLimit"] = "7",
+                ["RateLimiting:LoginEmail:FailureLimit"] = "3"
             })
             .Build();
 
@@ -29,6 +30,8 @@ public class RateLimitPolicyTests
         Assert.Equal(1200, options.For(RateLimitBuckets.ViewPosts).AdminPermitLimit);
         Assert.Equal(60, options.For(RateLimitBuckets.LoginSignup).WindowSeconds);
         Assert.Equal(60, options.Unmatched.PermitLimit);
+        Assert.Equal(3, options.LoginEmail.FailureLimit);
+        Assert.Equal(900, options.LoginEmail.FailureWindowSeconds);
     }
 
     [Theory]
