@@ -17,6 +17,7 @@ internal static class ObservabilityExtensions
             builder.Services.AddSingleton(options);
             builder.Services.AddMetrics();
             builder.Services.AddSingleton<AppMetrics>();
+            builder.Services.AddSingleton<PrometheusAccessPolicy>();
 
             if (!options.Enabled)
                 return;
@@ -57,6 +58,12 @@ internal static class ObservabilityExtensions
                 return;
 
             app.UseMiddleware<TraceContextMiddleware>();
+
+            if (options.Prometheus.Enabled)
+            {
+                app.UseMiddleware<PrometheusAccessMiddleware>();
+                app.MapPrometheusScrapingEndpoint(options.Prometheus.Path);
+            }
         }
     }
 }
