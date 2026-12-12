@@ -41,16 +41,19 @@ internal static class PostgresSupportExtensions
         }
     }
 
+    extension(DbContextOptionsBuilder b)
+    {
+        internal DbContextOptionsBuilder ApplyOptions()
+        {
+            b.UseLocking();
+            return b;
+        }
+    }
+
     internal static void OptionsBuilder(NpgsqlDbContextOptionsBuilder b)
     {
         b.MapEnum<RoleNamespace>("role_namespace");
         b.MapEnum<TagHistoryItemType>("tag_history_item_type");
         b.MapEnum<InflightBlobState>("inflight_blob_state");
-    }
-
-    internal static DbContextOptionsBuilder ApplyOptions(this DbContextOptionsBuilder b)
-    {
-        b.UseLocking();
-        return b;
     }
 }
