@@ -8,6 +8,7 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Media;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Post;
 using CsSsg.Src.Program;
 using CsSsg.Src.RateLimiting;
@@ -50,6 +51,7 @@ flags.Gate(Features.HtmlApi, () =>
     builder.ConfigureCookies();
 });
 builder.Services.AddAuthorization();
+builder.AddAppObservability();
 builder.AddAppRateLimiting();
 builder.Services.AddSingleton<IPasswordHasher, Argon2IdPasswordHasher>();
 builder.Services.AddSingleton<PasswordHasherRegistry>();
@@ -87,6 +89,7 @@ envGate.Gate(EnvironmentFeature.Dev, () =>
 });
 
 var app = builder.Build();
+app.UseAppObservability();
 envGate.Gate(EnvironmentFeature.Dev, () =>
 {
     app.MapOpenApi();
