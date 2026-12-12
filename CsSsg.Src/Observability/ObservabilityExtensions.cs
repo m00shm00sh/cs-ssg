@@ -22,6 +22,8 @@ internal static class ObservabilityExtensions
             if (!options.Enabled)
                 return;
 
+            builder.Services.AddSingleton<EfDiagnosticObserver>();
+
             var otel = builder.Services.AddOpenTelemetry()
                 .ConfigureResource(resource => resource
                     .AddService(
@@ -65,6 +67,7 @@ internal static class ObservabilityExtensions
             if (!options.Enabled)
                 return;
 
+            _ = app.Services.GetRequiredService<EfDiagnosticObserver>();
             app.UseMiddleware<TraceContextMiddleware>();
 
             if (options.Prometheus.Enabled)

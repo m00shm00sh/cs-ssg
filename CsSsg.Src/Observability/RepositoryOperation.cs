@@ -55,6 +55,15 @@ internal sealed class RepositoryOperation : IDisposable
 
         RepositoryOperationState.Current.Value = _parent;
 
+        if (_state.CommandCount > 0)
+        {
+            _state.Activity?.SetTag("ef.command.count", _state.CommandCount);
+            _state.Activity?.SetTag("ef.exec.duration_ms", _state.ExecDurationMs);
+        }
+
+        if (_state.CompileDurationMs is { } compileDuration)
+            _state.Activity?.SetTag("ef.compile.duration_ms", compileDuration);
+
         var result = _state.Result ?? "error";
         _state.Activity?.SetTag("csssg.result", result);
         if (result == "error")
@@ -80,4 +89,12 @@ internal sealed class RepositoryOperationState(Activity? activity)
     internal Activity? Activity { get; } = activity;
 
     internal string? Result { get; set; }
+
+    internal long? CompileStartedTimestamp { get; set; }
+
+    internal double? CompileDurationMs { get; set; }
+
+    internal double ExecDurationMs { get; set; }
+
+    internal int CommandCount { get; set; }
 }
