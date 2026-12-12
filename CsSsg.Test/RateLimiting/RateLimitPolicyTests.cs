@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.RateLimiting;
@@ -96,7 +97,11 @@ public class RateLimitPolicyTests
         return partition.Factory(partition.PartitionKey);
     }
 
-    private static DefaultHttpContext ContextFor(ClaimsPrincipal user) => new() { User = user };
+    private static DefaultHttpContext ContextFor(ClaimsPrincipal user) => new()
+    {
+        User = user,
+        RequestServices = new ServiceCollection().BuildServiceProvider()
+    };
 
     private static ClaimsPrincipal UserWithRoles(bool isAdminContent)
     {

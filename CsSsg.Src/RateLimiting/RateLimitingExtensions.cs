@@ -1,10 +1,6 @@
 using System.Globalization;
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
-
-using CsSsg.Src.Auth;
-using CsSsg.Src.User;
 
 namespace CsSsg.Src.RateLimiting;
 
@@ -23,6 +19,8 @@ internal static class RateLimitingExtensions
             var rateOptions = RateLimitOptions.Load(builder.Configuration);
             builder.Services.AddSingleton(rateOptions);
             builder.Services.AddSingleton<ILoginAttemptLimiter, FusionCacheLoginAttemptLimiter>();
+            builder.Services.AddSingleton<IRateLimitSubjectResolver, DefaultRateLimitSubjectResolver>();
+            builder.Services.AddSingleton<IRateLimitLimitOverrides, NoopRateLimitLimitOverrides>();
 
             builder.Services.AddRateLimiter(options =>
             {
@@ -75,8 +73,9 @@ internal static class RateLimitingExtensions
                 if (http.GetEndpoint() is not null)
                     return RateLimitPartition.GetNoLimiter<string>("no-bucket");
 
+                var subject = GetSubjectResolver(http).Resolve(http, RateLimitBuckets.Unmatched);
                 return CreateFixedWindowPartition(
-                    $"unmatched:{GetClientKey(http, isAdmin: false)}",
+                    $"unmatched:{subject.PartitionKey}",
                     rateOptions.Unmatched.PermitLimit,
                     rateOptions.Unmatched.WindowSeconds);
             }
@@ -94,15 +93,16 @@ internal static class RateLimitingExtensions
         if (!rateOptions.Enabled)
             return RateLimitPartition.GetNoLimiter<string>($"disabled:{bucket}");
 
-        var options = rateOptions.For(bucket);
-        var isAdmin = IsAdmin(http.User, RateLimitBuckets.AdminRoleFor(bucket));
+        var subject = GetSubjectResolver(http).Resolve(http, bucket);
+        var options = GetLimitOverrides(http).Resolve(bucket, subject) ?? rateOptions.For(bucket);
+        var isAdmin = subject.Tier is RateLimitTier.AdminUsers or RateLimitTier.AdminContent;
         var permitLimit = isAdmin && options.AdminPermitLimit > 0
             ? options.AdminPermitLimit
             : options.PermitLimit;
         if (permitLimit <= 0)
             return RateLimitPartition.GetNoLimiter<string>($"disabled:{bucket}");
 
-        return CreateFixedWindowPartition(GetClientKey(http, isAdmin), permitLimit, options.WindowSeconds);
+        return CreateFixedWindowPartition(subject.PartitionKey, permitLimit, options.WindowSeconds);
     }
 
     private static RateLimitPartition<string> CreateFixedWindowPartition(string partitionKey, int permitLimit,
@@ -119,16 +119,11 @@ internal static class RateLimitingExtensions
     private static string? GetBucket(HttpContext http)
         => http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
 
-    private static string GetClientKey(HttpContext http, bool isAdmin)
-        => http.User.TryGetUid() is { } uid
-            ? $"user:{uid:N}:{(isAdmin ? "admin" : "standard")}"
-            : $"ip:{http.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+    private static IRateLimitSubjectResolver GetSubjectResolver(HttpContext http)
+        => http.RequestServices.GetService<IRateLimitSubjectResolver>()
+           ?? DefaultRateLimitSubjectResolver.Instance;
 
-    private static bool IsAdmin(ClaimsPrincipal user, RateLimitBuckets.AdminRole role) => role switch
-    {
-        RateLimitBuckets.AdminRole.None => false,
-        RateLimitBuckets.AdminRole.AdminUsers => user.HasAdminUsersPermission(),
-        RateLimitBuckets.AdminRole.AdminContent => user.HasAdminContentPermission(),
-        _ => false
-    };
+    private static IRateLimitLimitOverrides GetLimitOverrides(HttpContext http)
+        => http.RequestServices.GetService<IRateLimitLimitOverrides>()
+           ?? NoopRateLimitLimitOverrides.Instance;
 }
