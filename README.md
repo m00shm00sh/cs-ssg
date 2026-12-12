@@ -48,6 +48,27 @@
   cluster-wide limit. Anonymous IP partitioning also requires the real client IP to reach the app (configure
   forwarded headers at the reverse proxy if applicable).
 
+## Observability:
+- `Observability:Enabled` (default `true`) toggles telemetry registration and the correlation middleware.
+- `/metrics` is enabled by default in Development. In other environments it is disabled unless
+  `Observability:Prometheus:Enabled=true` is set explicitly.
+- Production scraping requires an IP allowlist. Set `Observability:Prometheus:AllowedNetworks` to CIDR ranges
+  (IPv4 or IPv6) for cloud monitoring or other trusted scrapers. Requests outside the allowlist return an empty
+  `404`; an enabled endpoint with no allowlist fails closed. Example:
+  ```json
+  "Observability": {
+    "Prometheus": {
+      "Enabled": true,
+      "Path": "/metrics",
+      "AllowedNetworks": [ "10.0.0.0/8", "2001:db8::/32" ]
+    }
+  }
+  ```
+- `X-Forwarded-For` is not trusted by default. If the app is behind a reverse proxy, configure ASP.NET Core
+  forwarded headers with the known proxies/networks so the resolved client IP is checked against the allowlist.
+- Responses include `X-Trace-Id` and `X-Request-Id`; incoming W3C `traceparent` headers are honored. Set
+  `Observability:Tracing:TraceIdHeaderName` or `RequestIdHeaderName` to change the response headers.
+
 ## TODO:
 - implement non-static functionality for static content (media, styling, etc)
 - document the rest+json api
