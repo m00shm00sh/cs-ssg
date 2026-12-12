@@ -18,36 +18,37 @@ internal enum Failure
 
 internal static class FailureExtensions
 {
-    // Due to https://github.com/dotnet/roslyn/issues/81180 , extension(Failure) { internal ... } doesn't work in
-    // .NET < 10.0.200, which affects unit tests
-    ///<summary>
-    /// Converts a Failure code to a status-code-only IResult.
-    /// </summary>
-    /// <returns>
-    /// <list>
-    ///     <item>a <see cref="NotFound"/> for NotFound</item>
-    ///     <item>a <see cref="ForbidHttpResult"/> for NotPermitted</item>
-    ///     <item>a <see cref="BadRequest"/> for conflict or length result</item>
-    ///     <item>a 503 status result for a missing storage handler</item>
-    /// </list>
-    /// </returns>
-    /// <exception cref="ArgumentOutOfRangeException">when Failure value is unhandled</exception>
-    internal static IResult AsResult(this Failure f)
-        => f switch
-        {
-            Failure.NotFound =>
-                TypedResults.NotFound(),
-            Failure.NotPermitted =>
-                TypedResults.Forbid(),
-            Failure.Conflict =>
-                TypedResults.Conflict(),
-            Failure.TooLong =>
-                // a Results.UnprocessableEntity would also do here since it's a validation failure
-                TypedResults.BadRequest(),
-            Failure.NoHandler =>
-                TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable),
-            _ => throw new ArgumentOutOfRangeException(nameof(f), f, null)
-        };
+    extension(Failure f)
+    {
+        ///<summary>
+        /// Converts a Failure code to a status-code-only IResult.
+        /// </summary>
+        /// <returns>
+        /// <list>
+        ///     <item>a <see cref="NotFound"/> for NotFound</item>
+        ///     <item>a <see cref="ForbidHttpResult"/> for NotPermitted</item>
+        ///     <item>a <see cref="BadRequest"/> for conflict or length result</item>
+        ///     <item>a 503 status result for a missing storage handler</item>
+        /// </list>
+        /// </returns>
+        /// <exception cref="ArgumentOutOfRangeException">when Failure value is unhandled</exception>
+        internal IResult AsResult()
+            => f switch
+            {
+                Failure.NotFound =>
+                    TypedResults.NotFound(),
+                Failure.NotPermitted =>
+                    TypedResults.Forbid(),
+                Failure.Conflict =>
+                    TypedResults.Conflict(),
+                Failure.TooLong =>
+                    // a Results.UnprocessableEntity would also do here since it's a validation failure
+                    TypedResults.BadRequest(),
+                Failure.NoHandler =>
+                    TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable),
+                _ => throw new ArgumentOutOfRangeException(nameof(f), f, null)
+            };
+    }
 }
 
 internal static class FailureOpenapiHelpers
