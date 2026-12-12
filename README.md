@@ -28,7 +28,9 @@
 - Login/signup is limited per-IP and globally, but not per account. Distributed attempts can still target one
   account, while users behind a shared NAT share one IP budget. If credential stuffing matters, add per-account
   failed-login backoff/lockout (or MFA/device checks), keep the counters shared across instances, and make any
-  lockout temporary and observable so it does not become an account-lockout DoS.
+  lockout temporary and observable so it does not become an account-lockout DoS. Prefer an admission check keyed
+  by a normalized email hash before the password verification/DB lookup, incrementing on failure and resetting on
+  success; a UUID-keyed check only happens after the lookup and cannot protect that work.
 - Defaults live in `CsSsg.Src/RateLimiting/RateLimitOptions.cs` and can be overridden per bucket, for example:
   ```json
   "RateLimiting": {

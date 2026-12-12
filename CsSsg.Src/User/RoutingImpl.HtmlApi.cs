@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.RateLimiting;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
@@ -111,7 +110,7 @@ internal partial class RoutingImpl
         ClaimsPrincipal auth, AppDbContext dbRepo, CancellationToken token)
     {
         var uid = auth.RequireUid();
-        var entryResult = await DoGetUserModifyPageAsync(uid, dbRepo, token);
+        var entryResult = await DoGetUserModifyPageAsync(uid, dbRepo, token, _logger);
         if (entryResult.Result is ForbidHttpResult _403)
             return _403;
         var entry = ((Ok<UserEntry>)entryResult.Result).Value;
@@ -139,7 +138,7 @@ internal partial class RoutingImpl
         }
 
         var aft = af.GetAndStoreTokens(ctx);
-        var entryResult = await DoGetUserModifyPageAsync(targetUid, dbRepo, token);
+        var entryResult = await DoGetUserModifyPageAsync(targetUid, dbRepo, token, _logger);
         if (entryResult.Result is ForbidHttpResult _403)
             return _403;
         var entry = ((Ok<UserEntry>)entryResult.Result).Value;
@@ -166,14 +165,14 @@ internal partial class RoutingImpl
     private async Task<IResult> GetUserRolesPageAsync(ClaimsPrincipal auth, AppDbContext dbRepo,
         CancellationToken token, [FromQuery] string? user = null)
     {
-        var rolesResult = await DoGetUserRolesAsync(auth, user, dbRepo, token);
+        var rolesResult = await DoGetUserRolesAsync(auth, user, dbRepo, token, _logger);
         if (rolesResult.Result is not Ok<IReadOnlyCollection<RoleAssignment>> roles)
             return rolesResult.Result;
 
         var targetEmail = user;
         if (targetEmail is null)
         {
-            var detailsResult = await DoGetUserDetailsAsync(auth, dbRepo, token);
+            var detailsResult = await DoGetUserDetailsAsync(auth, dbRepo, token, _logger);
             if (detailsResult.Result is not Ok<UserEntry> details)
                 return detailsResult.Result;
             targetEmail = details.Value.Email;
@@ -191,14 +190,14 @@ internal partial class RoutingImpl
     private async Task<IResult> GetUserRoleHistoryPageAsync(ClaimsPrincipal auth, AppDbContext dbRepo,
         CancellationToken token, [FromQuery] string? user = null)
     {
-        var historyResult = await DoGetUserRoleHistoryAsync(auth, user, dbRepo, token);
+        var historyResult = await DoGetUserRoleHistoryAsync(auth, user, dbRepo, token, _logger);
         if (historyResult is not Ok<IReadOnlyCollection<Post.TagRevision>> history)
             return historyResult;
 
         var targetEmail = user;
         if (targetEmail is null)
         {
-            var detailsResult = await DoGetUserDetailsAsync(auth, dbRepo, token);
+            var detailsResult = await DoGetUserDetailsAsync(auth, dbRepo, token, _logger);
             if (detailsResult.Result is not Ok<UserEntry> details)
                 return detailsResult.Result;
             targetEmail = details.Value.Email;
@@ -236,7 +235,7 @@ internal partial class RoutingImpl
             () => false);
         var targetUid = (await dbRepo.FindUserByEmailAsync(toDelete, token))
             .Match(id => id, _ => Guid.Empty);
-        var result = await DoDeleteUserAsync(auth, toDelete, dbRepo, token);
+        var result = await DoDeleteUserAsync(auth, toDelete, dbRepo, token, _logger);
         if (result is NoContent && targetUid != Guid.Empty)
             await UserCacheInvalidation.InvalidateAllForUserAsync(_cache, targetUid, token);
         if (deletingSelf)
@@ -258,7 +257,7 @@ internal partial class RoutingImpl
             return TypedResults.BadRequest("missing target_email");
         return await ReplaceUserRoles.FromForm(form).MatchAsync(async command =>
         {
-            var result = await DoReplaceUserRolesAsync(auth, targetEmail, command.Roles, dbRepo, token);
+            var result = await DoReplaceUserRolesAsync(auth, targetEmail, command.Roles, dbRepo, token, _logger);
             if (result.IsNone)
                 await UserCacheInvalidation.InvalidateAllForEmailAsync(_cache, dbRepo, targetEmail, token);
             return result.Match(FailureExtensions.AsResult,
@@ -269,7 +268,8 @@ internal partial class RoutingImpl
     private async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>
     SignoutUserActionAsync(IAntiforgery af, HttpContext ctx, ClaimsPrincipal auth, CancellationToken token)
     {
-        auth.RequireUid();
+        var uid = auth.RequireUid();
+        UserRoutingLogging.LogSignout(_logger, uid);
         await ctx.SignOutAsync(CookiesConfigurer.Scheme);
         return TypedResults.Redirect("/");
     }

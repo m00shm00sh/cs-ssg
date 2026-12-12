@@ -34,7 +34,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
         PostRouting = new CsSsg.Test.Post.PostRouting(_loggerFactory, _cache).Shared;
-        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache).Shared;
+        UserRouting = new CsSsg.Test.User.UserRouting(_passwordSvc, _cache, _loggerFactory).Shared;
     }
     
     private Request _nextDetails()

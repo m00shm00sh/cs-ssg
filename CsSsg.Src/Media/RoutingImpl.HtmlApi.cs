@@ -4,7 +4,6 @@ using KotlinScopeFunctions;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 using RazorSlices;
 using ZiggyCreatures.Caching.Fusion;
 

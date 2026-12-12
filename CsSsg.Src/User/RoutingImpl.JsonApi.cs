@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.RateLimiting;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
@@ -69,7 +68,7 @@ internal partial class RoutingImpl
     private async Task<IResult> GetUserDetailsJsonAsync(ClaimsPrincipal auth, AppDbContext dbRepo,
         CancellationToken token)
     {
-        var result = await DoGetUserDetailsAsync(auth, dbRepo, token);
+        var result = await DoGetUserDetailsAsync(auth, dbRepo, token, _logger);
         return result.Result switch
         {
             Ok<UserEntry> ok => TypedResults.Ok(ok.Value.ToDetails()),
@@ -80,11 +79,11 @@ internal partial class RoutingImpl
 
     private Task<Results<Ok<IReadOnlyCollection<RoleAssignment>>, NotFound>> GetUserRolesJsonAsync(
         string name, ClaimsPrincipal auth, AppDbContext dbRepo, CancellationToken token)
-        => DoGetUserRolesAsync(auth, name, dbRepo, token);
+        => DoGetUserRolesAsync(auth, name, dbRepo, token, _logger);
 
     private Task<IResult> GetUserRoleHistoryJsonAsync(string name, ClaimsPrincipal auth, AppDbContext dbRepo,
         CancellationToken token)
-        => DoGetUserRoleHistoryAsync(auth, name, dbRepo, token);
+        => DoGetUserRoleHistoryAsync(auth, name, dbRepo, token, _logger);
 
     private async Task<IResult> PostUserLoginActionAsync(Request req, TokenService tokSvc, AppDbContext dbRepo,
         CancellationToken token)
@@ -113,7 +112,7 @@ internal partial class RoutingImpl
     {
         var targetUid = (await dbRepo.FindUserByEmailAsync(name, token))
             .Match(id => id, _ => Guid.Empty);
-        var result = await DoDeleteUserAsync(auth, name, dbRepo, token);
+        var result = await DoDeleteUserAsync(auth, name, dbRepo, token, _logger);
         if (result is NoContent && targetUid != Guid.Empty)
             await UserCacheInvalidation.InvalidateAllForUserAsync(_cache, targetUid, token);
         return result;
@@ -126,7 +125,7 @@ internal partial class RoutingImpl
     {
         return await ReplaceUserRoles.FromAssignments(roles).MatchAsync(async command =>
         {
-            var result = await DoReplaceUserRolesAsync(auth, name, command.Roles, dbRepo, token);
+            var result = await DoReplaceUserRolesAsync(auth, name, command.Roles, dbRepo, token, _logger);
             if (result.IsNone)
                 await UserCacheInvalidation.InvalidateAllForEmailAsync(_cache, dbRepo, name, token);
             return result.Match(FailureExtensions.AsResult, Results.NoContent);
