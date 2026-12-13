@@ -1,13 +1,20 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Media;
+using CsSsg.Src.Observability;
 using CsSsg.Src.SharedTypes;
 using MObject = CsSsg.Src.Media.Object;
 
 using CsSsg.Test.Post;
+using CsSsg.Test.SharedTypes;
+
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 
 namespace CsSsg.Test.Media;
 
@@ -70,6 +77,71 @@ public partial class ApiTests
             _logger, TestContext.Current.CancellationToken);
 
     private Resolver _resolver => _makeResolver();
+
+    [Fact]
+    public async Task TestGc_EmitsMetricsAndSpan()
+    {
+        await using var db = _contextFactory();
+        var now = DateTime.UtcNow;
+        var blob = await _insertBlobAsync(db, 9, 1);
+        var location = _blobLocation(blob);
+        await _registerInflightAsync(db, location, now - TimeSpan.FromHours(2), InflightBlobState.PendingWrite);
+
+        var metrics = TestMetrics.Create();
+        var measurements = new List<(string Instrument, double Value)>();
+        using var meterListener = new MeterListener
+        {
+            InstrumentPublished = (instrument, listener) =>
+            {
+                if (ReferenceEquals(instrument.Meter, metrics.Meter))
+                    listener.EnableMeasurementEvents(instrument);
+            }
+        };
+        meterListener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
+        {
+            lock (measurements)
+                measurements.Add((instrument.Name, value));
+        });
+        meterListener.Start();
+
+        var activities = new List<Activity>();
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == AppTelemetry.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                lock (activities)
+                    activities.Add(activity);
+            }
+        };
+        ActivitySource.AddActivityListener(activityListener);
+
+        var services = new ServiceCollection();
+        services.AddSingleton(_loggerFactory);
+        services.AddScoped(_ => _contextFactory());
+        await using var provider = services.BuildServiceProvider();
+        var options = Options.Create(new MediaBlobGcOptions
+        {
+            Enabled = true,
+            Interval = TimeSpan.FromHours(1),
+            GracePeriod = TimeSpan.FromHours(1),
+            BatchSize = 500
+        });
+        var collector = new MediaBlobGarbageCollector(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            _makeResolver(),
+            options,
+            _loggerFactory.CreateLogger<MediaBlobGarbageCollector>(),
+            metrics);
+
+        await collector.SweepAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains(measurements, m => m.Instrument == "csssg.media.gc.sweeps" && m.Value == 1);
+        Assert.Contains(measurements, m => m.Instrument == "csssg.media.gc.deleted_blobs" && m.Value >= 1);
+        Assert.Contains(activities, activity => activity.DisplayName == "media.gc.sweep");
+    }
 
     [Fact]
     public async Task TestGc_DeletesOldPendingWrites()
