@@ -2,7 +2,10 @@ using Microsoft.Extensions.Logging;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Media;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Program;
+
+using CsSsg.Test.SharedTypes;
 
 namespace CsSsg.Test.Media;
 
@@ -29,12 +32,14 @@ internal sealed class MediaRouting
 
     internal MediaRouting(ILoggerFactory loggerFactory, IFusionCache cache)
     {
+        var metrics = TestMetrics.Create();
         Shared = Build(Features.ParseFeatureFlagsString(Features.DbMediaStorage), [new DbStorageHandler()],
-            loggerFactory, cache);
-        NoStorage = Build(Features.ParseFeatureFlagsString(""), [], loggerFactory, cache);
+            loggerFactory, cache, metrics);
+        NoStorage = Build(Features.ParseFeatureFlagsString(""), [], loggerFactory, cache, metrics);
     }
 
     private static RoutingImpl Build(Features flags, IStorageHandler[] handlers,
-        ILoggerFactory loggerFactory, IFusionCache cache)
-        => new(flags, loggerFactory, new Resolver(handlers, loggerFactory.CreateLogger<Resolver>()), cache);
+        ILoggerFactory loggerFactory, IFusionCache cache, AppMetrics metrics)
+        => new(flags, loggerFactory, new Resolver(handlers, loggerFactory.CreateLogger<Resolver>()), cache,
+            metrics);
 }

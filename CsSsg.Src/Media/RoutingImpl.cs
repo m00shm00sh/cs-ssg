@@ -9,6 +9,7 @@ using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Filters;
+using CsSsg.Src.Observability;
 using static CsSsg.Src.Media.FilterConfigurationExtensions;
 using CsSsg.Src.Post;
 using static CsSsg.Src.Post.RepositoryExtensions;
@@ -20,11 +21,12 @@ using CsSsg.Src.User;
 namespace CsSsg.Src.Media;
 
 internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory, Resolver resolver,
-    IFusionCache cache)
+    IFusionCache cache, AppMetrics metrics)
 {
     private readonly ILogger<Routing> _logger = loggerFactory.CreateLogger<Routing>();
     private readonly Resolver _resolver = resolver;
     private readonly IFusionCache _cache = cache;
+    private readonly AppMetrics _metrics = metrics;
 
     internal void AddMediaRoutes(WebApplication app, string apiPrefix)
     {
@@ -113,6 +115,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     public async Task<Either<Failure, (Object, Stream)>> DoGetMediaForNameAsync(string slug, ConcurrencyToken cToken,
         StorageConnections conns, CancellationToken token, int revision = 0)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "read");
         var locationResult = await _cache.GetOrSetAsync<Either<Failure, Object>>(
             CacheHelpers.LocationKey(slug, revision), async (ctx, _) =>
             {
@@ -132,12 +135,13 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 var streamResult = await _resolver.FetchBlobAsync(conns, o.ContentLocation, token);
                 return streamResult.Case switch
                 {
-                    Stream s => (o, s),
-                    Failure f => f,
+                    Stream s => operation.Track(Either<Failure, (Object, Stream)>.Right((o, s))),
+                    Failure f => operation.Track(Either<Failure, (Object, Stream)>.Left(f)),
                     _ => throw new InvalidOperationException("unexpected state: streamResult == bottom")
                 };
             }
             case Failure f:
+                operation.SetResult(f);
                 return f;
             default:
                 throw new InvalidOperationException("unexpected state: locationResult == bottom");
@@ -330,14 +334,22 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, IManageCommand.PostTags tags, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "read");
         var xmeta = await _cache.GetOrSetAsync(CacheHelpers.RevisionsKey(name),
             _ => repo.GetMetadataForMediaAsync(name, token, expandRevisions: true),
             token: token);
         if (xmeta is null)
+        {
+            operation.SetResult(Failure.NotFound);
             return Failure.NotFound;
+        }
         var (meta, actualCToken) = xmeta.Value;
         if (actualCToken != cToken)
+        {
+            operation.SetResult(Failure.Conflict);
             return Failure.Conflict;
+        }
+        operation.SetResult("success");
         return new Stats
         {
             ContentType = meta.ContentType,
@@ -364,6 +376,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, Guid uid, IManageCommand.Rename renameCommand, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "rename");
         var newSlug = SlugifyFilename(renameCommand.RenameTo);
         ContentRoutingLogging.LogSubmitManage_RenameBySlug(_logger, name, uid, newSlug);
         var renameResult = await repo.RenameMediaSlugAsync(uid, name, newSlug, cToken, token);
@@ -376,7 +389,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                         ContentAccessFilterConfig, "manager:rename", token),
                     _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
                     _clearCacheEntriesAsync(new InsertResult(name, false), token));
-        return renameResult;
+        return operation.Track(renameResult);
     }
 
     /// <summary>
@@ -393,6 +406,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, Guid uid, IManageCommand.SetTags tagsCommand, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "tags");
         var newTags = tagsCommand.Tags;
         if (newTags.Visibility == IManageCommand.PostVisibility.Public)
             throw new ArgumentOutOfRangeException(nameof(tagsCommand), "invalid: media && visibility=public");
@@ -412,7 +426,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                     ContentAccessFilterConfig, "manager:chperm", token));
         }
-        return changeTagsResult;
+        return operation.Track(changeTagsResult);
     }
 
     /// <summary>
@@ -433,6 +447,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, Guid uid, bool isPublic, IManageCommand.SetAuthor authorCommand, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "author");
         var newAuthor = authorCommand.NewAuthor;
         ContentRoutingLogging.LogSubmitManage_ChangeAuthorBySlug(_logger, name, uid, newAuthor);
         var changeAuthorResult = await repo.UpdateMediaAuthorAsync(uid, name, newAuthor, cToken, token);
@@ -454,7 +469,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                     ContentAccessFilterConfig, "manager:chauthor", token));
         }
-        return changeAuthorResult;
+        return operation.Track(changeAuthorResult);
     }
 
     /// <summary>
@@ -471,6 +486,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, bool isPublic, Guid uid, ConcurrencyToken cToken,
         StorageConnections conns, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "delete");
         var repo = conns.DbContext;
         var resolver = _resolver;
 
@@ -483,6 +499,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         switch (execDeleteResult.Case)
         {
             case Failure f:
+                operation.SetResult(f);
                 return f;
             case IEnumerable<string> toDelete:
                 var storageDeleteResult = (await resolver.DeleteBlobsAsync(conns, toDelete, token)).ToList();
@@ -506,7 +523,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 ContentAccessFilterConfig,"manager:delete", token),
             _clearCacheEntriesAsync(new InsertResult(name, false), token)
         );
-        return Option<Failure>.None;
+        return operation.Track(Option<Failure>.None);
     }
 
     // the HtmlApi and JsonApi versions differ only in terms of output rendering and have the same logic in the middle
@@ -549,18 +566,25 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         ClaimsPrincipal user, int limit, DateTimeOffset beforeOrAtUtc, AppDbContext repo,
         CancellationToken token, IList<string> xTags = null!, string? userEmail = null)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "list");
         var uid = user.RequireUid();
         if (userEmail is not null)
         {
             var targetUid = (await repo.FindUserByEmailAsync(userEmail, token))
                 .Match(target => target, _ => Guid.Empty);
             if (targetUid == Guid.Empty)
+            {
+                operation.SetResult(Failure.NotFound);
                 return Failure.NotFound;
+            }
             if (targetUid != uid)
             {
                 // only admin-content may list another user's media
                 if (!user.HasAdminContentPermission())
+                {
+                    operation.SetResult(Failure.NotPermitted);
                     return Failure.NotPermitted;
+                }
                 user = user.WithDifferentUserId(targetUid);
                 uid = targetUid;
             }
@@ -573,7 +597,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         var listing = await _cache.GetOrSetAsync(CacheHelpers.ListingKey(uid, beforeOrAtUtc, limit),
             _ => repo.GetAllMediaForOwnerAsync(user, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(uid, false), token: token);
-        return Either<Failure, IEnumerable<Entry>>.Right(listing);
+        return operation.Track(Either<Failure, IEnumerable<Entry>>.Right(listing));
     }
 
     private async Task _clearCacheEntriesAsync(

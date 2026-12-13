@@ -32,11 +32,13 @@ public class RepositoryDbSpanTests : IClassFixture<PostgresFixture>
             }
         };
         ActivitySource.AddActivityListener(listener);
+        using var parent = AppTelemetry.ActivitySource.StartActivity("test.repository-db-span");
 
         await using var db = _dbFixture.CreateContext();
         await db.FindUserByEmailAsync("missing@observability.test", TestContext.Current.CancellationToken);
 
-        var activity = activities.Single(a => a.DisplayName == "repo.user.find_by_email");
+        var activity = activities.Single(a =>
+            a.DisplayName == "repo.user.find_by_email" && a.TraceId == parent!.TraceId);
         Assert.Equal("postgresql", activity.GetTagItem("db.system.name"));
         Assert.Equal("select", activity.GetTagItem("db.operation.name"));
         Assert.Equal("repo.user.find_by_email", activity.GetTagItem("csssg.repository.operation"));

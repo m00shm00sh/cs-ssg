@@ -4,6 +4,7 @@ using ZiggyCreatures.Caching.Fusion;
 using CsSsg.Src.Blog;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
+using CsSsg.Src.Observability;
 using CsSsg.Src.SharedTypes;
 using static CsSsg.Src.Post.FilterConfigurationExtensions;
 using static CsSsg.Src.Post.RepositoryExtensions;
@@ -38,12 +39,13 @@ internal partial class RoutingImpl
         string name, Guid uid, CommentRequest request, bool isPublic, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "comment", "create");
         RoutingLogging.LogSubmitComment_Create(_logger, name, uid);
         var result = await repo.CreateCommentAsync(uid, request, cToken, token);
         RoutingLogging.LogSubmitComment_CreateResult(_logger, result);
         if (result.IsRight)
             await _clearCommentCachesAsync(name, uid, isPublic, token);
-        return result;
+        return operation.Track(result);
     }
 
     /// <summary>
@@ -62,12 +64,13 @@ internal partial class RoutingImpl
         string name, Guid uid, Guid? inReplyToId, string contents, bool isPublic, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "comment", "create");
         RoutingLogging.LogSubmitComment_Create(_logger, name, uid);
         var result = await repo.CreateCommentAsync(name, uid, inReplyToId, contents, cToken, token);
         RoutingLogging.LogSubmitComment_CreateResult(_logger, result);
         if (result.IsRight)
             await _clearCommentCachesAsync(name, uid, isPublic, token);
-        return result;
+        return operation.Track(result);
     }
 
     /// <summary>
@@ -85,12 +88,13 @@ internal partial class RoutingImpl
         string name, Guid uid, CommentEditRequest request, bool isPublic, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "comment", "update");
         RoutingLogging.LogSubmitComment_Edit(_logger, name, uid);
         var result = await repo.UpdateCommentAsync(name, request, cToken, token);
         RoutingLogging.LogSubmitComment_EditResult(_logger, result);
         if (result.IsNone)
             await _clearCommentCachesAsync(name, uid, isPublic, token);
-        return result;
+        return operation.Track(result);
     }
 
     /// <summary>
@@ -130,10 +134,14 @@ internal partial class RoutingImpl
         string name, Guid commentId, CommentsAccessContext accessContext, ConcurrencyToken cToken, AppDbContext repo,
         CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "comment", "history");
         // redacted history is per-user, so gate before looking at the user-independent revision cache
         var accessFailure = await repo.CheckCommentHistoryAccessAsync(name, commentId, accessContext, cToken, token);
         if (accessFailure.ToNullable() is { } failure)
+        {
+            operation.SetResult(failure);
             return failure;
+        }
 
         var result = await _cache.GetOrSetAsync<Either<Failure, IEnumerable<CommentRevision>>>(
             CacheHelpers.CommentRevisionsKey(commentId), async (ctx, _) =>
@@ -144,7 +152,7 @@ internal partial class RoutingImpl
                 return revisions;
             },
             tags: CacheHelpers.CommentRevisionTags, token: token);
-        return result;
+        return operation.Track(result);
     }
 
     /// <summary>
@@ -158,14 +166,16 @@ internal partial class RoutingImpl
     /// <param name="repo">request's database context</param>
     /// <param name="token">async cancellation token</param>
     /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-    public Task<Option<Failure>> DoSubmitRedactCommentAsync(
+    public async Task<Option<Failure>> DoSubmitRedactCommentAsync(
         string name, Guid uid, Guid commentId, bool isPublic, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "comment", "redact");
         RoutingLogging.LogSubmitComment_Redact(_logger, name, uid, commentId);
-        return DoSubmitCommentEditAsync(name, uid,
+        var result = await DoSubmitCommentEditAsync(name, uid,
             new CommentEditRequest(commentId, REDACTED_COMMENT_CONTENTS, IsRedaction: true), isPublic, cToken,
             repo, token);
+        return operation.Track(result);
     }
 
     /// <summary>
@@ -183,12 +193,13 @@ internal partial class RoutingImpl
         string name, Guid uid, Guid commentId, bool isPublic, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "comment", "delete");
         RoutingLogging.LogSubmitComment_Delete(_logger, name, uid, commentId);
         var result = await repo.DeleteCommentAsync(name, commentId, cToken, token);
         RoutingLogging.LogSubmitComment_DeleteResult(_logger, result);
         if (result.IsNone)
             await _clearCommentCachesAsync(name, uid, isPublic, token);
-        return result;
+        return operation.Track(result);
     }
 
     /// <summary>

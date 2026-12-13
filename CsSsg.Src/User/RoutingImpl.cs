@@ -6,22 +6,23 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Program;
 using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
-
 namespace CsSsg.Src.User;
 using static RepositorySupport;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCache cache,
-    ILoggerFactory loggerFactory, ILoginAttemptLimiter loginAttemptLimiter)
+    ILoggerFactory loggerFactory, ILoginAttemptLimiter loginAttemptLimiter, AppMetrics metrics)
 {
     private static readonly UserClaims EmptyClaims = new(Guid.Empty, []);
 
     private readonly IFusionCache _cache = cache;
     private readonly ILogger _logger = loggerFactory.CreateLogger("CsSsg.Src.User.Routing");
     private readonly ILoginAttemptLimiter _loginAttemptLimiter = loginAttemptLimiter;
+    private readonly AppMetrics _metrics = metrics;
 
     internal void AddUserRoutes(WebApplication app, Features flags, EnvironmentFeature envGate, string apiPrefix)
     {
