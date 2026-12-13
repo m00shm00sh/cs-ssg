@@ -24,7 +24,7 @@ using static CsSsg.Test.JsonApi.Http.RequestUtils;
 
 namespace CsSsg.Test.JsonApi.Media;
 
-public class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
+public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<PasswordHashingFixture>
 {
     #region scaffolding
 

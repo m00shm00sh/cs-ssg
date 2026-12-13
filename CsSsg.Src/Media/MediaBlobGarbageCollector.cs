@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Microsoft.Extensions.Options;
 
 using CsSsg.Src.Db;
@@ -34,9 +36,11 @@ internal sealed class MediaBlobGarbageCollector(
     IServiceScopeFactory scopeFactory,
     Resolver resolver,
     IOptions<MediaBlobGcOptions> options,
-    ILogger<MediaBlobGarbageCollector> logger) : BackgroundService
+    ILogger<MediaBlobGarbageCollector> logger,
+    AppMetrics metrics) : BackgroundService
 {
     private readonly MediaBlobGcOptions _options = options.Value;
+    private readonly AppMetrics _metrics = metrics;
 
     protected override async Task ExecuteAsync(CancellationToken cancellationToken)
     {
@@ -80,16 +84,36 @@ internal sealed class MediaBlobGarbageCollector(
 
     private async Task SweepAsync(CancellationToken token)
     {
-        using var operation = RepositoryOperation.Start("repo.media.gc.sweep", "delete");
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var conns = new StorageConnections(db);
-        var cutoff = DateTime.UtcNow - _options.GracePeriod;
+        using var activity = AppTelemetry.ActivitySource.StartActivity("media.gc.sweep", ActivityKind.Internal);
+        _metrics.MediaGcSweeps.Add(1);
 
-        var deleted = await CleanAsync(resolver, conns, cutoff, _options.BatchSize, logger, token);
-        operation.SetResult("success");
-        if (deleted > 0)
-            MediaBlobGcLogging.LogSwept(logger, deleted);
+        try
+        {
+            using var operation = RepositoryOperation.Start("repo.media.gc.sweep", "delete");
+            using var scope = scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var conns = new StorageConnections(db);
+            var cutoff = DateTime.UtcNow - _options.GracePeriod;
+
+            var deleted = await CleanAsync(resolver, conns, cutoff, _options.BatchSize, logger, token);
+            operation.SetResult("success");
+            _metrics.MediaGcDeletedBlobs.Add(deleted);
+            activity?.SetTag("csssg.result", "success");
+            if (deleted > 0)
+                MediaBlobGcLogging.LogSwept(logger, deleted);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            activity?.SetTag("csssg.result", "cancelled");
+            throw;
+        }
+        catch
+        {
+            _metrics.MediaGcFailures.Add(1);
+            activity?.SetTag("csssg.result", "error");
+            activity?.SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
     }
 
     /// <summary>

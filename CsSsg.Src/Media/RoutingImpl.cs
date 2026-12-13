@@ -162,8 +162,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
     public async Task<Option<Failure>> DoSubmitMediaEditForNameAsync(
         string name, ClaimsPrincipal user, Object contents, Stream data, bool isPublic, ConcurrencyToken cToken,
-        StorageConnections conns, CancellationToken token)
+        StorageConnections conns, CancellationToken token, long? contentLength = null)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "update");
+        using var upload = MediaUploadOperation.Start(_metrics, "edit", contentLength);
         var repo = conns.DbContext;
 
         var sizeLimit = await repo.GetUserMediaUploadSizeLimitAsync(user, token);
@@ -174,22 +176,31 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         else
         {
             // the drain on the buffering operation failed because reading was done past the configured limit
+            operation.SetResult(Failure.TooLong);
+            upload.SetResult(Option<Failure>.Some(Failure.TooLong));
             return Failure.TooLong;
         }
 
         try
         {
-            var contentLength = data.Length;
-            if (sizeLimit < contentLength)
+            var dataLength = data.Length;
+            upload.SetContentLength(dataLength);
+            if (sizeLimit < dataLength)
+            {
+                operation.SetResult(Failure.TooLong);
+                upload.SetResult(Option<Failure>.Some(Failure.TooLong));
                 return Failure.TooLong;
-            contents = contents with { Size = contentLength };
+            }
+            contents = contents with { Size = dataLength };
 
             var locResult = await _resolver.SaveBlobAsync(conns,
-                new BlobStoreRequest(contentLength, contents.ContentType), data, token);
+                new BlobStoreRequest(dataLength, contents.ContentType), data, token);
             switch (locResult.Case)
             {
                 case Failure f:
                     RoutingLogging.LogSubmit_OperationFailed(_logger, "saveFile", f);
+                    operation.SetResult(f);
+                    upload.SetResult(Option<Failure>.Some(f));
                     return f;
                 case string loc:
                     contents = contents with { ContentLocation = loc };
@@ -209,6 +220,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                         RoutingLogging.LogSubmit_OperationFailed(_logger, "deleteFile", delF);
                     // retire the journal row when the compensating delete finished; failures stay for the collector
                     await repo.RemoveCompletedInflightBlobsAsync(result, token);
+                    operation.SetResult(f);
+                    upload.SetResult(Option<Failure>.Some(f));
                     return f;
             }
 
@@ -218,6 +231,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             await Task.WhenAll(
                 _clearCacheEntriesAsync(new InsertResult(name, false), token),
                 _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token).AsTask());
+            operation.SetResult("success");
+            upload.SetResult(Option<Failure>.None);
             return Option<Failure>.None;
         }
         finally
@@ -243,8 +258,10 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     /// </remarks>
     public async Task<Either<Failure, string>> DoSubmitMediaCreationAsync(string filename, Object mEntry, Stream data,
         ClaimsPrincipal user, StorageConnections conns,
-        CancellationToken token)
+        CancellationToken token, long? contentLength = null)
     {
+        using var operation = ContentOperation.Start(_metrics, "media", "create");
+        using var upload = MediaUploadOperation.Start(_metrics, "create", contentLength);
         var repo = conns.DbContext;
 
         var uid = user.TryGetUid() ?? Guid.Empty;
@@ -255,25 +272,34 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         else
         {
             // the drain on the buffering operation failed because reading was done past the configured limit
+            operation.SetResult(Failure.TooLong);
+            upload.SetResult(Either<Failure, string>.Left(Failure.TooLong));
             return Failure.TooLong;
         }
 
         try
         {
-            var contentLength = data.Length;
-            if (sizeLimit < contentLength)
+            var dataLength = data.Length;
+            upload.SetContentLength(dataLength);
+            if (sizeLimit < dataLength)
+            {
+                operation.SetResult(Failure.TooLong);
+                upload.SetResult(Either<Failure, string>.Left(Failure.TooLong));
                 return Failure.TooLong;
-            mEntry = mEntry with { Size = contentLength };
+            }
+            mEntry = mEntry with { Size = dataLength };
 
             filename = SlugifyFilename(filename);
             RoutingLogging.LogSubmitNew_ForNameWithUidAndPublic(_logger, filename, uid);
 
             var locResult = await _resolver.SaveBlobAsync(conns,
-                new BlobStoreRequest(contentLength, mEntry.ContentType), data, token);
+                new BlobStoreRequest(dataLength, mEntry.ContentType), data, token);
             switch (locResult.Case)
             {
                 case Failure f:
                     RoutingLogging.LogSubmit_OperationFailed(_logger, "saveFile", f);
+                    operation.SetResult(f);
+                    upload.SetResult(Either<Failure, string>.Left(f));
                     return f;
                 case string loc:
                     mEntry = mEntry with { ContentLocation = loc };
@@ -299,6 +325,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                         RoutingLogging.LogSubmit_OperationFailed(_logger, "deleteFile", delF);
                     // retire the journal row when the compensating delete finished; failures stay for the collector
                     await repo.RemoveCompletedInflightBlobsAsync(result, token);
+                    operation.SetResult(f);
+                    upload.SetResult(Either<Failure, string>.Left(f));
                     return f;
             }
 
@@ -308,6 +336,8 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                     ContentAccessFilterConfig, "insert", insertResult.InsertedName, token);
             // we don't invalidate the listing caches because the insert won't cause the cached snapshot
             // to become invalid (unlike temporal or permissions update)
+            operation.SetResult("success");
+            upload.SetResult(Either<Failure, string>.Right(insertResult.InsertedName));
             return insertResult.InsertedName;
         }
         finally

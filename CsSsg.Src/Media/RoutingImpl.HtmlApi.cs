@@ -146,7 +146,7 @@ internal partial class RoutingImpl
 
         var(uObject, uStream) = upload.ToObject();
         var result = await DoSubmitMediaEditForNameAsync(name, auth, uObject, uStream, isPublic,
-            cToken, conns, token);
+            cToken, conns, token, upload.Length);
         return result.Match(
             FailureExtensions.AsResult,
             () => Results.Redirect(LinkForName(name)));
@@ -168,7 +168,7 @@ internal partial class RoutingImpl
         auth.RequireUid();
         var (uObject, uStream) = upload.ToObject();
         var result = await DoSubmitMediaCreationAsync(upload.FileName, uObject, uStream, auth,
-            conns, token);
+            conns, token, upload.Length);
         return result.Match(insertedName => Results.Redirect(LinkForName(insertedName)),
             FailureExtensions.AsResult);
     }
