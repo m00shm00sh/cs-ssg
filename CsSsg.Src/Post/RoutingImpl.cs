@@ -9,6 +9,7 @@ using ZiggyCreatures.Caching.Fusion;
 using CsSsg.Src.Blog;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
+using CsSsg.Src.Observability;
 using static CsSsg.Src.Post.FilterConfigurationExtensions;
 using static CsSsg.Src.Post.RepositorySupport;
 using static CsSsg.Src.Post.SharedContent;
@@ -19,10 +20,12 @@ using CsSsg.Src.User;
 namespace CsSsg.Src.Post;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory, IFusionCache cache)
+internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory, IFusionCache cache,
+    AppMetrics metrics)
 {
     private readonly IFusionCache _cache = cache;
     private readonly ILogger<Routing> _logger = loggerFactory.CreateLogger<Routing>();
+    private readonly AppMetrics _metrics = metrics;
 
     internal void AddBlogRoutes(WebApplication app, string apiPrefix)
     {
@@ -74,6 +77,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     public async Task<Either<Failure, PostContents>> DoGetRenderedBlogEntryForNameAsync(string name,
         ConcurrencyToken cToken, AppDbContext repo, CancellationToken token, int revision = 0)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "read");
         var entry = await _cache.GetOrSetAsync<Either<Failure, PostContents>>(
             CacheHelpers.HtmlBodyKey(name, revision), async (ctx, _) =>
         {
@@ -82,7 +86,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 ContentCacheHelpers.SkipCacheWrite(ctx.Options);
             return contents.Map(RenderHtml);
         }, tags: CacheHelpers.HtmlBodyTags.Concat([CacheHelpers.SlugTag(name)]), token: token);
-        return entry;
+        return operation.Track(entry);
     }
 
     /// <summary>
@@ -100,14 +104,18 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, Guid uid, Contents cEntry, bool isPublic, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "update");
         if ((await repo.UpdateContentAsync(uid, name, cEntry, cToken, token)).ToNullable() is { } f)
+        {
+            operation.SetResult(f);
             return f;
+        }
         ContentRoutingLogging.LogUpdater_CommitBySlugName(_logger, name);
         await _clearCacheEntriesAsync(new InsertResult(name, false), token);
         ContentRoutingLogging.LogUpdaterOrManager_SlugNameInvalidateCachesByUidAndPublic(_logger, "updater",
             name, uid, isPublic);
         await _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, isPublic), token: token);
-        return Option<Failure>.None;
+        return operation.Track(Option<Failure>.None);
     }
 
     /// <summary>
@@ -121,6 +129,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     public async Task<Either<Failure, string>> DoSubmitBlogEntryCreationAsync(Contents cEntry, Guid uid,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "create");
         RoutingLogging.LogSubmitNew_ForTitleWithUidAndPublic(_logger, cEntry.Title, uid);
         var insertStatus = await repo.CreateContentAsync(uid, cEntry, token);
         ContentRoutingLogging.LogSubmitNew_InsertResultByStatus(_logger, insertStatus);
@@ -131,13 +140,17 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             f => failCode = f
         );
         if (failCode != default)
+        {
+            operation.SetResult(failCode);
             return failCode;
+        }
         await _clearCacheEntriesAsync(insertedName, token);
         if (!insertedName.DidDuplicateResolution)
             await ContentAccessPermissionFilter.InvalidateAccessCacheForKeyAsync(_logger, _cache,
                 ContentAccessFilterConfig, "insert", insertedName.InsertedName, token);
         // we don't invalidate the listing caches because the insert won't cause the cached snapshot to become invalid
         // (unlike temporal or permissions update)
+        operation.SetResult("success");
         return insertedName.InsertedName;
     }
 
@@ -157,12 +170,14 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, IManageCommand.PostTags tags, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "read");
         var revisionsResult = await DoGetRevisionsForContentAsync(name, cToken, repo, token);
-        return revisionsResult.Map(revisions => new IManageCommand.Stats
+        var result = revisionsResult.Map(revisions => new IManageCommand.Stats
         {
             Revisions = revisions,
             Tags = tags
         });
+        return operation.Track(result);
     }
 
     /// <summary>
@@ -182,6 +197,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, Guid uid, IManageCommand.Rename renameCommand, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "rename");
         var newSlug = Contents.ComputeSlugName(renameCommand.RenameTo);
         ContentRoutingLogging.LogSubmitManage_RenameBySlug(_logger, name, uid, newSlug);
         var renameResult = await repo.UpdateSlugAsync(uid, name, newSlug, cToken, token);
@@ -194,7 +210,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                         ContentAccessFilterConfig, "manager:rename", token),
                     _cache.RemoveByTagAsync(CacheHelpers.ListingTags(uid, true), token: token).AsTask(),
                     _clearCacheEntriesAsync(new InsertResult(name, false), token));
-        return renameResult;
+        return operation.Track(renameResult);
     }
 
     /// <summary>
@@ -211,6 +227,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, Guid uid, IManageCommand.SetTags tagsCommand, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "tags");
         var newTags = tagsCommand.Tags;
         ContentRoutingLogging.LogSubmitManage_ChangeTagsBySlug(_logger, name, uid, newTags);
         var changeTagsResult = await repo.UpdatePermissionsAsync(uid, name, newTags, cToken, token);
@@ -228,7 +245,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                     ContentAccessFilterConfig, "manager:chperm", token));
         }
-        return changeTagsResult;
+        return operation.Track(changeTagsResult);
     }
 
     /// <summary>
@@ -249,6 +266,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, Guid uid, bool isPublic, IManageCommand.SetAuthor authorCommand, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "author");
         var newAuthor = authorCommand.NewAuthor;
         ContentRoutingLogging.LogSubmitManage_ChangeAuthorBySlug(_logger, name, uid, newAuthor);
         var changeAuthorResult = await repo.UpdateAuthorAsync(uid, name, newAuthor, cToken, token);
@@ -270,7 +288,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 ContentAccessPermissionFilter.InvalidateAccessCacheAsync(_logger, _cache,
                     ContentAccessFilterConfig, "manager:chauthor", token));
         }
-        return changeAuthorResult;
+        return operation.Track(changeAuthorResult);
     }
 
     /// <summary>
@@ -287,6 +305,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, bool isPublic, Guid uid, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "delete");
         ContentRoutingLogging.LogSubmitManage_ExecuteDeleteForSlug(_logger, name, uid);
         var execDeleteResult = await repo.DeleteContentAsync(uid, name, cToken, token);
         RoutingLogging.LogSubmitManage_DeleteResultByStatus(_logger, execDeleteResult);
@@ -307,7 +326,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             );
             return default;
         });
-        return execDeleteResult;
+        return operation.Track(execDeleteResult);
     }
 
     // the HtmlApi and JsonApi versions differ only in terms of output rendering and have the same logic in the middle
@@ -383,6 +402,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         AppDbContext repo, CancellationToken token,
         IList<string> xTags = null!)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "list");
         xTags ??= [];
         for (var i = 0; i < xTags.Count; i++)
             xTags[i] = xTags[i].ToLowerInvariant();
@@ -391,6 +411,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
             CacheHelpers.ListingKey(user.TryGetUid(), flags, beforeOrAtUtc, limit, xTags),
             _ => repo.GetAvailableContentAsync(user, flags, xTags, beforeOrAtUtc, limit, token),
             tags: CacheHelpers.ListingTags(user.TryGetUid(), true), token: token);
+        operation.SetResult("success");
         return listing;
     }
 
@@ -406,6 +427,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
         string name, ConcurrencyToken cToken,
         AppDbContext repo, CancellationToken token)
     {
+        using var operation = ContentOperation.Start(_metrics, "post", "history");
         var repos = await _cache.GetOrSetAsync<Either<Failure, IEnumerable<IRevisionWithAuthor>>>(
             CacheHelpers.RevisionsKey(name), async (ctx, _) =>
             {
@@ -415,7 +437,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
                 return result;
             },
             token: token);
-        return repos;
+        return operation.Track(repos);
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Program;
+using CsSsg.Src.Observability;
 
 namespace CsSsg.Src.Post;
 
@@ -11,9 +12,9 @@ internal static partial class RoutingExtensions
     extension(WebApplication app)
     {
         public void AddBlogRoutes(Features featureFlags, ILoggerFactory loggerFactory, IFusionCache cache,
-            string apiPrefix)
+            AppMetrics metrics, string apiPrefix)
         {
-            var impl = new RoutingImpl(featureFlags, loggerFactory, cache);
+            var impl = new RoutingImpl(featureFlags, loggerFactory, cache, metrics);
             impl.AddBlogRoutes(app, apiPrefix);
         }
     }

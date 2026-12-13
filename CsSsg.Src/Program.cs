@@ -108,8 +108,10 @@ app.UseExceptionHandler(_ => { });
 app.AddStaticRoutes("s");
 var cache = app.Services.GetRequiredService<IFusionCache>();
 var loggerFactory = app.Services.GetRequiredService<ILoggerFactory>();
-app.AddBlogRoutes(flags, loggerFactory, cache, API_PREFIX);
-app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolver>(), cache, API_PREFIX);
+var appMetrics = app.Services.GetRequiredService<AppMetrics>();
+app.AddBlogRoutes(flags, loggerFactory, cache, appMetrics, API_PREFIX);
+app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolver>(), cache, appMetrics,
+    API_PREFIX);
 app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), cache,
-    loggerFactory, app.Services.GetRequiredService<ILoginAttemptLimiter>(), API_PREFIX);
+    loggerFactory, app.Services.GetRequiredService<ILoginAttemptLimiter>(), appMetrics, API_PREFIX);
 app.Run();

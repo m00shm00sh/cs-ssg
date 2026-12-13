@@ -6,22 +6,23 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Program;
 using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
-
 namespace CsSsg.Src.User;
 using static RepositorySupport;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCache cache,
-    ILoggerFactory loggerFactory, ILoginAttemptLimiter loginAttemptLimiter)
+    ILoggerFactory loggerFactory, ILoginAttemptLimiter loginAttemptLimiter, AppMetrics metrics)
 {
     private static readonly UserClaims EmptyClaims = new(Guid.Empty, []);
 
     private readonly IFusionCache _cache = cache;
     private readonly ILogger _logger = loggerFactory.CreateLogger("CsSsg.Src.User.Routing");
     private readonly ILoginAttemptLimiter _loginAttemptLimiter = loginAttemptLimiter;
+    private readonly AppMetrics _metrics = metrics;
 
     internal void AddUserRoutes(WebApplication app, Features flags, EnvironmentFeature envGate, string apiPrefix)
     {
@@ -35,10 +36,12 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
     public async Task<(IResult, UserClaims)> DoPostUserLoginActionAsync(AppDbContext dbRepo, Request req,
         CancellationToken token)
     {
+        using var auth = AuthOperation.Start(_metrics, "login");
         UserRoutingLogging.LogLoginAttempt(_logger, req.Email);
         if (!req.IsValid())
         {
             UserRoutingLogging.LogLoginInvalidRequest(_logger, req.Email);
+            auth.SetResult("invalid");
             return (TypedResults.BadRequest(), EmptyClaims);
         }
 
@@ -46,6 +49,7 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
         {
             UserRoutingLogging.LogLoginLockedOut(_logger, req.Email,
                 (long)Math.Ceiling(lockoutRemaining.TotalSeconds));
+            auth.SetResult("locked_out");
             return (new LoginLockoutResult(lockoutRemaining), EmptyClaims);
         }
 
@@ -56,6 +60,7 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
                 _ => throw new InvalidOperationException("unexpected left state"));
             await _loginAttemptLimiter.ClearAsync(req.Email, token);
             UserRoutingLogging.LogLoginSuccess(_logger, req.Email, uc.Id);
+            auth.SetResult("success");
             return (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc);
         }
 
@@ -63,6 +68,7 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
             reason => reason);
         await _loginAttemptLimiter.RecordFailureAsync(req.Email, token);
         UserRoutingLogging.LogLoginFailure(_logger, req.Email, failure);
+        auth.SetResult("failure");
         return (TypedResults.Forbid(), EmptyClaims);
     }
 
@@ -72,24 +78,29 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
     public async Task<(IResult, UserClaims)> DoPostUserSignupActionAsync(AppDbContext dbRepo, Request req,
         CancellationToken token)
     {
+        using var auth = AuthOperation.Start(_metrics, "signup");
         UserRoutingLogging.LogSignupAttempt(_logger, req.Email);
         if (!req.IsValid())
         {
             UserRoutingLogging.LogSignupInvalidRequest(_logger, req.Email);
+            auth.SetResult("invalid");
             return (TypedResults.BadRequest(), EmptyClaims);
         }
 
-        return (await dbRepo.CreateUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
+        var result = (await dbRepo.CreateUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
             uc =>
             {
                 UserRoutingLogging.LogSignupSuccess(_logger, req.Email, uc.Id);
+                auth.SetResult("success");
                 return (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc);
             },
             failCode =>
             {
                 UserRoutingLogging.LogSignupFailure(_logger, req.Email, failCode);
+                auth.SetResult("failure");
                 return (TypedResults.BadRequest(failCode), EmptyClaims);
             });
+        return result;
     }
 
     /// <summary>

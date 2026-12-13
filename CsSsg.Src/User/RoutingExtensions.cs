@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Program;
 using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
@@ -18,9 +19,9 @@ internal static class RoutingExtensions
     {
         public void AddUserRoutes(Features featureFlags, EnvironmentFeature envFlags,
             PasswordHasherRegistry passwordSvc, IFusionCache cache, ILoggerFactory loggerFactory,
-            ILoginAttemptLimiter loginAttemptLimiter, string apiPrefix)
+            ILoginAttemptLimiter loginAttemptLimiter, AppMetrics metrics, string apiPrefix)
         {
-            var impl = new RoutingImpl(passwordSvc, cache, loggerFactory, loginAttemptLimiter);
+            var impl = new RoutingImpl(passwordSvc, cache, loggerFactory, loginAttemptLimiter, metrics);
             impl.AddUserRoutes(app, featureFlags, envFlags, apiPrefix);
         }
     }

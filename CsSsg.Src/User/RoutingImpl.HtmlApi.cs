@@ -10,6 +10,7 @@ using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Program;
 using CsSsg.Src.RateLimiting;
 using CsSsg.Src.SharedTypes;
@@ -268,9 +269,11 @@ internal partial class RoutingImpl
     private async Task<Results<RedirectHttpResult, BadRequest<string>, ForbidHttpResult>>
     SignoutUserActionAsync(IAntiforgery af, HttpContext ctx, ClaimsPrincipal auth, CancellationToken token)
     {
+        using var operation = AuthOperation.Start(_metrics, "signout");
         var uid = auth.RequireUid();
         UserRoutingLogging.LogSignout(_logger, uid);
         await ctx.SignOutAsync(CookiesConfigurer.Scheme);
+        operation.SetResult("success");
         return TypedResults.Redirect("/");
     }
 }

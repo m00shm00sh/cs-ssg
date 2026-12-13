@@ -13,7 +13,44 @@ internal sealed class AppMetrics
     public AppMetrics(IMeterFactory meterFactory)
     {
         Meter = meterFactory.Create(MeterName);
+
+        ContentOperations = Meter.CreateCounter<long>("csssg.content.operations", "{operation}",
+            "Content operations by type, operation, and result.");
+        ContentOperationDuration = Meter.CreateHistogram<double>("csssg.content.operation.duration", "s",
+            "Duration of content operations.");
+        AuthAttempts = Meter.CreateCounter<long>("csssg.auth.attempts", "{attempt}",
+            "Authentication attempts by action and result.");
+        RateLimitRejections = Meter.CreateCounter<long>("csssg.rate_limit.rejections", "{rejection}",
+            "Rate-limited requests by bucket.");
+        MediaUploads = Meter.CreateCounter<long>("csssg.media.uploads", "{upload}",
+            "Media upload attempts by operation and result.");
+        MediaUploadBytes = Meter.CreateHistogram<long>("csssg.media.upload.bytes", "By",
+            "Media upload bytes when Content-Length is available.");
+        MediaGcSweeps = Meter.CreateCounter<long>("csssg.media.gc.sweeps", "{sweep}",
+            "Media blob garbage-collection sweeps.");
+        MediaGcDeletedBlobs = Meter.CreateCounter<long>("csssg.media.gc.deleted_blobs", "{blob}",
+            "Media blobs deleted by the garbage collector.");
+        MediaGcFailures = Meter.CreateCounter<long>("csssg.media.gc.failures", "{failure}",
+            "Failed media blob garbage-collection sweeps.");
     }
 
     internal Meter Meter { get; }
+
+    internal Counter<long> ContentOperations { get; }
+
+    internal Histogram<double> ContentOperationDuration { get; }
+
+    internal Counter<long> AuthAttempts { get; }
+
+    internal Counter<long> RateLimitRejections { get; }
+
+    internal Counter<long> MediaUploads { get; }
+
+    internal Histogram<long> MediaUploadBytes { get; }
+
+    internal Counter<long> MediaGcSweeps { get; }
+
+    internal Counter<long> MediaGcDeletedBlobs { get; }
+
+    internal Counter<long> MediaGcFailures { get; }
 }

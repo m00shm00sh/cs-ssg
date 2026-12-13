@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 
+using CsSsg.Src.Observability;
+
 namespace CsSsg.Src.RateLimiting;
 
 internal static class RateLimitingExtensions
@@ -40,9 +42,14 @@ internal static class RateLimitingExtensions
 
                     var logger = http.RequestServices.GetRequiredService<ILoggerFactory>()
                         .CreateLogger(RateLimiterLoggerCategory);
+                    var bucket = http.GetEndpoint()?
+                                     .Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName
+                                 ?? RateLimitBuckets.Unmatched;
                     logger.LogWarning("rate limit exceeded: path={path}, method={method}, bucket={bucket}",
-                        http.Request.Path, http.Request.Method,
-                        http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName);
+                        http.Request.Path, http.Request.Method, bucket);
+                    var metrics = http.RequestServices.GetRequiredService<AppMetrics>();
+                    metrics.RateLimitRejections.Add(1,
+                        new KeyValuePair<string, object?>("bucket", bucket));
 
                     if (http.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
                     {

@@ -114,7 +114,7 @@ internal partial class RoutingImpl
             return Results.BadRequest("missing content-type header");
         var contents = new Object(cType, ":inline:", -1);
         var result = await DoSubmitMediaEditForNameAsync(name, auth, contents, req.Body, isPublic, cToken, conns,
-            token);
+            token, req.ContentLength);
         return result.Match(FailureExtensions.AsResult,
             Results.NoContent);
     }
@@ -130,7 +130,8 @@ internal partial class RoutingImpl
         if (cType is null)
             return Results.BadRequest("missing content-type header");
         var contents = new Object(cType, ":inline:", -1);
-        var result = await DoSubmitMediaCreationAsync(filename, contents, req.Body, auth, conns, token);
+        var result = await DoSubmitMediaCreationAsync(filename, contents, req.Body, auth, conns, token,
+            req.ContentLength);
         return result.Match(insertedName => Results.Created((string?)null, insertedName),
             FailureExtensions.AsResult);
     }
