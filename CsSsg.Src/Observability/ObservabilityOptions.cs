@@ -33,6 +33,8 @@ internal sealed class ObservabilityOptions
 
     public PrometheusOptions Prometheus { get; set; } = new();
 
+    public OtlpOptions Otlp { get; set; } = new();
+
     internal static ObservabilityOptions Load(IConfiguration configuration, bool isDevelopment)
     {
         var options = new ObservabilityOptions();
@@ -77,6 +79,29 @@ internal sealed class ObservabilityOptions
                 throw new InvalidOperationException(
                     $"{SectionName}:Prometheus:AllowedNetworks contains an invalid CIDR: {network}");
         }
+
+        if (Otlp.Enabled)
+        {
+            if (string.IsNullOrWhiteSpace(Otlp.Endpoint)
+                || !Uri.TryCreate(Otlp.Endpoint, UriKind.Absolute, out _))
+                throw new InvalidOperationException(
+                    $"{SectionName}:Otlp:Endpoint must be an absolute URI when OTLP is enabled.");
+
+            if (Otlp.Protocol is not ("grpc" or "http" or "http/protobuf"))
+                throw new InvalidOperationException(
+                    $"{SectionName}:Otlp:Protocol must be grpc, http, or http/protobuf.");
+
+            if (Otlp.TimeoutMilliseconds <= 0)
+                throw new InvalidOperationException(
+                    $"{SectionName}:Otlp:TimeoutMilliseconds must be positive.");
+
+            foreach (var header in Otlp.Headers)
+            {
+                if (string.IsNullOrWhiteSpace(header.Key) || header.Value is null)
+                    throw new InvalidOperationException(
+                        $"{SectionName}:Otlp:Headers must contain non-empty names and values.");
+            }
+        }
     }
 }
 
@@ -107,4 +132,30 @@ internal sealed class PrometheusOptions
     /// CIDR ranges that may scrape metrics outside Development. Empty means no client is allowed.
     /// </summary>
     public List<string> AllowedNetworks { get; set; } = [];
+}
+
+internal sealed class OtlpOptions
+{
+    /// <summary>
+    /// Whether OTLP trace/metric export is enabled. Disabled by default; tests and local startup never require a
+    /// collector.
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// OTLP endpoint. Use https:// for TLS and http:// for plaintext.
+    /// </summary>
+    public string? Endpoint { get; set; }
+
+    /// <summary>
+    /// OTLP transport protocol: grpc, http, or http/protobuf.
+    /// </summary>
+    public string Protocol { get; set; } = "grpc";
+
+    /// <summary>
+    /// Additional OTLP request headers, for example authentication or tenant headers.
+    /// </summary>
+    public Dictionary<string, string> Headers { get; set; } = [];
+
+    public int TimeoutMilliseconds { get; set; } = 10_000;
 }

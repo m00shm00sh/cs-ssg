@@ -57,6 +57,46 @@ public class ObservabilityOptionsTests
             ObservabilityOptions.Load(configuration, isDevelopment: true));
     }
 
+    [Fact]
+    public void Load_RejectsOtlpWithoutEndpoint()
+    {
+        var configuration = Configuration(("Observability:Otlp:Enabled", "true"));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            ObservabilityOptions.Load(configuration, isDevelopment: true));
+    }
+
+    [Fact]
+    public void Load_RejectsInvalidOtlpProtocol()
+    {
+        var configuration = Configuration(
+            ("Observability:Otlp:Enabled", "true"),
+            ("Observability:Otlp:Endpoint", "http://collector:4317"),
+            ("Observability:Otlp:Protocol", "carrier-pigeon"));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            ObservabilityOptions.Load(configuration, isDevelopment: true));
+    }
+
+    [Fact]
+    public void Load_AcceptsOtlpConfiguration()
+    {
+        var configuration = Configuration(
+            ("Observability:Otlp:Enabled", "true"),
+            ("Observability:Otlp:Endpoint", "https://collector.example:4318"),
+            ("Observability:Otlp:Protocol", "http/protobuf"),
+            ("Observability:Otlp:Headers:Authorization", "Bearer test"),
+            ("Observability:Otlp:TimeoutMilliseconds", "5000"));
+
+        var options = ObservabilityOptions.Load(configuration, isDevelopment: true);
+
+        Assert.True(options.Otlp.Enabled);
+        Assert.Equal("https://collector.example:4318", options.Otlp.Endpoint);
+        Assert.Equal("http/protobuf", options.Otlp.Protocol);
+        Assert.Equal("Bearer test", options.Otlp.Headers["Authorization"]);
+        Assert.Equal(5000, options.Otlp.TimeoutMilliseconds);
+    }
+
     private static IConfiguration Configuration(params (string Key, string Value)[] values)
         => new ConfigurationBuilder()
             .AddInMemoryCollection(values.ToDictionary(v => v.Key, v => (string?)v.Value))

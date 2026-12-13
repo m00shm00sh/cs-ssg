@@ -82,7 +82,7 @@ internal sealed class MediaBlobGarbageCollector(
         }
     }
 
-    private async Task SweepAsync(CancellationToken token)
+    internal async Task SweepAsync(CancellationToken token)
     {
         using var activity = AppTelemetry.ActivitySource.StartActivity("media.gc.sweep", ActivityKind.Internal);
         _metrics.MediaGcSweeps.Add(1);

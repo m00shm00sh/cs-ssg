@@ -68,6 +68,11 @@
   forwarded headers with the known proxies/networks so the resolved client IP is checked against the allowlist.
 - Responses include `X-Trace-Id` and `X-Request-Id`; incoming W3C `traceparent` headers are honored. Set
   `Observability:Tracing:TraceIdHeaderName` or `RequestIdHeaderName` to change the response headers.
+- OTLP trace/metric export is opt-in with `Observability:Otlp:Enabled=true`; set `Endpoint`, `Protocol`
+  (`grpc`, `http`, `http/protobuf`), optional `Headers`, and `TimeoutMilliseconds`. TLS follows the endpoint
+  scheme (`https://`). OTLP is disabled by default and requires no collector for local startup or tests.
+- See [docs/observability.md](docs/observability.md) for metric names/tags, cardinality budgets, redaction
+  rules, retention/access guidance, and the operational runbook.
 
 ## TODO:
 - implement non-static functionality for static content (media, styling, etc)

@@ -8,19 +8,24 @@ namespace CsSsg.Test.Observability;
 
 public class EfQueryTimingTests
 {
+    private const string QueryCompilationStarting =
+        "Microsoft.EntityFrameworkCore.Query.QueryCompilationStarting";
+    private const string CommandExecuting =
+        "Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting";
+    private const string CommandExecutedEvent =
+        "Microsoft.EntityFrameworkCore.Database.Command.CommandExecuted";
+
     [Fact]
     public void CapturesCompileAndExecutionOnCacheMiss()
     {
         using var capture = new ActivityCapture();
-        using var efListener = new DiagnosticListener("Microsoft.EntityFrameworkCore");
         using var observer = new EfDiagnosticObserver();
 
         using (var operation = RepositoryOperation.Start("repo.test.diag.compile", "select"))
         {
-            efListener.Write("Microsoft.EntityFrameworkCore.Query.QueryCompilationStarting", new object());
-            efListener.Write("Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting", new object());
-            efListener.Write("Microsoft.EntityFrameworkCore.Database.Command.CommandExecuted",
-                CommandExecuted(TimeSpan.FromMilliseconds(12)));
+            observer.OnNext(Event(QueryCompilationStarting, new object()));
+            observer.OnNext(Event(CommandExecuting, new object()));
+            observer.OnNext(Event(CommandExecutedEvent, CommandExecuted(TimeSpan.FromMilliseconds(12))));
             operation.SetResult("success");
         }
 
@@ -36,17 +41,14 @@ public class EfQueryTimingTests
     public void OmitsCompileOnCacheHitAndAggregatesCommands()
     {
         using var capture = new ActivityCapture();
-        using var efListener = new DiagnosticListener("Microsoft.EntityFrameworkCore");
         using var observer = new EfDiagnosticObserver();
 
         using (var operation = RepositoryOperation.Start("repo.test.diag.cache_hit", "update"))
         {
-            efListener.Write("Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting", new object());
-            efListener.Write("Microsoft.EntityFrameworkCore.Database.Command.CommandExecuted",
-                CommandExecuted(TimeSpan.FromMilliseconds(4)));
-            efListener.Write("Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting", new object());
-            efListener.Write("Microsoft.EntityFrameworkCore.Database.Command.CommandExecuted",
-                CommandExecuted(TimeSpan.FromMilliseconds(6)));
+            observer.OnNext(Event(CommandExecuting, new object()));
+            observer.OnNext(Event(CommandExecutedEvent, CommandExecuted(TimeSpan.FromMilliseconds(4))));
+            observer.OnNext(Event(CommandExecuting, new object()));
+            observer.OnNext(Event(CommandExecutedEvent, CommandExecuted(TimeSpan.FromMilliseconds(6))));
             operation.SetResult("success");
         }
 
@@ -55,6 +57,9 @@ public class EfQueryTimingTests
         Assert.Equal(10d, activity.GetTagItem("ef.exec.duration_ms"));
         Assert.Equal(2, activity.GetTagItem("ef.command.count"));
     }
+
+    private static KeyValuePair<string, object?> Event(string name, object payload)
+        => new(name, payload);
 
     private static CommandExecutedEventData CommandExecuted(TimeSpan duration)
         => new(
