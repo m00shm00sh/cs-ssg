@@ -36,10 +36,12 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
     public async Task<(IResult, UserClaims)> DoPostUserLoginActionAsync(AppDbContext dbRepo, Request req,
         CancellationToken token)
     {
+        using var auth = AuthOperation.Start(_metrics, "login");
         UserRoutingLogging.LogLoginAttempt(_logger, req.Email);
         if (!req.IsValid())
         {
             UserRoutingLogging.LogLoginInvalidRequest(_logger, req.Email);
+            auth.SetResult("invalid");
             return (TypedResults.BadRequest(), EmptyClaims);
         }
 
@@ -47,6 +49,7 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
         {
             UserRoutingLogging.LogLoginLockedOut(_logger, req.Email,
                 (long)Math.Ceiling(lockoutRemaining.TotalSeconds));
+            auth.SetResult("locked_out");
             return (new LoginLockoutResult(lockoutRemaining), EmptyClaims);
         }
 
@@ -57,6 +60,7 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
                 _ => throw new InvalidOperationException("unexpected left state"));
             await _loginAttemptLimiter.ClearAsync(req.Email, token);
             UserRoutingLogging.LogLoginSuccess(_logger, req.Email, uc.Id);
+            auth.SetResult("success");
             return (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc);
         }
 
@@ -64,6 +68,7 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
             reason => reason);
         await _loginAttemptLimiter.RecordFailureAsync(req.Email, token);
         UserRoutingLogging.LogLoginFailure(_logger, req.Email, failure);
+        auth.SetResult("failure");
         return (TypedResults.Forbid(), EmptyClaims);
     }
 
@@ -73,24 +78,29 @@ internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCa
     public async Task<(IResult, UserClaims)> DoPostUserSignupActionAsync(AppDbContext dbRepo, Request req,
         CancellationToken token)
     {
+        using var auth = AuthOperation.Start(_metrics, "signup");
         UserRoutingLogging.LogSignupAttempt(_logger, req.Email);
         if (!req.IsValid())
         {
             UserRoutingLogging.LogSignupInvalidRequest(_logger, req.Email);
+            auth.SetResult("invalid");
             return (TypedResults.BadRequest(), EmptyClaims);
         }
 
-        return (await dbRepo.CreateUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
+        var result = (await dbRepo.CreateUserAsync(req, passwordSvc, token)).Match<(IResult, UserClaims)>(
             uc =>
             {
                 UserRoutingLogging.LogSignupSuccess(_logger, req.Email, uc.Id);
+                auth.SetResult("success");
                 return (TypedResults.Redirect(Post.RoutingConstants.BLOG_PREFIX), uc);
             },
             failCode =>
             {
                 UserRoutingLogging.LogSignupFailure(_logger, req.Email, failCode);
+                auth.SetResult("failure");
                 return (TypedResults.BadRequest(failCode), EmptyClaims);
             });
+        return result;
     }
 
     /// <summary>
