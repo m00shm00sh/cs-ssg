@@ -19,4 +19,24 @@ public class ObservabilityFoundationTests
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task App_StartsWithOtlpConfiguredButNoCollector()
+    {
+        await using var factory = new ObservabilityWebAppFactory(
+            "Development",
+            new Dictionary<string, string?>
+            {
+                ["Observability:Prometheus:Enabled"] = "false",
+                ["Observability:Otlp:Enabled"] = "true",
+                ["Observability:Otlp:Endpoint"] = "http://127.0.0.1:1",
+                ["Observability:Otlp:Protocol"] = "grpc"
+            });
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync(
+            "/does-not-exist", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
 }

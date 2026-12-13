@@ -1,3 +1,4 @@
+using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -35,12 +36,18 @@ internal static class ObservabilityExtensions
                             options.Environment ?? builder.Environment.EnvironmentName
                     }));
 
-            otel.WithTracing(tracing => tracing
-                .SetSampler(CreateSampler(options))
-                .AddSource(AppTelemetry.SourceName)
-                .AddAspNetCoreInstrumentation(instrumentation => instrumentation.Filter = context =>
-                    !context.Request.Path.StartsWithSegments(new PathString(options.Prometheus.Path))
-                    && !context.Request.Path.StartsWithSegments(new PathString("/s"))));
+            otel.WithTracing(tracing =>
+            {
+                tracing
+                    .SetSampler(CreateSampler(options))
+                    .AddSource(AppTelemetry.SourceName)
+                    .AddAspNetCoreInstrumentation(instrumentation => instrumentation.Filter = context =>
+                        !context.Request.Path.StartsWithSegments(new PathString(options.Prometheus.Path))
+                        && !context.Request.Path.StartsWithSegments(new PathString("/s")));
+
+                if (options.Otlp.Enabled)
+                    tracing.AddOtlpExporter(exporter => ConfigureOtlp(exporter, options));
+            });
 
             otel.WithMetrics(metrics =>
             {
@@ -52,6 +59,9 @@ internal static class ObservabilityExtensions
 
                 if (options.Prometheus.Enabled)
                     metrics.AddPrometheusExporter();
+
+                if (options.Otlp.Enabled)
+                    metrics.AddOtlpExporter(exporter => ConfigureOtlp(exporter, options));
             });
         }
     }
@@ -80,4 +90,18 @@ internal static class ObservabilityExtensions
 
     internal static Sampler CreateSampler(ObservabilityOptions options)
         => new ParentBasedSampler(new TraceIdRatioBasedSampler(options.Tracing.SampleRatio));
+
+    private static void ConfigureOtlp(OtlpExporterOptions exporter, ObservabilityOptions options)
+    {
+        exporter.Endpoint = new Uri(options.Otlp.Endpoint!);
+        exporter.Protocol = options.Otlp.Protocol switch
+        {
+            "grpc" => OtlpExportProtocol.Grpc,
+            "http" or "http/protobuf" => OtlpExportProtocol.HttpProtobuf,
+            _ => throw new InvalidOperationException($"unsupported OTLP protocol: {options.Otlp.Protocol}")
+        };
+        exporter.Headers = string.Join(",",
+            options.Otlp.Headers.Select(header => $"{header.Key}={header.Value}"));
+        exporter.TimeoutMilliseconds = options.Otlp.TimeoutMilliseconds;
+    }
 }
