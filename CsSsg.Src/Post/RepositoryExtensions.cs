@@ -8,6 +8,7 @@ using MoreLinq;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
+using CsSsg.Src.Observability;
 using CsSsg.Src.SharedTypes;
 using static CsSsg.Src.Post.SharedContent;
 
@@ -313,10 +314,14 @@ internal static partial class RepositoryExtensions
         public async Task<Either<Failure, InsertResult>> CreateContentAsync(Guid userId, Contents contents,
             CancellationToken token)
         {
+            using var operation = RepositoryOperation.Start("repo.post.create", "insert");
             var toInsert = contents.ToDbRow(userId);
             var validity = toInsert.CheckValidity();
             if (validity is not null)
+            {
+                operation.SetResult(validity.Value);
                 return validity.Value;
+            }
 
             var didResolveDuplicate = false;
 
@@ -326,7 +331,9 @@ internal static partial class RepositoryExtensions
                     ctx.TryToInsertContentAsync, token);
             }, token);
 
-            return insertResult.ToEither(new InsertResult(toInsert.Slug, didResolveDuplicate)).Swap();
+            var result = insertResult.ToEither(new InsertResult(toInsert.Slug, didResolveDuplicate)).Swap();
+            operation.SetResult(result);
+            return result;
         }
 
         /// <summary>
@@ -352,9 +359,11 @@ internal static partial class RepositoryExtensions
         /// <param name="cToken">concurrent change detection token</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        public Task<Option<Failure>> UpdateContentAsync(Guid userId, string slug, Contents contents,
+        public async Task<Option<Failure>> UpdateContentAsync(Guid userId, string slug, Contents contents,
             ConcurrencyToken cToken, CancellationToken token)
-            => ctx.ExecuteFailableTransactionAsync(async _ =>
+        {
+            using var operation = RepositoryOperation.Start("repo.post.update", "update");
+            var result = await ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 var postRow = await SharedContent.RequireForUpdateAsync(ctx, ctx.Posts, slug, cToken, token);
 
@@ -371,6 +380,9 @@ internal static partial class RepositoryExtensions
                 // the revision insert trigger updates the post's latest-revision pointer and num_revs
                 ctx.ChangeTracker.Clear();
             }, token);
+            operation.SetResult(result);
+            return result;
+        }
 
         /// <summary>
         ///     Renames the slug for a post.
@@ -431,9 +443,11 @@ internal static partial class RepositoryExtensions
         /// <param name="cToken">concurrent change detection token</param>
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
-        public Task<Option<Failure>> DeleteContentAsync(Guid userId, string slug, ConcurrencyToken cToken,
+        public async Task<Option<Failure>> DeleteContentAsync(Guid userId, string slug, ConcurrencyToken cToken,
             CancellationToken token)
-        => ctx.ExecuteFailableTransactionAsync(async _ =>
+        {
+            using var operation = RepositoryOperation.Start("repo.post.delete", "delete");
+            var result = await ctx.ExecuteFailableTransactionAsync(async _ =>
             {
                 // fetch the row and optimistic concurrency tokens only; we will use raw sql for the delete because
                 // EF's change tracker doesn't like the weak circular reference and this will avoid an unnecessary
@@ -452,5 +466,8 @@ internal static partial class RepositoryExtensions
 
                 await ctx.Database.ExecuteSqlAsync($"DELETE FROM posts WHERE id={row.Id}", token);
             }, token);
+            operation.SetResult(result);
+            return result;
+        }
     }
 }

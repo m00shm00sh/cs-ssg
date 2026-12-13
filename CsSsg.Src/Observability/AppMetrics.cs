@@ -8,6 +8,7 @@ namespace CsSsg.Src.Observability;
 internal sealed class AppMetrics
 {
     internal const string MeterName = "CsSsg";
+    internal const string EntityFrameworkMeterName = "Microsoft.EntityFrameworkCore";
 
     public AppMetrics(IMeterFactory meterFactory)
     {

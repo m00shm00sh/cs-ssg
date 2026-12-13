@@ -8,6 +8,7 @@ using MoreLinq;
 using CsSsg.Src.Auth;
 using CsSsg.Src.Db;
 using CsSsg.Src.Filters;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Post;
 using static CsSsg.Src.Media.RepositorySupport;
 using static CsSsg.Src.Post.IManageCommand;
@@ -249,18 +250,28 @@ internal static partial class RepositoryExtensions
         public async Task<Either<Failure, InsertResult>> CreateNewMediaAsync(Guid userId, string slug, Object entry,
             CancellationToken token)
         {
+            using var operation = RepositoryOperation.Start("repo.media.create", "insert");
             var objectValidity = entry.CheckValidity();
             if (objectValidity is not null)
+            {
+                operation.SetResult(objectValidity.Value);
                 return objectValidity.Value;
+            }
 
             var toInsert = MakeMediaRow(userId, slug);
             var validity = toInsert.CheckValidity();
             if (validity is not null)
+            {
+                operation.SetResult(validity.Value);
                 return validity.Value;
+            }
             var revision = entry.ToRevisionRow(userId);
             validity = revision.CheckValidity();
             if (validity is not null)
+            {
+                operation.SetResult(validity.Value);
                 return validity.Value;
+            }
 
             // pre-assign ids so the verify predicate can detect an ambiguous commit
             toInsert.Id = Guid.CreateVersion7();
@@ -289,7 +300,9 @@ internal static partial class RepositoryExtensions
             async ct => await ctx.Media.AsNoTracking()
                 .AnyAsync(m => m.Id == toInsert.Id, ct),
             token);
-            return insertResult.ToEither(new InsertResult(toInsert.Slug, didResolveDuplicate)).Swap();
+            var result = insertResult.ToEither(new InsertResult(toInsert.Slug, didResolveDuplicate)).Swap();
+            operation.SetResult(result);
+            return result;
         }
 
 
@@ -420,6 +433,7 @@ internal static partial class RepositoryExtensions
         public async Task<Either<Failure, IEnumerable<string>>> DeleteMediaAsync(Guid userId, string slug,
             ConcurrencyToken cToken, Func<IEnumerable<string>, Option<Failure>> preflight, CancellationToken token)
         {
+            using var operation = RepositoryOperation.Start("repo.media.delete", "delete");
             IEnumerable<string> locations = null!;
             var failure = await ctx.ExecuteFailableTransactionAsync(async _ =>
             {
@@ -455,7 +469,9 @@ internal static partial class RepositoryExtensions
             }, token);
             if (failure.IsNone && locations is null)
                 throw new InvalidOperationException("no failure was detected but no locations were found");
-            return failure.ToEither(locations).Swap();
+            var result = failure.ToEither(locations).Swap();
+            operation.SetResult(result);
+            return result;
         }
     }
 }

@@ -7,6 +7,7 @@ using Npgsql;
 using NpgsqlTypes;
 
 using CsSsg.Src.Db;
+using CsSsg.Src.Observability;
 using CsSsg.Src.Post;
 using CsSsg.Src.SharedTypes;
 
@@ -70,19 +71,29 @@ internal static class RepositoryExtensions
         ///     the result of login,
         ///     <see cref="Either"/> <see cref="Failure"/> or the authenticated user <see cref="UserClaims"/>
         /// </returns>
-        public Task<Either<Failure, UserClaims>> LoginUserAsync(Request req, PasswordHasherRegistry passwordSvc,
-            CancellationToken token)
-            => ctx._doLoginUserAsync(req, passwordSvc, token);
+        public async Task<Either<Failure, UserClaims>> LoginUserAsync(Request req,
+            PasswordHasherRegistry passwordSvc, CancellationToken token)
+        {
+            using var operation = RepositoryOperation.Start("repo.user.login", "select");
+            var result = await ctx._doLoginUserAsync(req, passwordSvc, token);
+            operation.SetResult(result);
+            return result;
+        }
 
         /// Finds user id by email alone. <b>This bypasses password checking and must be treated with care.</b>
-        internal Task<Either<Failure, Guid>> FindUserByEmailAsync(string email, CancellationToken token)
-            => ctx._doLoginUserAsync(new Request
+        internal async Task<Either<Failure, Guid>> FindUserByEmailAsync(string email, CancellationToken token)
+        {
+            using var operation = RepositoryOperation.Start("repo.user.find_by_email", "select");
+            var result = await ctx._doLoginUserAsync(new Request
                 {
                     Email = email,
                     // ReSharper disable once NullableWarningSuppressionIsUsed
                     Password = null!
                 }, passwordSvc: null, token: token, checkPassword: false, includeRoles: false)
                 .MapAsync(uc => uc.Id);
+            operation.SetResult(result);
+            return result;
+        }
 
         private async Task<Either<Failure, UserClaims>> _doLoginUserAsync(Request request,
             PasswordHasherRegistry? passwordSvc, CancellationToken token, bool checkPassword = true,

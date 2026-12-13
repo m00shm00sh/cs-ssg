@@ -22,6 +22,8 @@ internal static class ObservabilityExtensions
             if (!options.Enabled)
                 return;
 
+            builder.Services.AddSingleton<EfDiagnosticObserver>();
+
             var otel = builder.Services.AddOpenTelemetry()
                 .ConfigureResource(resource => resource
                     .AddService(
@@ -34,15 +36,23 @@ internal static class ObservabilityExtensions
                     }));
 
             otel.WithTracing(tracing => tracing
+                .SetSampler(CreateSampler(options))
                 .AddSource(AppTelemetry.SourceName)
-                .AddAspNetCoreInstrumentation());
+                .AddAspNetCoreInstrumentation(instrumentation => instrumentation.Filter = context =>
+                    !context.Request.Path.StartsWithSegments(new PathString(options.Prometheus.Path))
+                    && !context.Request.Path.StartsWithSegments(new PathString("/s"))));
 
-            if (options.Prometheus.Enabled)
+            otel.WithMetrics(metrics =>
             {
-                otel.WithMetrics(metrics => metrics
+                metrics
+                    .AddAspNetCoreInstrumentation()
+                    .AddRuntimeInstrumentation()
                     .AddMeter(AppMetrics.MeterName)
-                    .AddPrometheusExporter());
-            }
+                    .AddMeter(AppMetrics.EntityFrameworkMeterName);
+
+                if (options.Prometheus.Enabled)
+                    metrics.AddPrometheusExporter();
+            });
         }
     }
 
@@ -57,6 +67,7 @@ internal static class ObservabilityExtensions
             if (!options.Enabled)
                 return;
 
+            _ = app.Services.GetRequiredService<EfDiagnosticObserver>();
             app.UseMiddleware<TraceContextMiddleware>();
 
             if (options.Prometheus.Enabled)
@@ -66,4 +77,7 @@ internal static class ObservabilityExtensions
             }
         }
     }
+
+    internal static Sampler CreateSampler(ObservabilityOptions options)
+        => new ParentBasedSampler(new TraceIdRatioBasedSampler(options.Tracing.SampleRatio));
 }
