@@ -39,6 +39,8 @@ internal sealed class MediaUploadOperation : IDisposable
     internal void SetResult(Option<Failure> result)
         => _result = result.Match(ContentResults.For, () => "success");
 
+    internal void SetResult(string result) => _result = result;
+
     public void Dispose()
     {
         if (_disposed)
