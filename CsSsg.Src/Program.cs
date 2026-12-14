@@ -54,7 +54,6 @@ builder.Services.AddAuthorization();
 builder.AddAppObservability();
 builder.AddAppRateLimiting();
 builder.Services.AddSingleton<IPasswordHasher, Argon2IdPasswordHasher>();
-builder.Services.AddSingleton<PasswordHasherRegistry>();
 builder.Services.AddExceptionHandler<ExceptionHandler>();
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetFromEnvironmentOrConfig(
@@ -112,6 +111,6 @@ var appMetrics = app.Services.GetRequiredService<AppMetrics>();
 app.AddBlogRoutes(flags, loggerFactory, cache, appMetrics, API_PREFIX);
 app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolver>(), cache, appMetrics,
     API_PREFIX);
-app.AddUserRoutes(flags, envGate, app.Services.GetRequiredService<PasswordHasherRegistry>(), cache,
+app.AddUserRoutes(flags, envGate, app.Services.GetSinglePasswordHasher(), cache,
     loggerFactory, app.Services.GetRequiredService<ILoginAttemptLimiter>(), appMetrics, API_PREFIX);
 app.Run();

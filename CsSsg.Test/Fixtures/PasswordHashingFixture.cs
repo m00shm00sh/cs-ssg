@@ -5,11 +5,5 @@ namespace CsSsg.Test.Fixtures;
 
 public class PasswordHashingFixture
 {
-    public IPasswordHasher Handler { get; } = new TestPasswordHasher();
-    public PasswordHasherRegistry PasswordSvc { get; }
-
-    public PasswordHashingFixture()
-    {
-        PasswordSvc = new PasswordHasherRegistry([Handler]);
-    }
+    public IPasswordHasher Hasher { get; } = new TestPasswordHasher();
 }

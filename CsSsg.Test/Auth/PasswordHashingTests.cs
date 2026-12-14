@@ -1,4 +1,5 @@
 using CsSsg.Src.Auth;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CsSsg.Test.Auth;
 
@@ -13,7 +14,6 @@ public class PasswordHashingTests
         var hash = await hasher.CreateHashString(password);
 
         Assert.StartsWith("$argon2", hash, StringComparison.Ordinal);
-        Assert.True(hasher.CanHandleHashString(hash));
         Assert.True(await hasher.VerifyHashString(password, hash));
     }
 
@@ -29,77 +29,43 @@ public class PasswordHashingTests
     }
 
     [Fact]
-    public async Task PasswordHasherRegistry_UsesDefaultForCreationAndFindsHandlerForVerification()
+    public async Task Argon2IdPasswordHasher_RejectsMalformedHash()
     {
-        var registry = new PasswordHasherRegistry([
-            new OtherPrefixedPasswordHasher(),
-            new DefaultPrefixedPasswordHasher()
-        ]);
+        var hasher = new Argon2IdPasswordHasher();
 
-        var defaultHash = await registry.CreateHashString("password");
-        var otherHash = await new OtherPrefixedPasswordHasher().CreateHashString("password");
-
-        Assert.StartsWith(DefaultPrefixedPasswordHasher.Prefix, defaultHash, StringComparison.Ordinal);
-        Assert.True(await registry.VerifyHashString("password", otherHash));
+        Assert.False(await hasher.VerifyHashString("password", "not a hash"));
+        Assert.False(await hasher.VerifyHashString("password", "$other$password"));
+        Assert.False(await hasher.VerifyHashString("password", ""));
     }
 
     [Fact]
-    public async Task PasswordHasherRegistry_AcceptsSingleDefaultHandler()
+    public void GetSinglePasswordHasher_AcceptsSingleRegistration()
     {
-        var registry = new PasswordHasherRegistry([new DefaultPrefixedPasswordHasher()]);
+        var hasher = new TestPasswordHasher();
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordHasher>(hasher);
+        using var provider = services.BuildServiceProvider();
 
-        var hash = await registry.CreateHashString("password");
-
-        Assert.StartsWith(DefaultPrefixedPasswordHasher.Prefix, hash, StringComparison.Ordinal);
-        Assert.True(await registry.VerifyHashString("password", hash));
+        Assert.Same(hasher, provider.GetSinglePasswordHasher());
     }
 
     [Fact]
-    public void PasswordHasherRegistry_RejectsZeroHandlers()
+    public void GetSinglePasswordHasher_RejectsZeroRegistrations()
     {
-        Assert.Throws<InvalidOperationException>(() => new PasswordHasherRegistry([]));
+        var services = new ServiceCollection();
+        using var provider = services.BuildServiceProvider();
+
+        Assert.Throws<InvalidOperationException>(() => provider.GetSinglePasswordHasher());
     }
 
     [Fact]
-    public void PasswordHasherRegistry_RejectsSingleHandlerWithoutDefaultAttribute()
+    public void GetSinglePasswordHasher_RejectsMultipleRegistrations()
     {
-        Assert.Throws<InvalidOperationException>(() =>
-            new PasswordHasherRegistry([new OtherPrefixedPasswordHasher()]));
-    }
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordHasher, TestPasswordHasher>();
+        services.AddSingleton<IPasswordHasher, TestPasswordHasher>();
+        using var provider = services.BuildServiceProvider();
 
-    [Fact]
-    public void PasswordHasherRegistry_RejectsMultipleDefaultHandlers()
-    {
-        Assert.Throws<InvalidOperationException>(() =>
-            new PasswordHasherRegistry([new DefaultPrefixedPasswordHasher(), new DefaultPrefixedPasswordHasher()]));
-    }
-
-    private sealed class OtherPrefixedPasswordHasher : IPasswordHasher
-    {
-        private const string Prefix = "$other$";
-
-        public bool CanHandleHashString(string hash)
-            => hash.StartsWith(Prefix, StringComparison.Ordinal);
-
-        public ValueTask<string> CreateHashString(string plainText)
-            => ValueTask.FromResult(Prefix + plainText);
-
-        public ValueTask<bool> VerifyHashString(string plainText, string hash)
-            => ValueTask.FromResult(CanHandleHashString(hash) && hash == Prefix + plainText);
-    }
-
-    [DefaultHashHandler]
-    private sealed class DefaultPrefixedPasswordHasher : IPasswordHasher
-    {
-        public const string Prefix = "$default$";
-
-        public bool CanHandleHashString(string hash)
-            => hash.StartsWith(Prefix, StringComparison.Ordinal);
-
-        public ValueTask<string> CreateHashString(string plainText)
-            => ValueTask.FromResult(Prefix + plainText);
-
-        public ValueTask<bool> VerifyHashString(string plainText, string hash)
-            => ValueTask.FromResult(CanHandleHashString(hash) && hash == Prefix + plainText);
+        Assert.Throws<InvalidOperationException>(() => provider.GetSinglePasswordHasher());
     }
 }

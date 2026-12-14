@@ -12,7 +12,7 @@ namespace CsSsg.Test.User;
 /// <summary>
 /// User routing implementation shared by unit tests.
 /// </summary>
-internal sealed class UserRouting(PasswordHasherRegistry passwordSvc, IFusionCache cache,
+internal sealed class UserRouting(IPasswordHasher passwordSvc, IFusionCache cache,
     ILoggerFactory loggerFactory, RateLimitOptions? rateLimitOptions = null, AppMetrics? metrics = null)
 {
     internal CsSsg.Src.User.RoutingImpl Shared { get; } = new(passwordSvc, cache, loggerFactory,

@@ -20,7 +20,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
 {
 #region scaffolding
     private readonly Func<AppDbContext> _contextFactory;
-    private readonly PasswordHasherRegistry _passwordSvc;
+    private readonly IPasswordHasher _passwordSvc;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ApiTests> _logger;
     private readonly IFusionCache _cache = new FusionCache(new FusionCacheOptions());
@@ -32,7 +32,7 @@ public partial class ApiTests : IClassFixture<PostgresFixture>, IClassFixture<Pa
         _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
         fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
         _contextFactory = fixture.CreateContext;
-        _passwordSvc = hashingFixture.PasswordSvc;
+        _passwordSvc = hashingFixture.Hasher;
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
         PostRouting = new CsSsg.Test.Post.PostRouting(_loggerFactory, _cache).Shared;

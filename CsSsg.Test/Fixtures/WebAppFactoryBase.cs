@@ -46,7 +46,7 @@ internal abstract class WebAppFactoryBase(
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IPasswordHasher>();
-            services.AddSingleton(hashingFixture.Handler);
+            services.AddSingleton<IPasswordHasher>(hashingFixture.Hasher);
             ConfigureServices(services);
         });
         return base.CreateHost(builder);
