@@ -14,7 +14,7 @@ namespace CsSsg.Src.User;
 using static RepositorySupport;
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
-internal partial class RoutingImpl(PasswordHasherRegistry passwordSvc, IFusionCache cache,
+internal partial class RoutingImpl(IPasswordHasher passwordSvc, IFusionCache cache,
     ILoggerFactory loggerFactory, ILoginAttemptLimiter loginAttemptLimiter, AppMetrics metrics)
 {
     private static readonly UserClaims EmptyClaims = new(Guid.Empty, []);

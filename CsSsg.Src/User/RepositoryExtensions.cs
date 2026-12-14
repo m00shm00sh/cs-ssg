@@ -30,10 +30,10 @@ internal static class RepositoryExtensions
         ///     the result of inserting, <see cref="Either"/> <see cref="Failure"/> or created <see cref="Guid"/>
         /// </returns>
         public async Task<Either<Failure, UserClaims>> CreateUserAsync(Request request,
-            PasswordHasherRegistry passwordSvc, CancellationToken token)
+            IPasswordHasher passwordSvc, CancellationToken token)
         {
             var row = await request.ToDbRow(passwordSvc);
-            var validity = row.CheckValidity(passwordSvc);
+            var validity = row.CheckValidity();
             if (validity is not null)
                 return validity.Value;
 
@@ -72,7 +72,7 @@ internal static class RepositoryExtensions
         ///     <see cref="Either"/> <see cref="Failure"/> or the authenticated user <see cref="UserClaims"/>
         /// </returns>
         public async Task<Either<Failure, UserClaims>> LoginUserAsync(Request req,
-            PasswordHasherRegistry passwordSvc, CancellationToken token)
+            IPasswordHasher passwordSvc, CancellationToken token)
         {
             using var operation = RepositoryOperation.Start("repo.user.login", "select");
             var result = await ctx._doLoginUserAsync(req, passwordSvc, token);
@@ -96,7 +96,7 @@ internal static class RepositoryExtensions
         }
 
         private async Task<Either<Failure, UserClaims>> _doLoginUserAsync(Request request,
-            PasswordHasherRegistry? passwordSvc, CancellationToken token, bool checkPassword = true,
+            IPasswordHasher? passwordSvc, CancellationToken token, bool checkPassword = true,
             bool includeRoles = true)
         {
             var query = ctx.Users.Where(u => u.Email == request.Email);
@@ -117,8 +117,6 @@ internal static class RepositoryExtensions
             {
                 if (passwordSvc is null)
                     throw new InvalidOperationException("password service is required when checking passwords");
-                if (!passwordSvc.CanHandleHashString(row.PassV2))
-                    throw new InvalidOperationException("couldn't find hash handler");
                 if (!await passwordSvc.VerifyHashString(request.Password, row.PassV2))
                     return Failure.NotPermitted;
             }
@@ -311,10 +309,10 @@ internal static class RepositoryExtensions
         /// <param name="token">async cancellation token</param>
         /// <returns>a <see cref="Failure"/>, if any occurred, otherwise <c>None</c></returns>
         public async Task<Option<Failure>> UpdateUserAsync(Guid userId, Request newDetails,
-            PasswordHasherRegistry passwordSvc, CancellationToken token)
+            IPasswordHasher passwordSvc, CancellationToken token)
         {
             var newRow = await newDetails.ToDbRow(passwordSvc);
-            var validity = newRow.CheckValidity(passwordSvc);
+            var validity = newRow.CheckValidity();
             if (validity is not null)
                 return validity.Value;
             var row = await ctx.Users.FindAsync([userId], token);

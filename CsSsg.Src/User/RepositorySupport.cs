@@ -67,7 +67,7 @@ internal static class RepositorySupport
 
     extension(Request req)
     {
-        internal async Task<Src.Db.User> ToDbRow(PasswordHasherRegistry passwordSvc)
+        internal async Task<Src.Db.User> ToDbRow(IPasswordHasher passwordSvc)
             => new()
             {
                 Email = req.Email,
@@ -77,14 +77,12 @@ internal static class RepositorySupport
 
     extension(Src.Db.User user)
     {
-        internal Failure? CheckValidity(PasswordHasherRegistry passwordSvc)
+        internal Failure? CheckValidity()
         {
             if (user.Email.Length is < 1 or > RepositoryConstants.USER_EMAIL_MAXLEN)
                 return Failure.TooLong;
             if (user.PassV2.Length > RepositoryConstants.USER_PASSV2_MAXLEN)
                 throw new InvalidOperationException("Unexpected password hash length.");
-            if (!passwordSvc.CanHandleHashString(user.PassV2))
-                throw new InvalidOperationException("couldn't find hash handler");
             return null;
         }
     }

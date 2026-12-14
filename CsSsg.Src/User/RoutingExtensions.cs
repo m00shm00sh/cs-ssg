@@ -18,7 +18,7 @@ internal static class RoutingExtensions
     extension(WebApplication app)
     {
         public void AddUserRoutes(Features featureFlags, EnvironmentFeature envFlags,
-            PasswordHasherRegistry passwordSvc, IFusionCache cache, ILoggerFactory loggerFactory,
+            IPasswordHasher passwordSvc, IFusionCache cache, ILoggerFactory loggerFactory,
             ILoginAttemptLimiter loginAttemptLimiter, AppMetrics metrics, string apiPrefix)
         {
             var impl = new RoutingImpl(passwordSvc, cache, loggerFactory, loginAttemptLimiter, metrics);

@@ -28,7 +28,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
     #region scaffolding
 
     private readonly Func<AppDbContext> _contextFactory;
-    private readonly PasswordHasherRegistry _passwordSvc;
+    private readonly IPasswordHasher _passwordSvc;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ApiTests> _logger;
 
@@ -50,7 +50,7 @@ public class FilterTests : IClassFixture<PostgresFixture>, IClassFixture<Passwor
         _loggerFactory = LoggerFactory.Create(builder => builder.AddXUnit(outputHelper));
         fixture.DbContextOptionsBuilder.UseLoggerFactory(_loggerFactory);
         _contextFactory = fixture.CreateContext;
-        _passwordSvc = hashingFixture.PasswordSvc;
+        _passwordSvc = hashingFixture.Hasher;
         _logger = _loggerFactory.CreateLogger<ApiTests>();
 
         MediaRouting = new CsSsg.Test.Media.MediaRouting(_loggerFactory, _cache).Shared;
