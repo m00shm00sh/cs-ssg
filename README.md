@@ -62,9 +62,9 @@
   limits only when they are stricter than the bucket defaults: the permit limit may not exceed the default
   limit and the window may not be shorter. `admin-users` may set any limit and manage another user's keys
   under `/api/v1/user/{email}/api-keys`.
-- Self-service keys may include write or bulk permits, but a permit does not grant roles. Effective access is
-  still the intersection of the key permit and the owner's current roles; the remaining policy question is
-  whether self-service keys should be allowed to carry write/bulk permits at all.
+- Self-service keys may include write or bulk permits. A permit does not grant roles: effective access is
+  still the intersection of the key permit and the owner's current roles. Write/bulk permits are allowed by
+  policy because they cannot exceed the owner's permissions.
 - The plaintext token is returned exactly once at creation. Only its SHA-256 hash and display prefix are
   stored.
 - API-key auth snapshots are cached for 30 seconds. Revocation and permit changes invalidate the key entry

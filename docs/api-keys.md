@@ -64,10 +64,9 @@ result is stricter than the bucket default: the limit must not exceed the defaul
 not be shorter than the default window. A positive `max_batch_size` is also stricter than the uncapped
 default. `admin-users` may set any limit or window and may create keys for another user.
 
-Self-service keys may include write or bulk permits, but a permit does not grant roles. Effective access is
-still the intersection of the key permit and the owner's current roles. The remaining policy question is
-whether self-service keys should be allowed to carry write/bulk permits at all; the current implementation
-allows them because they cannot exceed the owner's permissions.
+Self-service keys may include write or bulk permits. A permit does not grant roles: effective access is the
+intersection of the key permit and the owner's current roles. Write/bulk permits are intentionally allowed for
+self-service keys because they cannot exceed the owner's permissions.
 
 The create response is the only response containing the plaintext token:
 
