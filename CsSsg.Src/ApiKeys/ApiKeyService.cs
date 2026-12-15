@@ -81,6 +81,10 @@ internal sealed class ApiKeyService(AppDbContext db)
         return key.ToView();
     }
 
+    internal Task<bool> BelongsToAsync(Guid keyId, Guid ownerUid, CancellationToken token)
+        => db.ApiKeys.AsNoTracking()
+            .AnyAsync(key => key.Id == keyId && key.UserId == ownerUid, token);
+
     internal async Task<Either<ApiKeyFailure, bool>> RevokeAsync(Guid actorUid, bool actorIsAdmin, Guid keyId,
         CancellationToken token)
     {

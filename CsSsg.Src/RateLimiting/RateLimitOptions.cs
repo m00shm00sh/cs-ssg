@@ -173,6 +173,13 @@ public sealed class RateLimitOptions
             AdminPermitLimit = 100,
             GlobalPermitLimit = 600,
             WindowSeconds = 60
+        },
+        [RateLimitBuckets.ApiKeyManagement] = new()
+        {
+            PermitLimit = 10,
+            AdminPermitLimit = 30,
+            GlobalPermitLimit = 100,
+            WindowSeconds = 60
         }
     };
 }

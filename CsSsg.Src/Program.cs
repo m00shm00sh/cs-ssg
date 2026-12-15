@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
+using CsSsg.Src.ApiKeys;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Media;
@@ -38,6 +39,7 @@ flags.Gate(Features.JsonApi, () =>
     builder.ConfigureJwt();
     builder.ConfigureApiKeys();
     builder.Services.AddScoped<TokenService>();
+    builder.Services.AddScoped<ApiKeyService>();
     JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 });
 builder.Services.AddFusionCache()
@@ -118,4 +120,5 @@ app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolve
     API_PREFIX);
 app.AddUserRoutes(flags, envGate, app.Services.GetSinglePasswordHasher(), cache,
     loggerFactory, app.Services.GetRequiredService<ILoginAttemptLimiter>(), appMetrics, API_PREFIX);
+flags.Gate(Features.JsonApi, () => ApiKeyRoutes.AddApiKeyRoutes(app, API_PREFIX));
 app.Run();
