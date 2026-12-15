@@ -16,7 +16,8 @@ prefix. API keys are not accepted on user, role, admin, login, or API-key manage
 ## Permits
 
 A permit is a rate-limit bucket name. A key may use an endpoint only when it has a matching permit. Permits are
-opt-in:
+opt-in. Only content and bulk buckets are valid key permits; user, role, admin, login, and key-management
+buckets remain JWT-only.
 
 | State | Result |
 |---|---|

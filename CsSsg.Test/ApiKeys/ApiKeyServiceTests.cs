@@ -152,6 +152,11 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
         Assert.Equal(ApiKeyFailure.Invalid,
             invalid.Match(_ => throw new InvalidOperationException(), failure => failure));
 
+        var jwtOnlyBucket = await service.ReplacePermitsAsync(owner.Id, true, created.Key.Id,
+            [new ApiKeyPermitInput(RateLimitBuckets.ApiKeyManagement)], token);
+        Assert.Equal(ApiKeyFailure.Invalid,
+            jwtOnlyBucket.Match(_ => throw new InvalidOperationException(), failure => failure));
+
         var replaced = await service.ReplacePermitsAsync(owner.Id, true, created.Key.Id,
             [new ApiKeyPermitInput(RateLimitBuckets.ViewPosts)], token);
         Assert.True(replaced.Match(value => value, _ => throw new InvalidOperationException("replace failed")));

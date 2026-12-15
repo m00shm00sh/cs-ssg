@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 using LanguageExt;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +19,24 @@ internal sealed class ApiKeyService(AppDbContext db)
     private const int MaxActiveKeysPerUser = 25;
     private const int MaxPermitLimit = 1_000_000;
     private const int MaxWindowSeconds = 86_400;
+
+    // API keys are accepted only by the content JSON routes. User, role, admin, login, and key-management
+    // buckets stay JWT-only, so they are not valid key permits.
+    private static readonly FrozenSet<string> AllowedPermits = new[]
+    {
+        RateLimitBuckets.ViewMedia,
+        RateLimitBuckets.ViewMediaHistory,
+        RateLimitBuckets.ViewMediaObjects,
+        RateLimitBuckets.ViewPosts,
+        RateLimitBuckets.ViewPostHistory,
+        RateLimitBuckets.ViewCommentHistory,
+        RateLimitBuckets.PostContentWrites,
+        RateLimitBuckets.PostMetadataWrites,
+        RateLimitBuckets.MediaWrites,
+        RateLimitBuckets.MediaUploads,
+        RateLimitBuckets.CommentWrites,
+        RateLimitBuckets.BulkOperations
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     internal async Task<Either<ApiKeyFailure, CreatedApiKey>> CreateAsync(Guid actorUid, bool actorIsAdmin,
         Guid ownerUid, CreateApiKeyRequest request, CancellationToken token)
@@ -157,7 +177,7 @@ internal sealed class ApiKeyService(AppDbContext db)
         {
             var permitName = input.Permit.Trim().ToLowerInvariant();
             if (permitName.Length is < 1 or > MaxPermitLength
-                || !RateLimitBuckets.All.Contains(permitName, StringComparer.Ordinal)
+                || !AllowedPermits.Contains(permitName)
                 || !seen.Add(permitName))
             {
                 return ApiKeyFailure.Invalid;
