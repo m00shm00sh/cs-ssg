@@ -25,6 +25,8 @@ public partial class ApiTests
         Assert.StartsWith("cssg_", created!.Token, StringComparison.Ordinal);
         Assert.Equal(2, created.Key.Permits.Count);
 
+        (await _getWithApiKeyAsync("/media", created.Token)).EnsureSuccessStatusCode();
+
         var list = await _client.ApiGetWithOptionsAsync("/user/api-keys",
             new GetOptions { Bearer = user.Bearer }, token: TestContext.Current.CancellationToken);
         list.EnsureSuccessStatusCode();
@@ -37,6 +39,9 @@ public partial class ApiTests
             TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
 
+        var revoked = await _getWithApiKeyAsync("/media", created.Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+
         list = await _client.ApiGetWithOptionsAsync("/user/api-keys",
             new GetOptions { Bearer = user.Bearer }, token: TestContext.Current.CancellationToken);
         keys = await list.ReadAsJsonAsync<List<ApiKeyView>>(TestContext.Current.CancellationToken);
@@ -44,15 +49,44 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task TestApiKeyManagement_SelfCannotSetExplicitLimits()
+    public async Task TestApiKeyManagement_PermitChangeInvalidatesAuthCache()
     {
         var user = await _signupUserAsync();
-        var request = new CreateApiKeyRequest("limited", Permits:
+        var create = await _client.ApiPostJsonWithBearerAsync("/user/api-keys", user.Bearer,
+            new CreateApiKeyRequest("media-key", Permits: [new ApiKeyPermitInput("view-media")]),
+            token: TestContext.Current.CancellationToken);
+        var created = await create.ReadAsJsonAsync<CreatedApiKey>(TestContext.Current.CancellationToken);
+        (await _getWithApiKeyAsync("/media", created!.Token)).EnsureSuccessStatusCode();
+
+        var replace = await _client.ApiPutJsonWithBearerAsync($"/user/api-keys/{created.Key.Id}/permits",
+            user.Bearer, new ReplaceApiKeyPermitsRequest([new ApiKeyPermitInput("view-posts")]),
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, replace.StatusCode);
+
+        var denied = await _getWithApiKeyAsync("/media", created.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task TestApiKeyManagement_SelfCanSetOnlyStricterLimits()
+    {
+        var user = await _signupUserAsync();
+        var stricter = new CreateApiKeyRequest("limited", Permits:
         [
             new ApiKeyPermitInput("view-posts", PermitLimit: 10, WindowSeconds: 60)
         ]);
 
-        var response = await _client.ApiPostJsonWithBearerAsync("/user/api-keys", user.Bearer, request,
+        var response = await _client.ApiPostJsonWithBearerAsync("/user/api-keys", user.Bearer, stricter,
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.ReadAsJsonAsync<CreatedApiKey>(TestContext.Current.CancellationToken);
+        Assert.Equal(10, Assert.Single(created!.Key.Permits).PermitLimit);
+
+        var looser = new CreateApiKeyRequest("looser-limit", Permits:
+        [
+            new ApiKeyPermitInput("view-posts", PermitLimit: 301, WindowSeconds: 60)
+        ]);
+        response = await _client.ApiPostJsonWithBearerAsync("/user/api-keys", user.Bearer, looser,
             token: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }

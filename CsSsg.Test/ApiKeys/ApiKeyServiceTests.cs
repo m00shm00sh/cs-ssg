@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.ApiKeys;
 using CsSsg.Src.Db;
@@ -36,7 +37,7 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
         await using var db = _contextFactory();
         var token = TestContext.Current.CancellationToken;
         var user = await _createUserAsync(db, token);
-        var service = new ApiKeyService(db);
+        var service = _service(db);
 
         var result = await service.CreateAsync(user.Id, actorIsAdmin: false, user.Id,
             new CreateApiKeyRequest("reader", Permits:
@@ -59,22 +60,37 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
     }
 
     [Fact]
-    public async Task TestCreateSelfKey_RejectsExplicitLimits()
+    public async Task TestCreateSelfKey_AllowsOnlyStricterExplicitLimits()
     {
         await using var db = _contextFactory();
         var token = TestContext.Current.CancellationToken;
         var user = await _createUserAsync(db, token);
-        var service = new ApiKeyService(db);
+        var service = _service(db);
 
-        var result = await service.CreateAsync(user.Id, actorIsAdmin: false, user.Id,
+        var stricter = await service.CreateAsync(user.Id, actorIsAdmin: false, user.Id,
             new CreateApiKeyRequest("writer", Permits:
             [
-                new ApiKeyPermitInput(RateLimitBuckets.PostContentWrites, PermitLimit: 10, WindowSeconds: 60)
+                new ApiKeyPermitInput(RateLimitBuckets.PostContentWrites, PermitLimit: 10,
+                    WindowSeconds: 60, MaxBatchSize: 5)
             ]), token);
+        var created = stricter.Match(value => value, _ => throw new InvalidOperationException("create failed"));
+        Assert.Equal("limit", Assert.Single(created.Key.Permits).Mode);
 
-        Assert.True(result.IsLeft);
+        var looserLimit = await service.CreateAsync(user.Id, actorIsAdmin: false, user.Id,
+            new CreateApiKeyRequest("looser-limit", Permits:
+            [
+                new ApiKeyPermitInput(RateLimitBuckets.PostContentWrites, PermitLimit: 31, WindowSeconds: 60)
+            ]), token);
         Assert.Equal(ApiKeyFailure.NotPermitted,
-            result.Match(_ => throw new InvalidOperationException(), failure => failure));
+            looserLimit.Match(_ => throw new InvalidOperationException(), failure => failure));
+
+        var shorterWindow = await service.CreateAsync(user.Id, actorIsAdmin: false, user.Id,
+            new CreateApiKeyRequest("shorter-window", Permits:
+            [
+                new ApiKeyPermitInput(RateLimitBuckets.PostContentWrites, PermitLimit: 10, WindowSeconds: 30)
+            ]), token);
+        Assert.Equal(ApiKeyFailure.NotPermitted,
+            shorterWindow.Match(_ => throw new InvalidOperationException(), failure => failure));
     }
 
     [Fact]
@@ -84,7 +100,7 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
         var token = TestContext.Current.CancellationToken;
         var admin = await _createUserAsync(db, token);
         var owner = await _createUserAsync(db, token);
-        var service = new ApiKeyService(db);
+        var service = _service(db);
 
         var result = await service.CreateAsync(admin.Id, actorIsAdmin: true, owner.Id,
             new CreateApiKeyRequest("bulk", Permits:
@@ -109,7 +125,7 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
         var owner = await _createUserAsync(db, token);
         var other = await _createUserAsync(db, token);
         var admin = await _createUserAsync(db, token);
-        var service = new ApiKeyService(db);
+        var service = _service(db);
         var created = (await service.CreateAsync(owner.Id, false, owner.Id,
             new CreateApiKeyRequest("owner", Permits:
             [
@@ -129,12 +145,13 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
     }
 
     [Fact]
-    public async Task TestReplacePermits_IsAdminOnlyAndValidatesNames()
+    public async Task TestReplacePermits_AllowsOwnerAndValidatesNames()
     {
         await using var db = _contextFactory();
         var token = TestContext.Current.CancellationToken;
         var owner = await _createUserAsync(db, token);
-        var service = new ApiKeyService(db);
+        var other = await _createUserAsync(db, token);
+        var service = _service(db);
         var created = (await service.CreateAsync(owner.Id, false, owner.Id,
             new CreateApiKeyRequest("owner", Permits:
             [
@@ -142,10 +159,14 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
             ]), token))
             .Match(value => value, _ => throw new InvalidOperationException("create failed"));
 
-        var nonAdmin = await service.ReplacePermitsAsync(owner.Id, false, created.Key.Id,
+        var ownerReplace = await service.ReplacePermitsAsync(owner.Id, false, created.Key.Id,
             [new ApiKeyPermitInput(RateLimitBuckets.ViewMedia)], token);
+        Assert.True(ownerReplace.Match(value => value, _ => throw new InvalidOperationException("replace failed")));
+
+        var otherReplace = await service.ReplacePermitsAsync(other.Id, false, created.Key.Id,
+            [new ApiKeyPermitInput(RateLimitBuckets.ViewPosts)], token);
         Assert.Equal(ApiKeyFailure.NotPermitted,
-            nonAdmin.Match(_ => throw new InvalidOperationException(), failure => failure));
+            otherReplace.Match(_ => throw new InvalidOperationException(), failure => failure));
 
         var invalid = await service.ReplacePermitsAsync(owner.Id, true, created.Key.Id,
             [new ApiKeyPermitInput("not-a-bucket")], token);
@@ -169,6 +190,9 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
             .SingleAsync(key => key.Id == created.Key.Id, token);
         Assert.Equal(RateLimitBuckets.ViewMedia, Assert.Single(row.Permits).Permit);
     }
+
+    private static ApiKeyService _service(AppDbContext db)
+        => new(db, new RateLimitOptions(), new FusionCache(new FusionCacheOptions()));
 
     private static async Task<CsSsg.Src.Db.User> _createUserAsync(AppDbContext db, CancellationToken token)
     {

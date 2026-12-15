@@ -40,6 +40,7 @@ flags.Gate(Features.JsonApi, () =>
     builder.ConfigureApiKeys();
     builder.Services.AddScoped<TokenService>();
     builder.Services.AddScoped<ApiKeyService>();
+    builder.Services.AddSingleton<ApiKeyLastUsedTracker>();
     JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 });
 builder.Services.AddFusionCache()

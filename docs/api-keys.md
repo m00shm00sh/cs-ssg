@@ -59,9 +59,15 @@ Create request:
 }
 ```
 
-Users may choose permits but cannot set `permit_limit`, `window_seconds`, or `max_batch_size`. Only
-`admin-users` may set limits or create keys for another user. Self-service keys therefore always use
-`inherit`.
+Users may choose content/bulk permits. A non-admin may set `permit_limit` and `window_seconds` only when the
+result is stricter than the bucket default: the limit must not exceed the default limit and the window must
+not be shorter than the default window. A positive `max_batch_size` is also stricter than the uncapped
+default. `admin-users` may set any limit or window and may create keys for another user.
+
+Self-service keys may include write or bulk permits, but a permit does not grant roles. Effective access is
+still the intersection of the key permit and the owner's current roles. The remaining policy question is
+whether self-service keys should be allowed to carry write/bulk permits at all; the current implementation
+allows them because they cannot exceed the owner's permissions.
 
 The create response is the only response containing the plaintext token:
 
@@ -94,11 +100,26 @@ The create response is the only response containing the plaintext token:
 - Live counters are in memory and per instance, as with other rate-limit buckets. A multi-instance deployment
   should use a gateway or shared counter store for a cluster-wide limit.
 
+## Authentication cache
+
+- Authenticated key snapshots are cached in FusionCache for 30 seconds. The snapshot contains the key ID,
+  owner, PVer, roles, permits, expiry, and last-used time.
+- A cache hit avoids the key/roles/permits join. The owner's current PVer is checked through the existing user
+  snapshot cache; a role change causes the key snapshot to be discarded and reloaded.
+- Revocation and permit replacement invalidate the specific key entry by tag.
+- User deletion or role replacement clears all API-key auth snapshots.
+- Expiry is checked on every request, even on a cache hit.
+- Out-of-band database edits can remain visible until the 30-second TTL expires.
+- `last_used_at` is throttled to at most one database update per key per five minutes per instance, even on
+  cache hits.
+- Invalid tokens are not negatively cached, so a flood of distinct invalid tokens still reaches PostgreSQL.
+  IP/bucket rate limiting is the intended protection at the edge.
+
 ## Security and operations
 
 - The plaintext token is never stored or logged.
 - Only the SHA-256 hash and display prefix are persisted.
-- Revocation and permit changes are immediate because API-key authentication is not cached.
+- Revocation and permit changes from the API are immediate. Out-of-band changes are bounded by the cache TTL.
 - `last_used_at` is updated at most once per five minutes per key; a failed update does not fail authentication.
 - Deleting a user cascades to that user's keys and permits.
 - Keys cannot manage other keys; management routes remain JWT-only.

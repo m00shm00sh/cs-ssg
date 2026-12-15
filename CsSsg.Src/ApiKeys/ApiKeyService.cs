@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 
 using LanguageExt;
 using Microsoft.EntityFrameworkCore;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Db;
 using CsSsg.Src.RateLimiting;
@@ -10,9 +11,9 @@ namespace CsSsg.Src.ApiKeys;
 
 /// <summary>
 /// Creates, lists, revokes, and re-scopes API keys. Authorization decisions (who may manage a key) are made by
-/// the route layer; this service enforces ownership, validation, and the admin-only limit rules.
+/// the route layer; this service enforces ownership, validation, and the admin/stricter-limit rules.
 /// </summary>
-internal sealed class ApiKeyService(AppDbContext db)
+internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitOptions, IFusionCache cache)
 {
     private const int MaxNameLength = 128;
     private const int MaxPermitLength = 64;
@@ -120,20 +121,18 @@ internal sealed class ApiKeyService(AppDbContext db)
             await db.SaveChangesAsync(token);
         }
 
+        await ApiKeyAuthCache.InvalidateKeyAsync(cache, key.KeyHash, token);
         return true;
     }
 
     internal async Task<Either<ApiKeyFailure, bool>> ReplacePermitsAsync(Guid actorUid, bool actorIsAdmin,
         Guid keyId, IReadOnlyCollection<ApiKeyPermitInput> requestedPermits, CancellationToken token)
     {
-        if (!actorIsAdmin)
-            return ApiKeyFailure.NotPermitted;
-
         var key = await db.ApiKeys.Include(k => k.Permits)
             .SingleOrDefaultAsync(k => k.Id == keyId, token);
         if (key is null)
             return ApiKeyFailure.NotFound;
-        if (key.UserId != actorUid && !actorIsAdmin)
+        if (!actorIsAdmin && key.UserId != actorUid)
             return ApiKeyFailure.NotPermitted;
 
         var permits = _buildPermits(requestedPermits, actorIsAdmin);
@@ -152,6 +151,7 @@ internal sealed class ApiKeyService(AppDbContext db)
 
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
+        await ApiKeyAuthCache.InvalidateKeyAsync(cache, key.KeyHash, token);
         return true;
     }
 
@@ -165,7 +165,7 @@ internal sealed class ApiKeyService(AppDbContext db)
             token);
     }
 
-    private static Either<ApiKeyFailure, List<ApiKeyPermit>> _buildPermits(
+    private Either<ApiKeyFailure, List<ApiKeyPermit>> _buildPermits(
         IReadOnlyCollection<ApiKeyPermitInput>? requested, bool actorIsAdmin)
     {
         if (requested is null || requested.Count == 0)
@@ -184,7 +184,7 @@ internal sealed class ApiKeyService(AppDbContext db)
             }
 
             var hasLimit = input.PermitLimit.HasValue || input.WindowSeconds.HasValue;
-            if (hasLimit && !actorIsAdmin)
+            if (hasLimit && !actorIsAdmin && !_isStricterThanDefault(permitName, input))
                 return ApiKeyFailure.NotPermitted;
 
             var permit = new ApiKeyPermit
@@ -210,5 +210,18 @@ internal sealed class ApiKeyService(AppDbContext db)
         }
 
         return permits;
+    }
+
+    private bool _isStricterThanDefault(string permitName, ApiKeyPermitInput input)
+    {
+        if (input.PermitLimit is not { } permitLimit || input.WindowSeconds is not { } windowSeconds)
+            return false;
+
+        var defaults = rateLimitOptions.For(permitName);
+        if (defaults.PermitLimit > 0 && permitLimit > defaults.PermitLimit)
+            return false;
+        if (defaults.WindowSeconds > 0 && windowSeconds < defaults.WindowSeconds)
+            return false;
+        return true;
     }
 }

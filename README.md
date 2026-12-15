@@ -58,11 +58,18 @@
   allowlist: a missing permit means the key cannot use that rate-limit bucket.
 - A permit is either `inherit` (use the user/global bucket default) or `limit` with an explicit positive
   request count and window. `max_batch_size` is an optional independent cap for bulk endpoints.
-- Create, list, get, revoke, and re-scope keys at `/api/v1/user/api-keys` with a JWT. Users may choose permits
-  but cannot set explicit limits or batch caps. `admin-users` may manage another user's keys under
-  `/api/v1/user/{email}/api-keys` and set limits.
+- Create, list, get, revoke, and re-scope keys at `/api/v1/user/api-keys` with a JWT. Users may set explicit
+  limits only when they are stricter than the bucket defaults: the permit limit may not exceed the default
+  limit and the window may not be shorter. `admin-users` may set any limit and manage another user's keys
+  under `/api/v1/user/{email}/api-keys`.
+- Self-service keys may include write or bulk permits, but a permit does not grant roles. Effective access is
+  still the intersection of the key permit and the owner's current roles; the remaining policy question is
+  whether self-service keys should be allowed to carry write/bulk permits at all.
 - The plaintext token is returned exactly once at creation. Only its SHA-256 hash and display prefix are
-  stored. Revocation is immediate and API-key authentication is not cached.
+  stored.
+- API-key auth snapshots are cached for 30 seconds. Revocation and permit changes invalidate the key entry
+  immediately; role changes invalidate all key snapshots; expiry is checked on every request. Out-of-band
+  database edits can remain visible for the cache TTL.
 - Live counters remain in the in-memory rate limiter. See [docs/api-keys.md](docs/api-keys.md) for the full
   contract and operational caveats.
 

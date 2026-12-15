@@ -4,10 +4,12 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.ApiKeys;
 using CsSsg.Src.Db;
 using CsSsg.Src.Observability;
+using CsSsg.Src.User;
 
 namespace CsSsg.Src.Auth;
 
@@ -41,6 +43,22 @@ internal readonly record struct ApiKeyPermitPolicy(
     int? PermitLimit,
     int? WindowSeconds,
     int? MaxBatchSize);
+
+/// <summary>
+/// Cached authentication data. Role changes are detected through the user's PVer; key revocation and permit
+/// changes invalidate the entry by tag.
+/// </summary>
+internal sealed record ApiKeyAuthSnapshot(
+    Guid KeyId,
+    string Name,
+    string Prefix,
+    Guid UserId,
+    int PVer,
+    DateTime? ExpiresAt,
+    DateTime? RevokedAt,
+    DateTime? LastUsedAt,
+    IReadOnlyList<(RoleNamespace Namespace, string Tag)> Roles,
+    IReadOnlyDictionary<string, ApiKeyPermitPolicy> Permits);
 
 internal static class ApiKeyContextExtensions
 {
@@ -84,10 +102,75 @@ internal sealed partial class ApiKeyAuthenticationHandler(
         var token = header[0]!;
         var metrics = Context.RequestServices.GetRequiredService<AppMetrics>();
         using var operation = AuthOperation.Start(metrics, "api_key");
-        var db = Context.RequestServices.GetRequiredService<AppDbContext>();
+        var services = Context.RequestServices;
+        var db = services.GetRequiredService<AppDbContext>();
+        var cache = services.GetRequiredService<IFusionCache>();
+        var tracker = services.GetRequiredService<ApiKeyLastUsedTracker>();
         var now = ApiKeyTime.UtcNow();
         var hash = ApiKeyGenerator.Hash(token);
+        var cacheKey = ApiKeyAuthCache.Key(hash);
+        var cached = await cache.TryGetAsync<ApiKeyAuthSnapshot>(cacheKey,
+            token: Context.RequestAborted);
+        var snapshot = cached.HasValue ? cached.Value : null;
 
+        if (snapshot is not null)
+        {
+            var currentPVer = await UserSnapshotCache.GetPVerAsync(cache, db, snapshot.UserId,
+                Context.RequestAborted);
+            if (currentPVer != snapshot.PVer
+                || snapshot.RevokedAt is not null
+                || (snapshot.ExpiresAt is { } expiry && expiry <= now))
+            {
+                await cache.RemoveAsync(cacheKey, token: Context.RequestAborted);
+                snapshot = null;
+            }
+        }
+
+        if (snapshot is null)
+        {
+            snapshot = await _loadSnapshotAsync(db, hash, now, Context.RequestAborted);
+            if (snapshot is not null)
+            {
+                await cache.SetAsync(cacheKey, snapshot,
+                    new FusionCacheEntryOptions { Duration = ApiKeyAuthCache.Duration },
+                    tags: [ApiKeyAuthCache.AllTag, ApiKeyAuthCache.KeyTag(hash)],
+                    token: Context.RequestAborted);
+            }
+        }
+
+        if (snapshot is null)
+        {
+            operation.SetResult("invalid");
+            return AuthenticateResult.Fail("invalid API key");
+        }
+
+        Context.Items[ApiKeyContext.ItemKey] = new ApiKeyContext(
+            snapshot.KeyId,
+            snapshot.Name,
+            snapshot.Prefix,
+            snapshot.UserId,
+            snapshot.Permits);
+
+        var claims = new List<Claim>
+        {
+            new(AuthenticationExtensions.UID_CLAIM_NAME, snapshot.UserId.ToString()),
+            new(AuthenticationExtensions.AUTH_VERSION_CLAIM_NAME, snapshot.PVer.ToString()),
+            new(ApiKeyAuthenticationDefaults.KeyIdClaimName, snapshot.KeyId.ToString())
+        };
+        claims.AddRange(AuthenticationExtensions.EncodeRoles(
+            snapshot.Roles.Select(role => (role.Namespace, role.Tag))));
+
+        var identity = new ClaimsIdentity(claims, ApiKeyAuthenticationDefaults.Scheme);
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name);
+
+        await _tryRecordLastUseAsync(db, tracker, snapshot, now);
+        operation.SetResult("success");
+        return AuthenticateResult.Success(ticket);
+    }
+
+    private static async Task<ApiKeyAuthSnapshot?> _loadSnapshotAsync(AppDbContext db, byte[] hash,
+        DateTime now, CancellationToken token)
+    {
         var row = await db.ApiKeys.AsNoTracking()
             .Where(key => key.KeyHash == hash
                           && key.RevokedAt == null
@@ -99,6 +182,8 @@ internal sealed partial class ApiKeyAuthenticationHandler(
                 key.KeyPrefix,
                 key.UserId,
                 key.User.PVer,
+                key.ExpiresAt,
+                key.RevokedAt,
                 key.LastUsedAt,
                 Roles = key.User.Tags
                     .Select(role => new { role.Namespace, role.Tag })
@@ -114,45 +199,30 @@ internal sealed partial class ApiKeyAuthenticationHandler(
                     })
                     .ToList()
             })
-            .SingleOrDefaultAsync(Context.RequestAborted);
+            .SingleOrDefaultAsync(token);
 
         if (row is null)
-        {
-            operation.SetResult("invalid");
-            return AuthenticateResult.Fail("invalid API key");
-        }
+            return null;
 
-        var permits = row.Permits.ToDictionary(
-            permit => permit.Permit,
-            permit => new ApiKeyPermitPolicy(
-                permit.Permit,
-                permit.PermitMode,
-                permit.PermitLimit,
-                permit.WindowSeconds,
-                permit.MaxBatchSize),
-            StringComparer.OrdinalIgnoreCase);
-        Context.Items[ApiKeyContext.ItemKey] = new ApiKeyContext(
+        return new ApiKeyAuthSnapshot(
             row.Id,
             row.Name,
             row.KeyPrefix,
             row.UserId,
-            permits);
-
-        var claims = new List<Claim>
-        {
-            new(AuthenticationExtensions.UID_CLAIM_NAME, row.UserId.ToString()),
-            new(AuthenticationExtensions.AUTH_VERSION_CLAIM_NAME, row.PVer.ToString()),
-            new(ApiKeyAuthenticationDefaults.KeyIdClaimName, row.Id.ToString())
-        };
-        claims.AddRange(AuthenticationExtensions.EncodeRoles(
-            row.Roles.Select(role => (role.Namespace, role.Tag))));
-
-        var identity = new ClaimsIdentity(claims, ApiKeyAuthenticationDefaults.Scheme);
-        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name);
-
-        await _tryRecordLastUseAsync(db, row.Id, row.LastUsedAt, now);
-        operation.SetResult("success");
-        return AuthenticateResult.Success(ticket);
+            row.PVer,
+            row.ExpiresAt,
+            row.RevokedAt,
+            row.LastUsedAt,
+            row.Roles.Select(role => (role.Namespace, role.Tag)).ToArray(),
+            row.Permits.ToDictionary(
+                permit => permit.Permit,
+                permit => new ApiKeyPermitPolicy(
+                    permit.Permit,
+                    permit.PermitMode,
+                    permit.PermitLimit,
+                    permit.WindowSeconds,
+                    permit.MaxBatchSize),
+                StringComparer.OrdinalIgnoreCase));
     }
 
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
@@ -161,23 +231,26 @@ internal sealed partial class ApiKeyAuthenticationHandler(
         await base.HandleChallengeAsync(properties);
     }
 
-    private async Task _tryRecordLastUseAsync(AppDbContext db, Guid keyId, DateTime? lastUsedAt, DateTime now)
+    private async Task _tryRecordLastUseAsync(AppDbContext db, ApiKeyLastUsedTracker tracker,
+        ApiKeyAuthSnapshot snapshot, DateTime now)
     {
         var cutoff = now.AddMinutes(-5);
-        if (lastUsedAt is not null && lastUsedAt >= cutoff)
+        if (snapshot.LastUsedAt is not null && snapshot.LastUsedAt >= cutoff)
+            return;
+        if (!tracker.TryBeginAttempt(snapshot.KeyId, now))
             return;
 
         try
         {
             await db.ApiKeys
-                .Where(key => key.Id == keyId
+                .Where(key => key.Id == snapshot.KeyId
                               && (key.LastUsedAt == null || key.LastUsedAt < cutoff))
                 .ExecuteUpdateAsync(setters => setters.SetProperty(key => key.LastUsedAt, now),
                     Context.RequestAborted);
         }
         catch (Exception exception)
         {
-            Logger.LogWarning(exception, "API-key last-used update failed: key={keyId}", keyId);
+            Logger.LogWarning(exception, "API-key last-used update failed: key={keyId}", snapshot.KeyId);
         }
     }
 }
