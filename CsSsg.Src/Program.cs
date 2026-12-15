@@ -106,6 +106,10 @@ flags.Gate(Features.JsonApi, () =>
     app.UseApiKeyPermitMiddleware();
 });
 app.UseRateLimiter();
+flags.Gate(Features.JsonApi, () =>
+{
+    app.UseApiKeyAuthenticationFailureMiddleware();
+});
 app.UseAuthorization();
 flags.Gate(Features.HtmlApi, () =>
 {

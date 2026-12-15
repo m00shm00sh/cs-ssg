@@ -112,8 +112,8 @@ The create response is the only response containing the plaintext token:
 - Out-of-band database edits can remain visible until the 30-second TTL expires.
 - `last_used_at` is throttled to at most one database update per key per five minutes per instance, even on
   cache hits.
-- Invalid tokens are not negatively cached, so a flood of distinct invalid tokens still reaches PostgreSQL.
-  IP/bucket rate limiting is the intended protection at the edge.
+- Invalid tokens are not negatively cached. Authentication failures are converted to 401 after the rate
+  limiter, so invalid-token floods are still limited per IP, but each distinct token still reaches PostgreSQL.
 
 ## Security and operations
 

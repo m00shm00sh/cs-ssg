@@ -18,6 +18,7 @@ internal static class ApiKeyAuthenticationDefaults
     internal const string Scheme = "ApiKey";
     internal const string HeaderName = "X-Api-Key";
     internal const string KeyIdClaimName = "api_key_id";
+    internal const string AuthFailureItemKey = "ApiKeyAuthFailed";
 }
 
 /// <summary>
@@ -75,6 +76,9 @@ internal static class ApiKeyContextExtensions
 
         internal bool IsApiKeyAuthentication
             => context.User.Identity?.AuthenticationType == ApiKeyAuthenticationDefaults.Scheme;
+
+        internal bool ApiKeyAuthenticationFailed
+            => context.Items.ContainsKey(ApiKeyAuthenticationDefaults.AuthFailureItemKey);
     }
 }
 
@@ -283,9 +287,9 @@ internal static class ApiKeyAuthenticationExtensions
                     }
                     else
                     {
-                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                        context.Response.Headers.WWWAuthenticate = ApiKeyAuthenticationDefaults.Scheme;
-                        return;
+                        // Let the rate limiter run first so invalid-token floods are limited per IP. A later
+                        // middleware converts the failure into 401 before authorization.
+                        context.Items[ApiKeyAuthenticationDefaults.AuthFailureItemKey] = true;
                     }
                 }
 
