@@ -25,5 +25,21 @@ internal static class BuilderExtensions
         public RouteHandlerBuilder UseJwtBearerAuthentication()
             => routeBuilder.UseAuthenticationScheme(
                 JwtBearerDefaults.AuthenticationScheme, JwtRegisteredClaimNames.Sub);
+
+        public RouteHandlerBuilder UseApiKeyAuthentication()
+            => routeBuilder.UseAuthenticationScheme(
+                ApiKeyAuthenticationDefaults.Scheme, AuthenticationExtensions.UID_CLAIM_NAME);
+
+        public RouteHandlerBuilder UseApiKeyOrJwtAuthentication()
+        {
+            routeBuilder.RequireAuthorization(auth =>
+            {
+                auth.AddAuthenticationSchemes(
+                    ApiKeyAuthenticationDefaults.Scheme,
+                    JwtBearerDefaults.AuthenticationScheme);
+                auth.RequireClaim(AuthenticationExtensions.UID_CLAIM_NAME);
+            });
+            return routeBuilder;
+        }
     }
 }

@@ -23,12 +23,12 @@ internal partial class RoutingImpl
             apiGroup.MapGet(BLOG_PREFIX,
                     TryExtractUidFromOptionalClaimsThenInvokeGetAllAvailableBlogEntriesThenTransformResultAsync(
                         (listing, _) => listing.ToList()))
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .AllowAnonymous()
                 .RequireRateLimiting(RateLimitBuckets.ViewPosts);
             
             apiGroup.MapGet(BLOG_PREFIX + NAME_SLUG, GetBlogEntryContentsForNameAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .AllowAnonymous()
                 .RequireRateLimiting(RateLimitBuckets.ViewPosts)
                 .AddContentAccessPermissionsFilter()
@@ -38,7 +38,7 @@ internal partial class RoutingImpl
                 .AnnotateProducesFailure(badRequest: false);
 
             apiGroup.MapPut(BLOG_PREFIX + NAME_SLUG, SubmitBlogEntryEditForNameAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWritePermissionsFilter()
@@ -49,7 +49,7 @@ internal partial class RoutingImpl
             AddBlogJsonCommentRoutes(apiGroup);
 
             apiGroup.MapPost(BLOG_PREFIX, SubmitBlogEntryCreationAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .RequireRateLimiting(RateLimitBuckets.PostContentWrites)
                 .AddWritePermissionsFilter()
                 .Produces<string>(StatusCodes.Status201Created)
@@ -57,14 +57,14 @@ internal partial class RoutingImpl
                 .Produces(StatusCodes.Status401Unauthorized);
 
             apiGroup.MapGet(BLOG_PREFIX + NAME_SLUG + STATS_SUFFIX, GetStatsForNameAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .AllowAnonymous()
                 .RequireRateLimiting(RateLimitBuckets.ViewPostHistory)
                 .AddContentAccessPermissionsFilter()
                 .AnnotateProducesFailure(badRequest: false);
 
             apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + RENAME_SUFFIX, RenameBlogEntryAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()
@@ -73,7 +73,7 @@ internal partial class RoutingImpl
                 .Produces(StatusCodes.Status401Unauthorized);
 
             apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + TAGS_SUFFIX, ChangeTagsForNameAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()
@@ -82,7 +82,7 @@ internal partial class RoutingImpl
                 .Produces(StatusCodes.Status401Unauthorized);
 
             apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + CHANGE_AUTHOR_SUFFIX, ChangeAuthorForNameAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()
@@ -91,7 +91,7 @@ internal partial class RoutingImpl
                 .Produces(StatusCodes.Status401Unauthorized);
             
             apiGroup.MapDelete(BLOG_PREFIX + NAME_SLUG, DeleteBlogEntryAsync)
-                .UseJwtBearerAuthentication()
+                .UseApiKeyOrJwtAuthentication()
                 .RequireRateLimiting(RateLimitBuckets.PostMetadataWrites)
                 .AddContentAccessPermissionsFilter()
                 .AddWriteMetadataPermissionsFilter()

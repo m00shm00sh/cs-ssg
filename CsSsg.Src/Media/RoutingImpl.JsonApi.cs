@@ -26,14 +26,14 @@ internal partial class RoutingImpl
 
         apiGroup.MapGet(MEDIA_PREFIX, ExtractUidFromClaimsThenInvokeGetAllAvailableMediaThenTransformResult(
                 entries => TypedResults.Ok(entries.ToList())))
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.ViewMedia)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
 
         apiGroup.MapGet(MEDIA_PREFIX + NAME_SLUG, InvokeDoGetMediaAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitBuckets.ViewMediaObjects)
             .AddContentAccessPermissionsFilter()
@@ -43,7 +43,7 @@ internal partial class RoutingImpl
             .AnnotateProducesFailure(badRequest: false, noHandler: true);
 
         apiGroup.MapPut(MEDIA_PREFIX + NAME_SLUG, SubmitMediaEditForNameAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.MediaUploads)
             .AddContentAccessPermissionsFilter()
             .AddWritePermissionsFilter()
@@ -52,7 +52,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status401Unauthorized);
 
         apiGroup.MapPost(MEDIA_PREFIX, SubmitMediaCreationAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.MediaUploads)
             .AddWritePermissionsFilter()
             .Produces<string>(StatusCodes.Status201Created)
@@ -60,14 +60,14 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status401Unauthorized);
 
         apiGroup.MapGet(MEDIA_PREFIX + NAME_SLUG + STATS_SUFFIX, GetStatsForNameAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitBuckets.ViewMediaHistory)
             .AddContentAccessPermissionsFilter()
             .AnnotateProducesFailure(badRequest: false);
 
         apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + RENAME_SUFFIX, RenameMediaEntryAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter()
@@ -76,7 +76,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status401Unauthorized);
 
         apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + TAGS_SUFFIX, ChangeTagsForNameAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter()
@@ -85,7 +85,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status401Unauthorized);
 
         apiGroup.MapPost(MEDIA_PREFIX + NAME_SLUG + CHANGE_AUTHOR_SUFFIX, ChangeAuthorForNameAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter()
@@ -94,7 +94,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status401Unauthorized);
 
         apiGroup.MapDelete(MEDIA_PREFIX + NAME_SLUG, DeleteMediaEntryAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.MediaWrites)
             .AddContentAccessPermissionsFilter()
             .AddWriteMetadataPermissionsFilter()

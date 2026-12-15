@@ -36,6 +36,7 @@ flags.Gate(Features.JsonApi, () =>
         options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
     });
     builder.ConfigureJwt();
+    builder.ConfigureApiKeys();
     builder.Services.AddScoped<TokenService>();
     JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 });
@@ -96,6 +97,10 @@ envGate.Gate(EnvironmentFeature.Dev, () =>
     app.UseSwaggerUI();
 });
 app.UseAuthentication();
+flags.Gate(Features.JsonApi, () =>
+{
+    app.UseApiKeyAuthenticationMiddleware();
+});
 app.UseRateLimiter();
 app.UseAuthorization();
 flags.Gate(Features.HtmlApi, () =>
