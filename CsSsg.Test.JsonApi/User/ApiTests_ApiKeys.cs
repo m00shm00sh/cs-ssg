@@ -72,6 +72,25 @@ public partial class ApiTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task TestApiKey_RejectsInvalidKeyEvenOnAnonymousEndpoint()
+    {
+        var response = await _getWithApiKeyAsync("/blog", "cssg_invalid");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TestApiKey_EmitsAuthMetric()
+    {
+        var user = await _signupUserAsync();
+        var secret = _newApiKeyToken();
+        await _insertApiKeyAsync(user.Details.Email, secret, "view-media");
+
+        (await _getWithApiKeyAsync("/media", secret.Token)).EnsureSuccessStatusCode();
+        var metrics = await _client.GetStringAsync("/metrics", TestContext.Current.CancellationToken);
+        Assert.Contains("auth_action=\"api_key\"", metrics);
+    }
+
     private async Task<Guid> _insertApiKeyAsync(string email, TestApiKey secret, string permit)
     {
         await using var db = _dbFixture.CreateContext();

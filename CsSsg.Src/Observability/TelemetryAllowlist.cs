@@ -62,7 +62,8 @@ internal static class TelemetryAllowlist
                 ["success", "not_found", "forbidden", "conflict", "bad_request", "error", "failure",
                     "locked_out", "invalid"],
                 StringComparer.Ordinal),
-            ["auth.action"] = new HashSet<string>(["login", "signup", "signout"], StringComparer.Ordinal),
+            ["auth.action"] = new HashSet<string>(
+                ["login", "signup", "signout", "api_key"], StringComparer.Ordinal),
             ["bucket"] = new HashSet<string>(
                 [.. RateLimitBuckets.All, RateLimitBuckets.Unmatched], StringComparer.Ordinal)
         };
@@ -73,7 +74,7 @@ internal static class TelemetryAllowlist
             ["csssg.content.operations"] = 200,
             ["csssg.content.operation.duration"] = 200,
             ["csssg.auth.attempts"] = 16,
-            ["csssg.rate_limit.rejections"] = 16,
+            ["csssg.rate_limit.rejections"] = 24,
             ["csssg.media.uploads"] = 16,
             ["csssg.media.upload.bytes"] = 16,
             ["csssg.media.gc.sweeps"] = 1,

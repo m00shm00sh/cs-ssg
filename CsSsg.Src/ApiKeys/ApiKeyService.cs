@@ -120,7 +120,10 @@ internal sealed class ApiKeyService(AppDbContext db)
         if (permits.IsLeft)
             return permits.Match(_ => throw new InvalidOperationException(), failure => failure);
 
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
         db.ApiKeyPermits.RemoveRange(key.Permits);
+        await db.SaveChangesAsync(token);
+
         foreach (var permit in permits.Match(value => value, _ => throw new InvalidOperationException()))
         {
             permit.ApiKeyId = key.Id;
@@ -128,6 +131,7 @@ internal sealed class ApiKeyService(AppDbContext db)
         }
 
         await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
         return true;
     }
 

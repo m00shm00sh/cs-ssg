@@ -205,7 +205,15 @@ internal static class ApiKeyAuthenticationExtensions
                 {
                     var result = await context.AuthenticateAsync(ApiKeyAuthenticationDefaults.Scheme);
                     if (result.Succeeded)
+                    {
                         context.User = result.Principal ?? context.User;
+                    }
+                    else
+                    {
+                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        context.Response.Headers.WWWAuthenticate = ApiKeyAuthenticationDefaults.Scheme;
+                        return;
+                    }
                 }
 
                 await next(context);

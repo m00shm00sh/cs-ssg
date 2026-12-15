@@ -64,7 +64,7 @@ Cardinality budgets:
 | `csssg.content.operations` | 200 |
 | `csssg.content.operation.duration` | 200 |
 | `csssg.auth.attempts` | 16 |
-| `csssg.rate_limit.rejections` | 16 |
+| `csssg.rate_limit.rejections` | 24 |
 | `csssg.media.uploads` | 16 |
 | `csssg.media.upload.bytes` | 16 |
 | `csssg.media.gc.*` | 1 each |
@@ -76,7 +76,7 @@ Allowed tag values:
   `author`, `history`, `redact`) or media upload operation (`create`, `edit`)
 - `result`: `success`, `not_found`, `forbidden`, `conflict`, `bad_request`, `error`, `failure`,
   `locked_out`, `invalid`
-- `auth.action`: `login`, `signup`, `signout`
+- `auth.action`: `login`, `signup`, `signout`, `api_key`
 - `bucket`: configured rate-limit bucket name or `unmatched`
 
 ## Redaction rules

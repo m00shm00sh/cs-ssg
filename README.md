@@ -47,6 +47,24 @@
   configured limit multiplied by the instance count; use a gateway or a shared counter store for a single
   cluster-wide limit. Anonymous IP partitioning also requires the real client IP to reach the app (configure
   forwarded headers at the reverse proxy if applicable).
+- API keys use their own `apikey:<key-id>` partitions and the `BulkWorker` tier. A permit may inherit the
+  bucket default or set an explicit per-key limit; `api-key-management` and `bulk-operations` are the
+  management and bulk buckets.
+
+## API keys:
+- Content JSON routes accept `X-Api-Key: cssg_<prefix>_<secret>`. API keys and JWT access tokens are both
+  accepted there; user, role, admin, and key-management routes remain JWT-only.
+- Keys are user-owned and inherit the owner's current roles. A key is further restricted by an opt-in permit
+  allowlist: a missing permit means the key cannot use that rate-limit bucket.
+- A permit is either `inherit` (use the user/global bucket default) or `limit` with an explicit positive
+  request count and window. `max_batch_size` is an optional independent cap for bulk endpoints.
+- Create, list, get, revoke, and re-scope keys at `/api/v1/user/api-keys` with a JWT. Users may choose permits
+  but cannot set explicit limits or batch caps. `admin-users` may manage another user's keys under
+  `/api/v1/user/{email}/api-keys` and set limits.
+- The plaintext token is returned exactly once at creation. Only its SHA-256 hash and display prefix are
+  stored. Revocation is immediate and API-key authentication is not cached.
+- Live counters remain in the in-memory rate limiter. See [docs/api-keys.md](docs/api-keys.md) for the full
+  contract and operational caveats.
 
 ## Observability:
 - `Observability:Enabled` (default `true`) toggles telemetry registration and the correlation middleware.
