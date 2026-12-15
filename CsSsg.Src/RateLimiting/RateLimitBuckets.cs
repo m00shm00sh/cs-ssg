@@ -21,6 +21,8 @@ internal static class RateLimitBuckets
     internal const string MediaUploads = "media-uploads";
     internal const string CommentWrites = "comment-writes";
     internal const string UserSelfWrites = "user-self-writes";
+    internal const string ApiKeyManagement = "api-key-management";
+    internal const string BulkOperations = "bulk-operations";
     internal const string Unmatched = "unmatched";
 
     internal static readonly string[] All =
@@ -40,7 +42,9 @@ internal static class RateLimitBuckets
         MediaWrites,
         MediaUploads,
         CommentWrites,
-        UserSelfWrites
+        UserSelfWrites,
+        ApiKeyManagement,
+        BulkOperations
     ];
 
     /// <summary>
@@ -49,7 +53,7 @@ internal static class RateLimitBuckets
     internal static AdminRole AdminRoleFor(string bucket) => bucket switch
     {
         LoginSignup or Unmatched => AdminRole.None,
-        OtherUserActions or ViewRoles or AdminRoleActions or UserSelfWrites
+        OtherUserActions or ViewRoles or AdminRoleActions or UserSelfWrites or ApiKeyManagement
             => AdminRole.AdminUsers,
         _ => AdminRole.AdminContent
     };

@@ -22,7 +22,7 @@ internal static class RateLimitingExtensions
             builder.Services.AddSingleton(rateOptions);
             builder.Services.AddSingleton<ILoginAttemptLimiter, FusionCacheLoginAttemptLimiter>();
             builder.Services.AddSingleton<IRateLimitSubjectResolver, DefaultRateLimitSubjectResolver>();
-            builder.Services.AddSingleton<IRateLimitLimitOverrides, NoopRateLimitLimitOverrides>();
+            builder.Services.AddSingleton<IRateLimitLimitOverrides, ApiKeyRateLimitOverrides>();
 
             builder.Services.AddRateLimiter(options =>
             {
@@ -101,7 +101,7 @@ internal static class RateLimitingExtensions
             return RateLimitPartition.GetNoLimiter<string>($"disabled:{bucket}");
 
         var subject = GetSubjectResolver(http).Resolve(http, bucket);
-        var options = GetLimitOverrides(http).Resolve(bucket, subject) ?? rateOptions.For(bucket);
+        var options = GetLimitOverrides(http).Resolve(http, bucket, subject) ?? rateOptions.For(bucket);
         var isAdmin = subject.Tier is RateLimitTier.AdminUsers or RateLimitTier.AdminContent;
         var permitLimit = isAdmin && options.AdminPermitLimit > 0
             ? options.AdminPermitLimit

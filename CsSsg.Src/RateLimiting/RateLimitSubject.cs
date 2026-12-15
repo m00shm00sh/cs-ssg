@@ -51,6 +51,9 @@ internal sealed class DefaultRateLimitSubjectResolver : IRateLimitSubjectResolve
 
     public RateLimitSubject Resolve(HttpContext context, string bucket)
     {
+        if (context.TryGetApiKeyContext() is { } apiKey)
+            return new RateLimitSubject($"apikey:{apiKey.KeyId:N}:bulk-worker", RateLimitTier.BulkWorker);
+
         var adminRole = RateLimitBuckets.AdminRoleFor(bucket);
         var tier = adminRole switch
         {

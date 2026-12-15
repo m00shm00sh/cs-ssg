@@ -20,3 +20,9 @@ public enum InflightBlobState
     PendingWrite,
     PendingDelete
 }
+
+public enum ApiKeyPermitMode
+{
+    Inherit,
+    Limit
+}

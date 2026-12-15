@@ -1,5 +1,6 @@
 using ZiggyCreatures.Caching.Fusion;
 
+using CsSsg.Src.ApiKeys;
 using CsSsg.Src.Db;
 
 namespace CsSsg.Src.User;
@@ -13,7 +14,8 @@ internal static class UserCacheInvalidation
         => Task.WhenAll(
             UserSnapshotCache.InvalidateAsync(cache, uid, token),
             Post.RoutingImpl.InvalidateListingCachesForUserAsync(cache, uid, token),
-            Media.RoutingImpl.InvalidateListingCachesForUserAsync(cache, uid, token));
+            Media.RoutingImpl.InvalidateListingCachesForUserAsync(cache, uid, token),
+            ApiKeyAuthCache.InvalidateAllAsync(cache, token));
 
     internal static async Task InvalidateAllForEmailAsync(IFusionCache cache, AppDbContext repo, string email,
         CancellationToken token)

@@ -42,12 +42,17 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<UserRoleHistory> UserRoleHistories { get; set; }
 
+    public virtual DbSet<ApiKey> ApiKeys { get; set; }
+
+    public virtual DbSet<ApiKeyPermit> ApiKeyPermits { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder
             .HasPostgresEnum("role_namespace", ["search", "view", "edit", "special", "edit_comment"])
             .HasPostgresEnum("tag_history_item_type", ["add", "del"])
-            .HasPostgresEnum("inflight_blob_state", ["pending_write", "pending_delete"]);
+            .HasPostgresEnum("inflight_blob_state", ["pending_write", "pending_delete"])
+            .HasPostgresEnum("api_key_permit_mode", ["inherit", "limit"]);
 
         ConfigureMediaModel(modelBuilder);
         ConfigureMediaBlobModel(modelBuilder);
@@ -55,5 +60,6 @@ public partial class AppDbContext : DbContext
         ConfigurePostModel(modelBuilder);
         ConfigureCommentModel(modelBuilder);
         ConfigureUserModel(modelBuilder);
+        ConfigureApiKeyModel(modelBuilder);
     }
 }

@@ -15,7 +15,7 @@ internal partial class RoutingImpl
     private void AddBlogJsonCommentRoutes(RouteGroupBuilder apiGroup)
     {
         apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENTS_SUFFIX, CreateCommentJsonAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
@@ -25,7 +25,7 @@ internal partial class RoutingImpl
 
         apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REPLY_SUFFIX,
                 ReplyCommentJsonAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
@@ -34,7 +34,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status401Unauthorized);
 
         apiGroup.MapPut(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX, EditCommentJsonAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
@@ -44,7 +44,7 @@ internal partial class RoutingImpl
 
         apiGroup.MapGet(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REVISIONS_SUFFIX,
                 GetCommentRevisionsJsonAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitBuckets.ViewCommentHistory)
             .AddContentAccessPermissionsFilter()
@@ -54,7 +54,7 @@ internal partial class RoutingImpl
 
         apiGroup.MapPost(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX + COMMENT_REDACT_SUFFIX,
                 RedactCommentJsonAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
@@ -63,7 +63,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status401Unauthorized);
 
         apiGroup.MapDelete(BLOG_PREFIX + NAME_SLUG + COMMENT_ID_SUFFIX, DeleteCommentJsonAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyOrJwtAuthentication()
             .RequireRateLimiting(RateLimitBuckets.CommentWrites)
             .AddContentAccessPermissionsFilter()
             .AddCommentsAccessPermissionsFilter()
