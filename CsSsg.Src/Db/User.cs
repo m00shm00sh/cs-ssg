@@ -38,4 +38,8 @@ public class User : IHasTag<UserRole>
 
     public virtual ICollection<UserRoleHistory> AuthoredRoleHistories { get; set; } =
         new List<UserRoleHistory>();
+
+    public virtual ICollection<ApiKey> ApiKeys { get; set; } = new List<ApiKey>();
+
+    public virtual ICollection<ApiKey> CreatedApiKeys { get; set; } = new List<ApiKey>();
 }
