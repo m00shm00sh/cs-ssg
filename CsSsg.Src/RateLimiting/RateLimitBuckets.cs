@@ -22,6 +22,7 @@ internal static class RateLimitBuckets
     internal const string CommentWrites = "comment-writes";
     internal const string UserSelfWrites = "user-self-writes";
     internal const string ApiKeyManagement = "api-key-management";
+    internal const string BulkOperations = "bulk-operations";
     internal const string Unmatched = "unmatched";
 
     internal static readonly string[] All =
@@ -42,7 +43,8 @@ internal static class RateLimitBuckets
         MediaUploads,
         CommentWrites,
         UserSelfWrites,
-        ApiKeyManagement
+        ApiKeyManagement,
+        BulkOperations
     ];
 
     /// <summary>

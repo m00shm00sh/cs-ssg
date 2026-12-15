@@ -180,6 +180,13 @@ public sealed class RateLimitOptions
             AdminPermitLimit = 30,
             GlobalPermitLimit = 100,
             WindowSeconds = 60
+        },
+        [RateLimitBuckets.BulkOperations] = new()
+        {
+            PermitLimit = 10,
+            AdminPermitLimit = 50,
+            GlobalPermitLimit = 300,
+            WindowSeconds = 60
         }
     };
 }

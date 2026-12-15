@@ -102,6 +102,7 @@ app.UseAuthentication();
 flags.Gate(Features.JsonApi, () =>
 {
     app.UseApiKeyAuthenticationMiddleware();
+    app.UseApiKeyPermitMiddleware();
 });
 app.UseRateLimiter();
 app.UseAuthorization();

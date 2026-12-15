@@ -96,6 +96,6 @@ public partial class ApiTests
         var secret = _newApiKeyToken();
         await _insertApiKeyAsync(user.Details.Email, secret, "other-user-actions");
         var apiKeyResponse = await _getWithApiKeyAsync("/user/api-keys", secret.Token);
-        Assert.Equal(HttpStatusCode.Unauthorized, apiKeyResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, apiKeyResponse.StatusCode);
     }
 }

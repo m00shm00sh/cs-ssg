@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using CsSsg.Src.Auth;
+using CsSsg.Src.Db;
 using CsSsg.Src.RateLimiting;
 using CsSsg.Src.User;
 
@@ -76,6 +77,64 @@ public class RateLimitPolicyTests
         for (var i = 0; i < 10; i++)
             Assert.True(limiter.AttemptAcquire().IsAcquired);
     }
+
+    [Fact]
+    public void ApiKeySubject_UsesKeyPartitionAndBulkWorkerTier()
+    {
+        var context = ContextFor(UserWithRoles(isAdminContent: false));
+        var apiKey = ApiKeyContextFor(new ApiKeyPermitPolicy(
+            RateLimitBuckets.ViewPosts, ApiKeyPermitMode.Inherit, null, null, null));
+        context.Items[ApiKeyContext.ItemKey] = apiKey;
+
+        var subject = DefaultRateLimitSubjectResolver.Instance.Resolve(context, RateLimitBuckets.ViewPosts);
+
+        Assert.Equal(RateLimitTier.BulkWorker, subject.Tier);
+        Assert.Equal($"apikey:{apiKey.KeyId:N}:bulk-worker", subject.PartitionKey);
+    }
+
+    [Fact]
+    public void ApiKeyLimitOverride_UsesExplicitLimitAndInheritsOtherwise()
+    {
+        var context = ContextFor(UserWithRoles(isAdminContent: false));
+        var explicitKey = ApiKeyContextFor(new ApiKeyPermitPolicy(
+            RateLimitBuckets.ViewPosts, ApiKeyPermitMode.Limit, 7, 30, null));
+        context.Items[ApiKeyContext.ItemKey] = explicitKey;
+        var subject = DefaultRateLimitSubjectResolver.Instance.Resolve(context, RateLimitBuckets.ViewPosts);
+
+        var options = new ApiKeyRateLimitOverrides().Resolve(context, RateLimitBuckets.ViewPosts, subject);
+        Assert.NotNull(options);
+        Assert.Equal(7, options.PermitLimit);
+        Assert.Equal(30, options.WindowSeconds);
+
+        var inheritKey = ApiKeyContextFor(new ApiKeyPermitPolicy(
+            RateLimitBuckets.ViewPosts, ApiKeyPermitMode.Inherit, null, null, null));
+        context.Items[ApiKeyContext.ItemKey] = inheritKey;
+        var inherited = new ApiKeyRateLimitOverrides().Resolve(context, RateLimitBuckets.ViewPosts, subject);
+        Assert.Null(inherited);
+    }
+
+    [Fact]
+    public void ApiKeyLimitOverride_AppliesInsideBucketPartition()
+    {
+        var options = OptionsWithViewPostLimits(permitLimit: 1, adminPermitLimit: 1);
+        var context = ContextFor(UserWithRoles(isAdminContent: false));
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton<IRateLimitLimitOverrides, ApiKeyRateLimitOverrides>()
+            .BuildServiceProvider();
+        context.Items[ApiKeyContext.ItemKey] = ApiKeyContextFor(new ApiKeyPermitPolicy(
+            RateLimitBuckets.ViewPosts, ApiKeyPermitMode.Limit, 2, 60, null));
+
+        var partition = RateLimitingExtensions.CreateBucketPartition(options, RateLimitBuckets.ViewPosts, context);
+        using var limiter = partition.Factory(partition.PartitionKey);
+
+        Assert.True(limiter.AttemptAcquire().IsAcquired);
+        Assert.True(limiter.AttemptAcquire().IsAcquired);
+        Assert.False(limiter.AttemptAcquire().IsAcquired);
+    }
+
+    private static ApiKeyContext ApiKeyContextFor(params ApiKeyPermitPolicy[] permits)
+        => new(Guid.NewGuid(), "test", "cssg_test", Guid.NewGuid(),
+            permits.ToDictionary(permit => permit.Permit, permit => permit, StringComparer.OrdinalIgnoreCase));
 
     private static RateLimitOptions OptionsWithViewPostLimits(int permitLimit, int adminPermitLimit)
     {

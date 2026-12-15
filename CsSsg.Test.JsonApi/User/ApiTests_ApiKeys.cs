@@ -61,6 +61,17 @@ public partial class ApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task TestApiKey_DeniesEndpointWhosePermitIsNotGranted()
+    {
+        var user = await _signupUserAsync();
+        var secret = _newApiKeyToken();
+        await _insertApiKeyAsync(user.Details.Email, secret, "view-posts");
+
+        var response = await _getWithApiKeyAsync("/media", secret.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private async Task<Guid> _insertApiKeyAsync(string email, TestApiKey secret, string permit)
     {
         await using var db = _dbFixture.CreateContext();
