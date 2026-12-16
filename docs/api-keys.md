@@ -26,7 +26,7 @@ buckets remain JWT-only.
 | `permit_mode = 'limit'` | allowed; use the explicit positive limit and window |
 
 `max_batch_size` is an optional independent cap used by bulk-operation endpoint filters. It does not change the
-request rate.
+request rate. See [bulk-endpoints.md](bulk-endpoints.md) for the proposed bulk endpoint shape.
 
 The existing permission model still applies: the key's effective permission is the intersection of its permit
 allowlist and the owner's current roles. Changing the owner's roles therefore changes what the key can do.
@@ -128,5 +128,6 @@ The create response is the only response containing the plaintext token:
 
 - Per-key role/scoping beyond the permit allowlist.
 - Durable or distributed rate-limit counters.
-- Background bulk jobs, per-item partial success, and job status tracking.
+- Background bulk jobs and job status tracking. The synchronous bulk shape with per-item results is described
+  in [bulk-endpoints.md](bulk-endpoints.md).
 - An HTML management UI.

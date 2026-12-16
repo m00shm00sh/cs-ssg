@@ -72,6 +72,8 @@
   database edits can remain visible for the cache TTL.
 - Live counters remain in the in-memory rate limiter. See [docs/api-keys.md](docs/api-keys.md) for the full
   contract and operational caveats.
+- The proposed synchronous shape for bulk operation endpoints is in
+  [docs/bulk-endpoints.md](docs/bulk-endpoints.md).
 
 ## Observability:
 - `Observability:Enabled` (default `true`) toggles telemetry registration and the correlation middleware.
