@@ -1,4 +1,4 @@
-# CsSsg, a C# (formerly-)static site generator
+# Multiuser Markdown Blog (formerly CsSsg), a multiuser blog engine whose posts render as Markdown
 
 ## Requirements:
 - .NET 10
