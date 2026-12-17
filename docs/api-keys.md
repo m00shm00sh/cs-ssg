@@ -11,9 +11,10 @@ X-Api-Key: cssg_<prefix>_<secret>
 ```
 
 The token is returned only by the create endpoint. The database stores a SHA-256 hash and a non-secret display
-prefix. API keys are not accepted on user, role, admin, login, or API-key management routes. Content bulk
-routes under `/api/v1/bulk/blog` and `/api/v1/bulk/media` are API-key-only; interactive JWT sessions cannot call
-them. User/role bulk routes remain JWT-only.
+prefix. Single-item user, role, admin, login, and API-key management routes remain JWT-only. All bulk routes
+under `/api/v1/bulk/` are API-key-only: content bulk routes require their applicable content bucket permits,
+while user/role bulk routes require the applicable administrative permit (`view-roles`, `admin-role-actions`,
+or `user-self-writes`) and the key owner must hold `admin-users` where required.
 
 ## Permits
 

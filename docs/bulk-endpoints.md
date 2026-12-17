@@ -21,9 +21,9 @@ added. It is synchronous: background jobs and job status tracking are deliberate
   retired. Bulk routes also take one explicit per-route request permit after authentication, before permit
   lookup or body parsing, backed by an explicit process-wide route cap. API keys must hold the applicable
   item-bucket permit. See [rate-limiting.md](rate-limiting.md).
-- User/role bulk routes remain JWT-only because API keys are never accepted on user, role, or admin management;
-  they bill items to their single-item operation bucket (`view-roles`, `admin-role-actions`,
-  `user-self-writes`) without API-key permits.
+- User/role bulk routes are also API-key-only; API keys may hold the administrative item-bucket permits
+  (`view-roles`, `admin-role-actions`, `user-self-writes`) and the owner's current roles still apply
+  (`admin-users` is required for role replacement and user deletion).
 - A server-side batch cap applies to all callers. An API key permit's `max_batch_size` can only lower the
   effective cap; it cannot raise it.
 - Bulk item admission returns `M <= N` granted items. When `M < N`, the response still returns `200`, the
@@ -277,8 +277,11 @@ content fetch with `Accept: application/json` returns `406`.
     `media/list` → `view-media`; `media/delete`, `rename`, `tags`, `chauthor` → `media-writes`.
   - `user/roles/list` → `view-roles`; `user/roles/replace` → `admin-role-actions`; `user/delete` →
     `user-self-writes`. Mixed-bucket bulk requests are out of scope.
-- User and role bulk routes are JWT-only and never accept API keys, preserving the rule that key management
-  and user/role administration remain JWT-only. `roles/replace` and `user/delete` require `admin-users`.
+- User and role bulk routes are API-key-only like content bulk routes and bill items to their applicable
+  administrative bucket (`view-roles`, `admin-role-actions`, `user-self-writes`). API keys may hold those
+  administrative permits; effective permissions still intersect with the owner's current roles, and
+  `roles/replace` and `user/delete` require the owner to hold `admin-users`. Single-item user/role
+  administration routes remain JWT-only.
 - Admission uses the unified middleware design in [rate-limiting.md](rate-limiting.md):
   1. Authenticate the caller.
   2. Take one explicit per-route request permit (`routeTemplate` + subject, same tier for all authenticated

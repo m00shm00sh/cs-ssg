@@ -8,8 +8,9 @@ The design assumes a single in-memory application instance; distributed counters
 
 - Every request is billed to the **applicable item bucket** of the operation, not to a special bulk bucket.
   A bulk media upload consumes N permits of `media-uploads`, exactly like N interactive media uploads.
-- Content bulk routes are API-key-only; interactive/JWT callers cannot use them. User/role admin bulk routes
-  remain JWT-only because API keys are not accepted on user/role administration.
+- Content and user/role bulk routes are API-key-only; interactive/JWT callers cannot use them. User/role bulk
+  routes bill to administrative item buckets and require the applicable API-key permit plus the owner's
+  current administrative roles.
 - Interactive requests reserve `(itemBucket, subject, 1)`. Bulk requests reserve
   `(itemBucket, subject, N)` after authentication, permit checks, envelope/manifest validation, and batch-cap
   validation.

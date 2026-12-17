@@ -54,8 +54,9 @@
 
 ## API keys:
 - Content JSON routes accept `X-Api-Key: cssg_<prefix>_<secret>`. API keys and JWT access tokens are both
-  accepted there; content bulk routes (`/api/v1/bulk/blog`, `/api/v1/bulk/media`) are API-key-only. User, role,
-  admin, login, and key-management routes remain JWT-only; user/role bulk routes are also JWT-only.
+  accepted there; all bulk routes (`/api/v1/bulk/*`) are API-key-only, including user/role bulk routes via
+  administrative item-bucket permits. Single-item user, role, admin, login, and key-management routes remain
+  JWT-only.
 - Keys are user-owned and inherit the owner's current roles. A key is further restricted by an opt-in permit
   allowlist: a missing permit means the key cannot use that rate-limit bucket.
 - A permit is either `inherit` (use the user/global bucket default) or `limit` with an explicit positive

@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
+using CsSsg.Src.ApiKeys;
 using CsSsg.Src.Bulk;
 using CsSsg.Src.Db;
 using CsSsg.Src.Media;
@@ -13,6 +14,7 @@ using CsSsg.Src.Post;
 
 using CsSsg.Test.JsonApi.Http;
 using static CsSsg.Test.JsonApi.Http.RequestUtils;
+using static CsSsg.Test.User.AdminRoleTestSupport;
 
 namespace CsSsg.Test.JsonApi.User;
 
@@ -134,15 +136,27 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task TestBulkUserRolesList_AcceptsJwt()
+    public async Task TestBulkUserRolesList_RequiresApiKeyAndAllowsAdminPermit()
     {
-        var user = await _signupUserAsync();
+        var admin = await _signupUserAsync();
+        admin = await _grantRoleAndReloginAsync(admin, (RoleNamespace.Special, TAG_ADMIN_USERS));
         var request = new BulkRequest<BulkItem<JsonElement?>>
         {
-            Items = [new BulkItem<JsonElement?>("roles-1", new BulkTarget(Email: user.Details.Email))]
+            Items = [new BulkItem<JsonElement?>("roles-1", new BulkTarget(Email: admin.Details.Email))]
         };
-        var response = await _client.ApiPostJsonWithBearerAsync("/bulk/user/roles/list", user.Bearer,
+
+        var jwtResponse = await _client.ApiPostJsonWithBearerAsync("/bulk/user/roles/list", admin.Bearer,
             request, token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, jwtResponse.StatusCode);
+
+        var keyResponse = await _client.ApiPostJsonWithBearerAsync("/user/api-keys", admin.Bearer,
+            new CreateApiKeyRequest("admin-bulk", Permits: [new ApiKeyPermitInput("view-roles")]),
+            token: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, keyResponse.StatusCode);
+        var created = await keyResponse.ReadAsJsonAsync<CreatedApiKey>(
+            TestContext.Current.CancellationToken);
+
+        var response = await _postBulkAsync("/bulk/user/roles/list", created!.Token, request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.ReadAsJsonAsync<BulkResponse>(TestContext.Current.CancellationToken);
         var result = Assert.Single(body!.Results);

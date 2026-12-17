@@ -19,7 +19,7 @@ internal partial class RoutingImpl
     private void AddUserBulkRoutes(RouteGroupBuilder apiGroup)
     {
         apiGroup.MapPost("/bulk/user/roles/list", BulkUserRolesListAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyAuthentication()
             .AddBulkApi("POST /api/v1/bulk/user/roles/list", RateLimitBuckets.ViewRoles, 10, 300, 60)
             .Produces<BulkResponse>()
             .Produces(StatusCodes.Status400BadRequest)
@@ -29,7 +29,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status429TooManyRequests);
 
         apiGroup.MapPost("/bulk/user/roles/replace", BulkUserRolesReplaceAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyAuthentication()
             .AddBulkApi("POST /api/v1/bulk/user/roles/replace", RateLimitBuckets.AdminRoleActions, 10, 300, 60)
             .Produces<BulkResponse>()
             .Produces(StatusCodes.Status400BadRequest)
@@ -39,7 +39,7 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status429TooManyRequests);
 
         apiGroup.MapPost("/bulk/user/delete", BulkUserDeleteAsync)
-            .UseJwtBearerAuthentication()
+            .UseApiKeyAuthentication()
             .AddBulkApi("POST /api/v1/bulk/user/delete", RateLimitBuckets.UserSelfWrites, 10, 300, 60)
             .Produces<BulkResponse>()
             .Produces(StatusCodes.Status400BadRequest)
