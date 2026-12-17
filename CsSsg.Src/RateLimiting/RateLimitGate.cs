@@ -8,7 +8,8 @@ internal readonly record struct RateLimitRequest(
     int Requested,
     int SubjectLimit,
     int GlobalLimit,
-    TimeSpan Window)
+    TimeSpan Window,
+    TimeSpan? GlobalWindow = null)
 {
     internal void Validate()
     {
@@ -20,7 +21,12 @@ internal readonly record struct RateLimitRequest(
             throw new ArgumentOutOfRangeException(nameof(Requested), Requested, "Requested permits must be positive.");
         if (Window <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(Window), Window, "Rate-limit window must be positive.");
+        if (GlobalWindow is { } globalWindow && globalWindow <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(GlobalWindow), globalWindow,
+                "Global rate-limit window must be positive.");
     }
+
+    internal TimeSpan EffectiveGlobalWindow => GlobalWindow ?? Window;
 }
 
 internal readonly record struct RateLimitGrant(int Requested, int Granted, TimeSpan? RetryAfter)
@@ -57,8 +63,8 @@ internal sealed class InMemoryRateLimitGate(TimeProvider? timeProvider = null) :
         lock (_lock)
         {
             var now = _time.GetUtcNow();
-            var subject = _counterForSubject(request, now);
-            var global = _counterForGlobal(request, now);
+            var subject = _counterForSubject(request, now, request.Window);
+            var global = _counterForGlobal(request, now, request.EffectiveGlobalWindow);
 
             var subjectRemaining = _remaining(subject.Used, request.SubjectLimit);
             var globalRemaining = _remaining(global.Used, request.GlobalLimit);
@@ -130,32 +136,32 @@ internal sealed class InMemoryRateLimitGate(TimeProvider? timeProvider = null) :
         }
     }
 
-    private Counter _counterForSubject(RateLimitRequest request, DateTimeOffset now)
+    private Counter _counterForSubject(RateLimitRequest request, DateTimeOffset now, TimeSpan window)
     {
         var key = (request.Scope, request.SubjectKey);
         if (!_subjects.TryGetValue(key, out var counter))
         {
-            counter = new Counter(now, request.Window, ++_nextGeneration);
+            counter = new Counter(now, window, ++_nextGeneration);
             _subjects.Add(key, counter);
         }
         else
         {
-            _advance(counter, now, request.Window);
+            _advance(counter, now, window);
         }
 
         return counter;
     }
 
-    private Counter _counterForGlobal(RateLimitRequest request, DateTimeOffset now)
+    private Counter _counterForGlobal(RateLimitRequest request, DateTimeOffset now, TimeSpan window)
     {
         if (!_globals.TryGetValue(request.Scope, out var counter))
         {
-            counter = new Counter(now, request.Window, ++_nextGeneration);
+            counter = new Counter(now, window, ++_nextGeneration);
             _globals.Add(request.Scope, counter);
         }
         else
         {
-            _advance(counter, now, request.Window);
+            _advance(counter, now, window);
         }
 
         return counter;
@@ -262,6 +268,11 @@ internal sealed class RateLimitLease : IDisposable
     }
 
     public RateLimitGrant Grant { get; }
+
+    internal static RateLimitLease Unbounded(int requested)
+        => new(null, new RateLimitRequest("disabled", "disabled", Math.Max(1, requested), 0, 0,
+                TimeSpan.FromSeconds(1)),
+            new RateLimitGrant(requested, requested, null), ("disabled", "disabled"), 0, default, 0, default);
 
     public int Requested => Grant.Requested;
 

@@ -38,8 +38,7 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
         RateLimitBuckets.PostMetadataWrites,
         RateLimitBuckets.MediaWrites,
         RateLimitBuckets.MediaUploads,
-        RateLimitBuckets.CommentWrites,
-        RateLimitBuckets.BulkOperations
+        RateLimitBuckets.CommentWrites
     }.ToFrozenSet(StringComparer.Ordinal);
 
     internal async Task<Either<ApiKeyFailure, CreatedApiKey>> CreateAsync(Guid actorUid, bool actorIsAdmin,

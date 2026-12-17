@@ -15,13 +15,15 @@ added. It is synchronous: background jobs and job status tracking are deliberate
   item failing does not roll back or prevent other items from succeeding.
 - A well-formed batch returns `200 OK` even when some or all items fail. Per-item outcomes live in the
   response body with HTTP-style status codes and a stable error code. There is no `207 Multi-Status`.
-- Content bulk routes accept JWT or API-key authentication and bill each item to the single rate-limit bucket
-  applicable to the operation (for example, bulk media upload items consume `media-uploads`). The
-  `bulk-operations` bucket and permit are retired. Bulk routes also take one explicit per-route request permit
-  after authentication, before permit lookup or body parsing, backed by an explicit process-wide route cap.
-  API keys must hold the applicable item-bucket permit. See [rate-limiting.md](rate-limiting.md).
-- User/role bulk routes are JWT-only and bill items to their single-item operation bucket
-  (`view-roles`, `admin-role-actions`, `user-self-writes`) without API-key permits.
+- Content bulk routes (blog/media) are API-key-only (`UseApiKeyAuthentication`); interactive JWT sessions are
+  not accepted on them. Each item is billed to the single rate-limit bucket applicable to the operation (for
+  example, bulk media upload items consume `media-uploads`). The `bulk-operations` bucket and permit are
+  retired. Bulk routes also take one explicit per-route request permit after authentication, before permit
+  lookup or body parsing, backed by an explicit process-wide route cap. API keys must hold the applicable
+  item-bucket permit. See [rate-limiting.md](rate-limiting.md).
+- User/role bulk routes remain JWT-only because API keys are never accepted on user, role, or admin management;
+  they bill items to their single-item operation bucket (`view-roles`, `admin-role-actions`,
+  `user-self-writes`) without API-key permits.
 - A server-side batch cap applies to all callers. An API key permit's `max_batch_size` can only lower the
   effective cap; it cannot raise it.
 - Bulk item admission returns `M <= N` granted items. When `M < N`, the response still returns `200`, the
@@ -264,10 +266,10 @@ content fetch with `Accept: application/json` returns `406`.
 
 ## Authentication, permissions, and limits
 
-- Content bulk routes use `UseApiKeyOrJwtAuthentication` and bill each item to the route's single applicable
-  item bucket. API keys must hold that item bucket's permit; effective access is still the intersection of the
-  permit allowlist and the owner's current roles. Per-item permission checks apply exactly as on the single
-  content routes.
+- Content bulk routes are API-key-only (`UseApiKeyAuthentication`) and bill each item to the route's single
+  applicable item bucket. API keys must hold that item bucket's permit; effective access is still the
+  intersection of the permit allowlist and the owner's current roles. Per-item permission checks apply exactly
+  as on the single content routes.
 - Applicable item buckets mirror the single-item buckets:
   - `blog/create`, `update`, `upsert` → `post-content-writes`; `blog/fetch`, `list` → `view-posts`;
     `blog/delete`, `rename`, `tags`, `chauthor` → `post-metadata-writes`.

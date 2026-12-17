@@ -6,6 +6,7 @@ using ZiggyCreatures.Caching.Fusion;
 
 using CsSsg.Src.Auth;
 using CsSsg.Src.ApiKeys;
+using CsSsg.Src.Bulk;
 using CsSsg.Src.Db;
 using CsSsg.Src.Exceptions;
 using CsSsg.Src.Media;
@@ -103,6 +104,7 @@ app.UseAuthentication();
 flags.Gate(Features.JsonApi, () =>
 {
     app.UseApiKeyAuthenticationMiddleware();
+    app.UseBulkApiRouteRateLimit();
     app.UseApiKeyPermitMiddleware();
 });
 app.UseRateLimiter();

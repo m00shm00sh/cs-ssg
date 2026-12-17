@@ -63,6 +63,8 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status400BadRequest)
             .AnnotateProducesFailure(badRequest: false)
             .Produces(StatusCodes.Status401Unauthorized);
+
+        AddUserBulkRoutes(apiGroup);
     }
 
     private async Task<IResult> GetUserDetailsJsonAsync(ClaimsPrincipal auth, AppDbContext dbRepo,

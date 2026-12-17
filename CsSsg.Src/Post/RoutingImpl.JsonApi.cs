@@ -98,6 +98,8 @@ internal partial class RoutingImpl
                 .Produces(StatusCodes.Status204NoContent)
                 .AnnotateProducesFailure()
                 .Produces(StatusCodes.Status401Unauthorized);
+
+            AddBlogBulkRoutes(apiGroup);
         }
 
     private async Task<Results<Ok<PostContents>, NotFound, Conflict>>

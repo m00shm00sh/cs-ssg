@@ -11,7 +11,9 @@ X-Api-Key: cssg_<prefix>_<secret>
 ```
 
 The token is returned only by the create endpoint. The database stores a SHA-256 hash and a non-secret display
-prefix. API keys are not accepted on user, role, admin, login, or API-key management routes.
+prefix. API keys are not accepted on user, role, admin, login, or API-key management routes. Content bulk
+routes under `/api/v1/bulk/blog` and `/api/v1/bulk/media` are API-key-only; interactive JWT sessions cannot call
+them. User/role bulk routes remain JWT-only.
 
 ## Permits
 
@@ -64,7 +66,7 @@ Create request:
   "name": "bulk worker",
   "expires_at": "2027-01-01T00:00:00Z",
   "permits": [
-    { "permit": "bulk-operations", "permit_limit": 100, "window_seconds": 60, "max_batch_size": 250 }
+    { "permit": "media-uploads", "permit_limit": 10, "window_seconds": 60, "max_batch_size": 250 }
   ]
 }
 ```
@@ -91,7 +93,7 @@ The create response is the only response containing the plaintext token:
     "revoked_at": null,
     "last_used_at": null,
     "permits": [
-      { "permit": "bulk-operations", "mode": "limit", "permit_limit": 100,
+      { "permit": "media-uploads", "mode": "limit", "permit_limit": 10,
         "window_seconds": 60, "max_batch_size": 250 }
     ]
   },

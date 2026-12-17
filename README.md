@@ -48,12 +48,14 @@
   cluster-wide limit. Anonymous IP partitioning also requires the real client IP to reach the app (configure
   forwarded headers at the reverse proxy if applicable).
 - API keys use their own `apikey:<key-id>` partitions and the `BulkWorker` tier. A permit may inherit the
-  bucket default or set an explicit per-key limit; `api-key-management` and `bulk-operations` are the
-  management and bulk buckets.
+  bucket default or set an explicit per-key limit. Content bulk routes bill each item to its applicable
+  content bucket and use explicit route request budgets; `bulk-operations` is retired. `api-key-management`
+  limits key management.
 
 ## API keys:
 - Content JSON routes accept `X-Api-Key: cssg_<prefix>_<secret>`. API keys and JWT access tokens are both
-  accepted there; user, role, admin, and key-management routes remain JWT-only.
+  accepted there; content bulk routes (`/api/v1/bulk/blog`, `/api/v1/bulk/media`) are API-key-only. User, role,
+  admin, login, and key-management routes remain JWT-only; user/role bulk routes are also JWT-only.
 - Keys are user-owned and inherit the owner's current roles. A key is further restricted by an opt-in permit
   allowlist: a missing permit means the key cannot use that rate-limit bucket.
 - A permit is either `inherit` (use the user/global bucket default) or `limit` with an explicit positive
@@ -70,7 +72,6 @@
   and clears auth snapshots through the service path.
 - The plaintext token is returned exactly once at creation. Only its SHA-256 hash and display prefix are
   stored.
-- API-key auth snapshots are cached for 30 seconds. Revocation and permit changes invalidate the key entry
 - API-key auth snapshots are cached for 30 seconds. Revocation and permit changes invalidate the key entry
   immediately on the handling instance; without cluster-wide invalidation propagation, other instances can
   remain stale for up to the cache TTL. Role changes are checked through PVer; expiry is checked on every
