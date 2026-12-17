@@ -112,6 +112,9 @@ The create response is the only response containing the plaintext token:
   cap.
 - Live counters are in memory and per instance, as with other rate-limit buckets. A multi-instance deployment
   should use a gateway or shared counter store for a cluster-wide limit.
+- The unified interactive/bulk rate-limit design is in [docs/rate-limiting.md](rate-limiting.md): item permits
+  are billed to each operation's applicable bucket, bulk routes use explicit per-route request budgets and
+  process-wide caps before parsing, and `bulk-operations` is retired as a bucket and permit.
 
 ## Authentication cache
 
@@ -149,7 +152,9 @@ The create response is the only response containing the plaintext token:
 - Revoked permit bucket names are permanent tombstones; changing or deleting a tombstone is rejected by the
   database, and new grants for revoked names are rejected by trigger and service checks.
 - Keys cannot manage other keys; management routes remain JWT-only.
-- `api-key-management` limits key management; `bulk-operations` is the default bucket for bulk consumers.
+- `api-key-management` limits key management. Under the unified design in
+  [docs/rate-limiting.md](rate-limiting.md), bulk operations bill each item to the applicable content bucket
+  and `bulk-operations` is retired.
 
 ## Out of scope
 
