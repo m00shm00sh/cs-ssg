@@ -46,6 +46,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<ApiKeyPermit> ApiKeyPermits { get; set; }
 
+    public virtual DbSet<ApiKeyPermitRevocation> ApiKeyPermitRevocations { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder

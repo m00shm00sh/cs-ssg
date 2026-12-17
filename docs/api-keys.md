@@ -31,6 +31,16 @@ request rate.
 The existing permission model still applies: the key's effective permission is the intersection of its permit
 allowlist and the owner's current roles. Changing the owner's roles therefore changes what the key can do.
 
+Permit bucket names are monotonically revocable. Revoking a permit records an immutable tombstone in
+`api_key_permit_revocations` and deletes every existing grant for that bucket in the same database operation.
+A revoked name can never be issued again: database triggers reject new `api_key_permits` rows for revoked
+names, and the tombstone itself rejects `UPDATE` and `DELETE`. Issue/revoke paths serialize per permit name
+with a transaction-scoped advisory lock, so a concurrent grant cannot slip in after revocation commits.
+Revocation through `ApiKeyService.RevokePermitAsync` clears all API-key auth snapshots after commit; direct
+out-of-band database revocation follows the same cache staleness rules as other out-of-band edits. Global
+permit revocation is an operational path, not an HTTP management API, and reusing a retired bucket name
+requires a new permit name.
+
 ## Management API
 
 All management routes require a JWT, not an API key.
@@ -96,6 +106,10 @@ The create response is the only response containing the plaintext token:
   explicit permit limit.
 - `inherit` falls through to the normal bucket default.
 - The bucket-wide global cap still applies.
+- Limits are enforced per API key (`apikey:<key-id>`), not aggregated per owner. An aggregate per-user rate
+  limit spanning all interactive (JWT/cookie) sessions and all of a user's API keys is left unimplemented.
+  A user with multiple active keys can therefore use each key's per-key budget up to the bucket-wide global
+  cap.
 - Live counters are in memory and per instance, as with other rate-limit buckets. A multi-instance deployment
   should use a gateway or shared counter store for a cluster-wide limit.
 
@@ -113,6 +127,17 @@ The create response is the only response containing the plaintext token:
   cache hits.
 - Invalid tokens are not negatively cached. Authentication failures are converted to 401 after the rate
   limiter, so invalid-token floods are still limited per IP, but each distinct token still reaches PostgreSQL.
+- The default cache is process-local. Revocation and permit invalidation are therefore local to the instance
+  handling the management request; other instances can keep serving the old snapshot until the TTL expires.
+- A shared cache does not by itself make invalidation cluster-wide: every instance's local L1 cache must also
+  receive the invalidation (for example through a backplane), and invalidation must reach both cache levels.
+  A shared L2 alone can leave another instance's local entry stale.
+- Even with cluster-wide propagation, invalidation races with an in-flight authentication reload: a request can
+  read the pre-change database row and write that snapshot back after the invalidation. The stale snapshot
+  then remains visible for up to the TTL and, with a shared cache, can be observed by other instances. Role
+  changes are still caught by the PVer check, but revocation and permit changes have no per-request version
+  check and rely on invalidation plus TTL. Stronger guarantees need a version/epoch check or a reload on
+  critical hits, at the cost of extra database or shared-store round trips.
 
 ## Security and operations
 
@@ -121,6 +146,8 @@ The create response is the only response containing the plaintext token:
 - Revocation and permit changes from the API are immediate. Out-of-band changes are bounded by the cache TTL.
 - `last_used_at` is updated at most once per five minutes per key; a failed update does not fail authentication.
 - Deleting a user cascades to that user's keys and permits.
+- Revoked permit bucket names are permanent tombstones; changing or deleting a tombstone is rejected by the
+  database, and new grants for revoked names are rejected by trigger and service checks.
 - Keys cannot manage other keys; management routes remain JWT-only.
 - `api-key-management` limits key management; `bulk-operations` is the default bucket for bulk consumers.
 

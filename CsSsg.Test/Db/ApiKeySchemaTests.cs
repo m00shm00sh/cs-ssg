@@ -161,6 +161,96 @@ public class ApiKeySchemaTests : IClassFixture<PostgresFixture>
         Assert.Equal(PostgresErrorCodes.CheckViolation, inheritWithLimit.SqlState);
     }
 
+    [Theory]
+    [InlineData("Bulk-Operations")]
+    [InlineData(" bulk-operations")]
+    [InlineData("bulk-operations ")]
+    [InlineData("bulk_operations")]
+    [InlineData("bulk operations")]
+    public async Task TestPermit_MustBeCanonical(string permit)
+    {
+        await using var db = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var user = await _createUserAsync(db, token);
+        var keyId = await _insertKeyAsync(db, user.Id, "key", _hash(permit), token);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            async () => await _insertPermitAsync(db, keyId, permit, "inherit", token));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, exception.SqlState);
+    }
+
+    [Fact]
+    public async Task TestPermit_ExistingRowsAreImmutable()
+    {
+        await using var db = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var user = await _createUserAsync(db, token);
+        var keyId = await _insertKeyAsync(db, user.Id, "key", _hash("immutable"), token);
+        await _insertPermitAsync(db, keyId, "bulk-operations", "inherit", token);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            async () => await db.Database.ExecuteSqlAsync(
+                $"""
+                 UPDATE api_key_permits
+                 SET max_batch_size = 10
+                 WHERE api_key_id = {keyId} AND permit = 'bulk-operations'
+                 """, token));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, exception.SqlState);
+    }
+
+    [Fact]
+    public async Task TestRevokingPermit_DeletesGrantsAndBlocksReissue()
+    {
+        await using var db = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var user = await _createUserAsync(db, token);
+        var keyId = await _insertKeyAsync(db, user.Id, "key", _hash("revoked"), token);
+        await _insertPermitAsync(db, keyId, "retired-bucket", "inherit", token);
+
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO api_key_permit_revocations (permit)
+             VALUES ('retired-bucket')
+             """, token);
+
+        Assert.False(await db.ApiKeyPermits.AnyAsync(
+            permit => permit.ApiKeyId == keyId && permit.Permit == "retired-bucket", token));
+
+        var reissue = await Assert.ThrowsAsync<PostgresException>(
+            async () => await _insertPermitAsync(db, keyId, "retired-bucket", "inherit", token));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, reissue.SqlState);
+    }
+
+    [Fact]
+    public async Task TestPermitRevocation_IsImmutable()
+    {
+        await using var db = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO api_key_permit_revocations (permit)
+             VALUES ('immutable-revocation')
+             """, token);
+
+        var update = await Assert.ThrowsAsync<PostgresException>(
+            async () => await db.Database.ExecuteSqlAsync(
+                $"""
+                 UPDATE api_key_permit_revocations
+                 SET revoked_at = '2000-01-01'
+                 WHERE permit = 'immutable-revocation'
+                 """, token));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, update.SqlState);
+
+        var delete = await Assert.ThrowsAsync<PostgresException>(
+            async () => await db.Database.ExecuteSqlAsync(
+                $"""
+                 DELETE FROM api_key_permit_revocations
+                 WHERE permit = 'immutable-revocation'
+                 """, token));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, delete.SqlState);
+    }
+
     [Fact]
     public async Task TestDeletingUser_CascadesApiKeysAndPermits()
     {
