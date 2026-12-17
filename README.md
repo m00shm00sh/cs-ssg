@@ -71,13 +71,15 @@
 - The plaintext token is returned exactly once at creation. Only its SHA-256 hash and display prefix are
   stored.
 - API-key auth snapshots are cached for 30 seconds. Revocation and permit changes invalidate the key entry
+- API-key auth snapshots are cached for 30 seconds. Revocation and permit changes invalidate the key entry
   immediately on the handling instance; without cluster-wide invalidation propagation, other instances can
   remain stale for up to the cache TTL. Role changes are checked through PVer; expiry is checked on every
   request. Out-of-band database edits can remain visible for the cache TTL. See
   [docs/api-keys.md](docs/api-keys.md) for the shared-cache race and staleness caveats.
 - Limits are per API key, not aggregated per owner: an aggregate per-user rate limit spanning interactive
   sessions and all of a user's API keys is left unimplemented. Live counters remain in the in-memory rate
-  limiter. See [docs/api-keys.md](docs/api-keys.md) for the full contract and operational caveats.
+  limiter. See [docs/api-keys.md](docs/api-keys.md) for the full API-key contract and
+  [docs/rate-limiting.md](docs/rate-limiting.md) for the unified interactive/bulk rate-limit middleware design.
 
 ## Observability:
 - `Observability:Enabled` (default `true`) toggles telemetry registration and the correlation middleware.
