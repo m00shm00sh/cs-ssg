@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Text.RegularExpressions;
 
 using LanguageExt;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,8 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
     private const int MaxActiveKeysPerUser = 25;
     private const int MaxPermitLimit = 1_000_000;
     private const int MaxWindowSeconds = 86_400;
+    private static readonly Regex CanonicalPermitPattern = new(
+        "^[a-z0-9]+(-[a-z0-9]+)*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     // API keys are accepted only by the content JSON routes. User, role, admin, login, and key-management
     // buckets stay JWT-only, so they are not valid key permits.
@@ -59,6 +62,13 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
         if (permits.IsLeft)
             return permits.Match(_ => throw new InvalidOperationException(), failure => failure);
 
+        var permitRows = permits.Match(value => value, _ => throw new InvalidOperationException());
+        var permitNames = permitRows.Select(permit => permit.Permit).ToArray();
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await _lockPermitNamesAsync(permitNames, token);
+        if (await _anyRevokedAsync(permitNames, token))
+            return ApiKeyFailure.Invalid;
+
         var generated = ApiKeyGenerator.Generate();
         var key = new ApiKey
         {
@@ -69,13 +79,14 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
             KeyHash = generated.Hash,
             ExpiresAt = expiresAt
         };
-        foreach (var permit in permits.Match(value => value, _ => throw new InvalidOperationException()))
+        foreach (var permit in permitRows)
         {
             key.Permits.Add(permit);
         }
 
         db.ApiKeys.Add(key);
         await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
         return new CreatedApiKey(key.ToView(), generated.Token);
     }
 
@@ -125,6 +136,26 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
         return true;
     }
 
+    internal async Task<Either<ApiKeyFailure, bool>> RevokePermitAsync(string permit, CancellationToken token)
+    {
+        var normalized = permit.Trim().ToLowerInvariant();
+        if (normalized.Length is < 1 or > MaxPermitLength || !CanonicalPermitPattern.IsMatch(normalized))
+            return ApiKeyFailure.Invalid;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await _lockPermitNamesAsync([normalized], token);
+        var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             INSERT INTO api_key_permit_revocations (permit)
+             VALUES ({normalized})
+             ON CONFLICT (permit) DO NOTHING
+             """, token);
+        await db.ApiKeyPermits.Where(permitRow => permitRow.Permit == normalized).ExecuteDeleteAsync(token);
+        await transaction.CommitAsync(token);
+        await ApiKeyAuthCache.InvalidateAllAsync(cache, token);
+        return inserted > 0;
+    }
+
     internal async Task<Either<ApiKeyFailure, bool>> ReplacePermitsAsync(Guid actorUid, bool actorIsAdmin,
         Guid keyId, IReadOnlyCollection<ApiKeyPermitInput> requestedPermits, CancellationToken token)
     {
@@ -139,11 +170,17 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
         if (permits.IsLeft)
             return permits.Match(_ => throw new InvalidOperationException(), failure => failure);
 
+        var permitRows = permits.Match(value => value, _ => throw new InvalidOperationException());
+        var permitNames = permitRows.Select(permit => permit.Permit).ToArray();
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await _lockPermitNamesAsync(permitNames, token);
+        if (await _anyRevokedAsync(permitNames, token))
+            return ApiKeyFailure.Invalid;
+
         db.ApiKeyPermits.RemoveRange(key.Permits);
         await db.SaveChangesAsync(token);
 
-        foreach (var permit in permits.Match(value => value, _ => throw new InvalidOperationException()))
+        foreach (var permit in permitRows)
         {
             permit.ApiKeyId = key.Id;
             db.ApiKeyPermits.Add(permit);
@@ -154,6 +191,22 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
         await ApiKeyAuthCache.InvalidateKeyAsync(cache, key.KeyHash, token);
         return true;
     }
+
+    private async Task _lockPermitNamesAsync(IEnumerable<string> permitNames, CancellationToken token)
+    {
+        foreach (var permitName in permitNames.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 SELECT pg_advisory_xact_lock(
+                     hashtextextended('api_key_permit:' || {permitName}, 0))
+                 """, token);
+        }
+    }
+
+    private Task<bool> _anyRevokedAsync(string[] permitNames, CancellationToken token)
+        => db.ApiKeyPermitRevocations.AsNoTracking()
+            .AnyAsync(revocation => permitNames.Contains(revocation.Permit), token);
 
     private async Task<int> _activeKeyCountAsync(Guid ownerUid, CancellationToken token)
     {

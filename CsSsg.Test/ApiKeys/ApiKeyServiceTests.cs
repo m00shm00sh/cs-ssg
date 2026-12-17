@@ -191,8 +191,58 @@ public class ApiKeyServiceTests : IClassFixture<PostgresFixture>
         Assert.Equal(RateLimitBuckets.ViewMedia, Assert.Single(row.Permits).Permit);
     }
 
-    private static ApiKeyService _service(AppDbContext db)
-        => new(db, new RateLimitOptions(), new FusionCache(new FusionCacheOptions()));
+    [Fact]
+    public async Task TestRevokePermit_DeletesGrantsAndBlocksNewAssignments()
+    {
+        await using var db = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var owner = await _createUserAsync(db, token);
+        var service = _service(db);
+        var permit = RateLimitBuckets.MediaUploads;
+
+        var created = (await service.CreateAsync(owner.Id, false, owner.Id,
+            new CreateApiKeyRequest("uploader", Permits: [new ApiKeyPermitInput(permit)]), token))
+            .Match(value => value, _ => throw new InvalidOperationException("create failed"));
+
+        var revoked = await service.RevokePermitAsync(permit, token);
+        Assert.True(revoked.Match(value => value, _ => throw new InvalidOperationException("revoke failed")));
+        Assert.False(await db.ApiKeyPermits.AnyAsync(
+            row => row.ApiKeyId == created.Key.Id && row.Permit == permit, token));
+
+        var repeated = await service.RevokePermitAsync(permit, token);
+        Assert.False(repeated.Match(value => value, _ => throw new InvalidOperationException("revoke failed")));
+
+        var create = await service.CreateAsync(owner.Id, true, owner.Id,
+            new CreateApiKeyRequest("replacement", Permits: [new ApiKeyPermitInput(permit)]), token);
+        Assert.Equal(ApiKeyFailure.Invalid,
+            create.Match(_ => throw new InvalidOperationException(), failure => failure));
+
+        var replace = await service.ReplacePermitsAsync(owner.Id, true, created.Key.Id,
+            [new ApiKeyPermitInput(permit)], token);
+        Assert.Equal(ApiKeyFailure.Invalid,
+            replace.Match(_ => throw new InvalidOperationException(), failure => failure));
+    }
+
+    [Fact]
+    public async Task TestRevokePermit_InvalidatesAuthCache()
+    {
+        await using var db = _contextFactory();
+        var token = TestContext.Current.CancellationToken;
+        var cache = new FusionCache(new FusionCacheOptions());
+        var service = _service(db, cache);
+        await cache.SetAsync("auth-snapshot", 1,
+            new FusionCacheEntryOptions { Duration = TimeSpan.FromMinutes(1) },
+            tags: [ApiKeyAuthCache.AllTag], token: token);
+
+        var revoked = await service.RevokePermitAsync(RateLimitBuckets.ViewCommentHistory, token);
+        Assert.True(revoked.Match(value => value, _ => throw new InvalidOperationException("revoke failed")));
+
+        var cached = await cache.TryGetAsync<int>("auth-snapshot", token: token);
+        Assert.False(cached.HasValue);
+    }
+
+    private static ApiKeyService _service(AppDbContext db, IFusionCache? cache = null)
+        => new(db, new RateLimitOptions(), cache ?? new FusionCache(new FusionCacheOptions()));
 
     private static async Task<CsSsg.Src.Db.User> _createUserAsync(AppDbContext db, CancellationToken token)
     {

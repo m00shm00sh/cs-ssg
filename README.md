@@ -63,15 +63,21 @@
   limit and the window may not be shorter. `admin-users` may set any limit and manage another user's keys
   under `/api/v1/user/{email}/api-keys`.
 - Self-service keys may include write or bulk permits. A permit does not grant roles: effective access is
-  still the intersection of the key permit and the owner's current roles. Write/bulk permits are allowed by
-  policy because they cannot exceed the owner's permissions.
+  still the intersection of the permit allowlist and the owner's current roles. Write/bulk permits are allowed
+  by policy because they cannot exceed the owner's permissions.
+- Permit bucket names are monotonically revocable: revoking a bucket tombstones the name immutably and deletes
+  existing grants; the database rejects new grants for revoked names. Global permit revocation is operational
+  and clears auth snapshots through the service path.
 - The plaintext token is returned exactly once at creation. Only its SHA-256 hash and display prefix are
   stored.
 - API-key auth snapshots are cached for 30 seconds. Revocation and permit changes invalidate the key entry
-  immediately; role changes invalidate all key snapshots; expiry is checked on every request. Out-of-band
-  database edits can remain visible for the cache TTL.
-- Live counters remain in the in-memory rate limiter. See [docs/api-keys.md](docs/api-keys.md) for the full
-  contract and operational caveats.
+  immediately on the handling instance; without cluster-wide invalidation propagation, other instances can
+  remain stale for up to the cache TTL. Role changes are checked through PVer; expiry is checked on every
+  request. Out-of-band database edits can remain visible for the cache TTL. See
+  [docs/api-keys.md](docs/api-keys.md) for the shared-cache race and staleness caveats.
+- Limits are per API key, not aggregated per owner: an aggregate per-user rate limit spanning interactive
+  sessions and all of a user's API keys is left unimplemented. Live counters remain in the in-memory rate
+  limiter. See [docs/api-keys.md](docs/api-keys.md) for the full contract and operational caveats.
 
 ## Observability:
 - `Observability:Enabled` (default `true`) toggles telemetry registration and the correlation middleware.

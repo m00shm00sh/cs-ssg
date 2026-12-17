@@ -89,5 +89,20 @@ public partial class AppDbContext
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("api_key_permits_api_key_id_fkey");
         });
+
+        modelBuilder.Entity<ApiKeyPermitRevocation>(entity =>
+        {
+            entity.HasKey(e => e.Permit).HasName("api_key_permit_revocations_pkey");
+
+            entity.ToTable("api_key_permit_revocations");
+
+            entity.Property(e => e.Permit)
+                .HasMaxLength(64)
+                .HasColumnName("permit");
+            entity.Property(e => e.RevokedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("revoked_at");
+        });
     }
 }
