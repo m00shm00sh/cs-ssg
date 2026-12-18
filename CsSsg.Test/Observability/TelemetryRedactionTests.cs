@@ -40,8 +40,11 @@ public class TelemetryRedactionTests
             operation.SetResult("success");
         }
 
-        Assert.NotEmpty(activities);
-        foreach (var activity in activities)
+        Activity[] activitySnapshot;
+        lock (activities)
+            activitySnapshot = activities.ToArray();
+        Assert.NotEmpty(activitySnapshot);
+        foreach (var activity in activitySnapshot)
         {
             foreach (var tag in activity.TagObjects)
             {
@@ -79,7 +82,10 @@ public class TelemetryRedactionTests
             // expected
         }
 
-        var activity = Assert.Single(activities, a => a.DisplayName == "repo.test.exception");
+        Activity[] activitySnapshot;
+        lock (activities)
+            activitySnapshot = activities.ToArray();
+        var activity = Assert.Single(activitySnapshot, a => a.DisplayName == "repo.test.exception");
         Assert.Equal(ActivityStatusCode.Error, activity.Status);
         Assert.Equal("error", activity.GetTagItem("csssg.result"));
         Assert.Empty(activity.Events);
@@ -122,8 +128,11 @@ public class TelemetryRedactionTests
             operation.SetResult("success");
         }
 
+        Measurement[] measurementSnapshot;
+        lock (measurements)
+            measurementSnapshot = measurements.ToArray();
         var series = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var measurement in measurements)
+        foreach (var measurement in measurementSnapshot)
         {
             foreach (var tag in measurement.Tags)
             {

@@ -37,7 +37,10 @@ public class RepositoryDbSpanTests : IClassFixture<PostgresFixture>
         await using var db = _dbFixture.CreateContext();
         await db.FindUserByEmailAsync("missing@observability.test", TestContext.Current.CancellationToken);
 
-        var activity = activities.Single(a =>
+        Activity[] activitySnapshot;
+        lock (activities)
+            activitySnapshot = activities.ToArray();
+        var activity = activitySnapshot.Single(a =>
             a.DisplayName == "repo.user.find_by_email" && a.TraceId == parent!.TraceId);
         Assert.Equal("postgresql", activity.GetTagItem("db.system.name"));
         Assert.Equal("select", activity.GetTagItem("db.operation.name"));

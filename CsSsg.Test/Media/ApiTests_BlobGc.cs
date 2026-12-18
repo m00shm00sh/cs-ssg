@@ -138,9 +138,16 @@ public partial class ApiTests
 
         await collector.SweepAsync(TestContext.Current.CancellationToken);
 
-        Assert.Contains(measurements, m => m.Instrument == "csssg.media.gc.sweeps" && m.Value == 1);
-        Assert.Contains(measurements, m => m.Instrument == "csssg.media.gc.deleted_blobs" && m.Value >= 1);
-        Assert.Contains(activities, activity => activity.DisplayName == "media.gc.sweep");
+        (string Instrument, double Value)[] measurementSnapshot;
+        lock (measurements)
+            measurementSnapshot = measurements.ToArray();
+        Activity[] activitySnapshot;
+        lock (activities)
+            activitySnapshot = activities.ToArray();
+        Assert.Contains(measurementSnapshot, m => m.Instrument == "csssg.media.gc.sweeps" && m.Value == 1);
+        Assert.Contains(measurementSnapshot, m => m.Instrument == "csssg.media.gc.deleted_blobs"
+                                                && m.Value >= 1);
+        Assert.Contains(activitySnapshot, activity => activity.DisplayName == "media.gc.sweep");
     }
 
     [Fact]

@@ -30,6 +30,9 @@ public partial class ApiTests
         Assert.Contains("content_type=\"post\"", body);
         Assert.Contains("operation=\"list\"", body);
         Assert.Contains("result=\"success\"", body);
-        Assert.Contains(activities, activity => activity.DisplayName == "content.post.list");
+        Activity[] activitySnapshot;
+        lock (activities)
+            activitySnapshot = activities.ToArray();
+        Assert.Contains(activitySnapshot, activity => activity.DisplayName == "content.post.list");
     }
 }

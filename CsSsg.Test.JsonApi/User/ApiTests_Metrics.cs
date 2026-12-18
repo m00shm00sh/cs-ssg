@@ -30,7 +30,10 @@ public partial class ApiTests
         Assert.Contains("auth_action=\"signup\"", body);
         Assert.Contains("auth_action=\"login\"", body);
         Assert.Contains("result=\"success\"", body);
-        Assert.Contains(activities, activity => activity.DisplayName == "auth.signup");
-        Assert.Contains(activities, activity => activity.DisplayName == "auth.login");
+        Activity[] activitySnapshot;
+        lock (activities)
+            activitySnapshot = activities.ToArray();
+        Assert.Contains(activitySnapshot, activity => activity.DisplayName == "auth.signup");
+        Assert.Contains(activitySnapshot, activity => activity.DisplayName == "auth.login");
     }
 }

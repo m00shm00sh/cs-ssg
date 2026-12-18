@@ -14,9 +14,9 @@ public class DomainOperationTests
     [Fact]
     public void ContentOperationRecordsSpanAndMetric()
     {
-        using var metrics = new MetricCapture();
-        using var activities = new ActivityCapture();
         var appMetrics = TestMetrics.Create();
+        using var metrics = new MetricCapture(appMetrics.Meter);
+        using var activities = new ActivityCapture();
 
         using (var operation = ContentOperation.Start(appMetrics, "test-post", "test-create"))
         {
@@ -44,8 +44,8 @@ public class DomainOperationTests
     [InlineData("NoHandler", "error")]
     public void ContentOperationMapsFailureResults(string failureName, string expected)
     {
-        using var metrics = new MetricCapture();
         var appMetrics = TestMetrics.Create();
+        using var metrics = new MetricCapture(appMetrics.Meter);
         var failure = Enum.Parse<Failure>(failureName);
 
         using (var operation = ContentOperation.Start(appMetrics, "test-post", "test-result"))
@@ -63,9 +63,9 @@ public class DomainOperationTests
     [Fact]
     public void AuthOperationRecordsSpanAndMetric()
     {
-        using var metrics = new MetricCapture();
-        using var activities = new ActivityCapture();
         var appMetrics = TestMetrics.Create();
+        using var metrics = new MetricCapture(appMetrics.Meter);
+        using var activities = new ActivityCapture();
 
         using (var operation = AuthOperation.Start(appMetrics, "test-login"))
         {
@@ -84,8 +84,8 @@ public class DomainOperationTests
     [Fact]
     public void MediaUploadOperationRecordsBytesWithoutIdentifiers()
     {
-        using var metrics = new MetricCapture();
         var appMetrics = TestMetrics.Create();
+        using var metrics = new MetricCapture(appMetrics.Meter);
 
         using (var operation = MediaUploadOperation.Start(appMetrics, "test-upload", 123))
         {
@@ -112,14 +112,17 @@ public class DomainOperationTests
     private sealed class MetricCapture : IDisposable
     {
         private readonly MeterListener _listener;
+        private readonly Meter _meter;
+        private readonly List<Measurement> _measurements = [];
 
-        internal MetricCapture()
+        internal MetricCapture(Meter meter)
         {
+            _meter = meter;
             _listener = new MeterListener
             {
                 InstrumentPublished = (instrument, listener) =>
                 {
-                    if (instrument.Meter.Name == AppMetrics.MeterName)
+                    if (ReferenceEquals(instrument.Meter, _meter))
                         listener.EnableMeasurementEvents(instrument);
                 }
             };
@@ -130,7 +133,14 @@ public class DomainOperationTests
             _listener.Start();
         }
 
-        internal List<Measurement> Measurements { get; } = [];
+        internal Measurement[] Measurements
+        {
+            get
+            {
+                lock (_measurements)
+                    return _measurements.ToArray();
+            }
+        }
 
         private void Record<T>(Instrument instrument, T value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
         {
@@ -138,8 +148,8 @@ public class DomainOperationTests
             var tagMap = new Dictionary<string, string>();
             foreach (var tag in tags)
                 tagMap[tag.Key] = tag.Value?.ToString() ?? string.Empty;
-            lock (Measurements)
-                Measurements.Add(new Measurement(instrument.Name, converted, tagMap));
+            lock (_measurements)
+                _measurements.Add(new Measurement(instrument.Name, converted, tagMap));
         }
 
         public void Dispose() => _listener.Dispose();
@@ -151,6 +161,7 @@ public class DomainOperationTests
     private sealed class ActivityCapture : IDisposable
     {
         private readonly ActivityListener _listener;
+        private readonly List<Activity> _activities = [];
 
         internal ActivityCapture()
         {
@@ -161,14 +172,21 @@ public class DomainOperationTests
                     ActivitySamplingResult.AllDataAndRecorded,
                 ActivityStopped = activity =>
                 {
-                    lock (Activities)
-                        Activities.Add(activity);
+                    lock (_activities)
+                        _activities.Add(activity);
                 }
             };
             ActivitySource.AddActivityListener(_listener);
         }
 
-        internal List<Activity> Activities { get; } = [];
+        internal Activity[] Activities
+        {
+            get
+            {
+                lock (_activities)
+                    return _activities.ToArray();
+            }
+        }
 
         public void Dispose() => _listener.Dispose();
     }

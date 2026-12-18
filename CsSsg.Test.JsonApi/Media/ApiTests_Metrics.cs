@@ -40,6 +40,9 @@ public partial class ApiTests
         Assert.Contains("content_type=\"media\"", body);
         Assert.Contains("operation=\"create\"", body);
         Assert.Contains("result=\"success\"", body);
-        Assert.Contains(activities, activity => activity.DisplayName == "content.media.create");
+        Activity[] activitySnapshot;
+        lock (activities)
+            activitySnapshot = activities.ToArray();
+        Assert.Contains(activitySnapshot, activity => activity.DisplayName == "content.media.create");
     }
 }
