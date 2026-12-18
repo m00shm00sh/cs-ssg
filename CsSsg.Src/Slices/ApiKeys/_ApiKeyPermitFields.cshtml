@@ -1,0 +1,36 @@
+@inherits RazorSlice<IReadOnlyCollection<ApiKeyPermitOption>>
+
+<div class="api-key-permits">
+    @foreach (var option in Model)
+    {
+        <fieldset class="api-key-permit">
+            <legend>
+                @if (option.Selected)
+                {
+                    <input type="checkbox" id="permit-@option.Permit" name="permit"
+                           value="@option.Permit" checked/>
+                }
+                else
+                {
+                    <input type="checkbox" id="permit-@option.Permit" name="permit"
+                           value="@option.Permit"/>
+                }
+                <label for="permit-@option.Permit">@option.Permit</label>
+            </legend>
+            <div>
+                Defaults: @option.DefaultPermitLimit requests per @option.DefaultWindowSeconds seconds
+            </div>
+            <div class="flex-row">
+                <label for="permit-limit-@option.Permit">Limit</label>
+                <input id="permit-limit-@option.Permit" type="number" min="1"
+                       name="permit_limit_@option.Permit" value="@option.PermitLimit"/>
+                <label for="window-seconds-@option.Permit">Window (s)</label>
+                <input id="window-seconds-@option.Permit" type="number" min="1"
+                       name="window_seconds_@option.Permit" value="@option.WindowSeconds"/>
+                <label for="max-batch-@option.Permit">Max batch size</label>
+                <input id="max-batch-@option.Permit" type="number" min="1"
+                       name="max_batch_size_@option.Permit" value="@option.MaxBatchSize"/>
+            </div>
+        </fieldset>
+    }
+</div>

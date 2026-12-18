@@ -12,5 +12,6 @@ public record UpdateDetails(AntiforgeryTokenSet Antiforgery,
     IReadOnlyList<RoleTokenView> Roles,
     string EditableRoles,
     string RolesLink,
-    string RoleHistoryLink)
+    string RoleHistoryLink,
+    string ApiKeysLink)
     : Form(Destination, "Update Details", Antiforgery);

@@ -1,0 +1,66 @@
+@inherits RazorSlice<ApiKeyDetailPage>
+@implements IUsesLayout<_Layout, Layout>
+
+<article class="hcenter">
+    <h1>API key: @Model.Key.Name</h1>
+    <div>
+        <a href="@Model.BackLink">Back to API keys</a>
+    </div>
+
+    <section class="api-key-details">
+        <div>Owner: @Model.TargetEmail</div>
+        <div>Id: <code>@Model.Key.Id</code></div>
+        <div>Prefix: <code>@Model.Key.Prefix</code></div>
+        <div>
+            Status: <span class="api-key-status api-key-status--@Model.Key.Status">@Model.Key.Status</span>
+        </div>
+        <div>Created: @Model.Key.CreatedAt</div>
+        @if (Model.Key.ExpiresAt is not null)
+        {
+            <div>Expires: @Model.Key.ExpiresAt</div>
+        }
+        @if (Model.Key.LastUsedAt is not null)
+        {
+            <div>Last used: @Model.Key.LastUsedAt</div>
+        }
+        @if (Model.Key.RevokedAt is not null)
+        {
+            <div>Revoked: @Model.Key.RevokedAt</div>
+        }
+        <div>Permits: @string.Join(", ", Model.Key.Permits)</div>
+    </section>
+
+    @if (!Model.IsRevoked)
+    {
+        <section>
+            <h2>Permits</h2>
+            <form action="@Model.PermitsDestination" method="post">
+                <input type="hidden" name="owner_email" value="@Model.TargetEmail"/>
+                @await RenderPartialAsync(_ApiKeyPermitFields.Create(Model.PermitOptions))
+                <input type="hidden" name="@(Model.Antiforgery.FormFieldName)"
+                       value="@(Model.Antiforgery.RequestToken)"/>
+                <div>
+                    <input type="submit" name="replacePermitsButton" value="Replace permits"/>
+                </div>
+            </form>
+        </section>
+        <section>
+            <h2>Revoke key</h2>
+            <form action="@Model.RevokeDestination" method="post">
+                <input type="hidden" name="owner_email" value="@Model.TargetEmail"/>
+                <div class="flex-row hcenter">
+                    <label for="confirm-revoke">Confirm revoke:</label>
+                    <input type="checkbox" id="confirm-revoke" name="cb_revoke"/>
+                    <input type="hidden" name="@(Model.Antiforgery.FormFieldName)"
+                           value="@(Model.Antiforgery.RequestToken)"/>
+                    <input type="submit" name="revokeButton" value="Revoke key"/>
+                </div>
+            </form>
+        </section>
+    }
+</article>
+
+@functions
+{
+    public Layout LayoutModel => new() { Title = "API key details" };
+}

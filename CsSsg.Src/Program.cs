@@ -40,7 +40,6 @@ flags.Gate(Features.JsonApi, () =>
     builder.ConfigureJwt();
     builder.ConfigureApiKeys();
     builder.Services.AddScoped<TokenService>();
-    builder.Services.AddScoped<ApiKeyService>();
     builder.Services.AddSingleton<ApiKeyLastUsedTracker>();
     JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 });
@@ -49,6 +48,7 @@ builder.Services.AddFusionCache()
     {
         Duration = TimeSpan.FromMinutes(1)
     });
+builder.Services.AddScoped<ApiKeyService>();
 builder.AddDefaultForbid();
 flags.Gate(Features.HtmlApi, () =>
 {
@@ -129,4 +129,5 @@ app.AddMediaRoutes(flags, loggerFactory, app.Services.GetRequiredService<Resolve
 app.AddUserRoutes(flags, envGate, app.Services.GetSinglePasswordHasher(), cache,
     loggerFactory, app.Services.GetRequiredService<ILoginAttemptLimiter>(), appMetrics, API_PREFIX);
 flags.Gate(Features.JsonApi, () => ApiKeyRoutes.AddApiKeyRoutes(app, API_PREFIX));
+flags.Gate(Features.HtmlApi, () => ApiKeyHtmlRoutes.AddApiKeyHtmlRoutes(app));
 app.Run();

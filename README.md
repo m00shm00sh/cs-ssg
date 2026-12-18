@@ -12,6 +12,7 @@
 - Sign up: http://127.0.0.1:8888/user/signup
 - Log in: http://127.0.0.1:8888/user/login
 - Admin user list (HTML API): see [docs/user-admin.md](docs/user-admin.md)
+- API-key management (HTML API): see [docs/api-keys-html.md](docs/api-keys-html.md)
 
 ## Testing:
 - `dotnet test`
