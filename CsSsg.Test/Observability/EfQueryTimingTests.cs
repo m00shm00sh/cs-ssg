@@ -29,7 +29,8 @@ public class EfQueryTimingTests
             operation.SetResult("success");
         }
 
-        var activity = Assert.Single(capture.Activities);
+        var activity = Assert.Single(capture.Activities,
+            a => a.DisplayName == "repo.test.diag.compile");
         Assert.NotNull(activity.GetTagItem("ef.compile.duration_ms"));
         Assert.Equal(12d, activity.GetTagItem("ef.exec.duration_ms"));
         Assert.Equal(1, activity.GetTagItem("ef.command.count"));
@@ -52,7 +53,8 @@ public class EfQueryTimingTests
             operation.SetResult("success");
         }
 
-        var activity = Assert.Single(capture.Activities);
+        var activity = Assert.Single(capture.Activities,
+            a => a.DisplayName == "repo.test.diag.cache_hit");
         Assert.Null(activity.GetTagItem("ef.compile.duration_ms"));
         Assert.Equal(10d, activity.GetTagItem("ef.exec.duration_ms"));
         Assert.Equal(2, activity.GetTagItem("ef.command.count"));
@@ -82,6 +84,7 @@ public class EfQueryTimingTests
     private sealed class ActivityCapture : IDisposable
     {
         private readonly ActivityListener _listener;
+        private readonly List<Activity> _activities = [];
 
         internal ActivityCapture()
         {
@@ -92,14 +95,21 @@ public class EfQueryTimingTests
                     ActivitySamplingResult.AllDataAndRecorded,
                 ActivityStopped = activity =>
                 {
-                    lock (Activities)
-                        Activities.Add(activity);
+                    lock (_activities)
+                        _activities.Add(activity);
                 }
             };
             ActivitySource.AddActivityListener(_listener);
         }
 
-        internal List<Activity> Activities { get; } = [];
+        internal Activity[] Activities
+        {
+            get
+            {
+                lock (_activities)
+                    return _activities.ToArray();
+            }
+        }
 
         public void Dispose() => _listener.Dispose();
     }

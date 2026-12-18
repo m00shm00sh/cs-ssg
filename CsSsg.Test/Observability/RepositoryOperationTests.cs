@@ -18,7 +18,8 @@ public class RepositoryOperationTests
             operation.SetResult(Either<Failure, int>.Right(1));
         }
 
-        var activity = Assert.Single(capture.Activities);
+        var activity = Assert.Single(capture.Activities,
+            activity => activity.DisplayName == "repo.test.operation");
         Assert.Equal("repo.test.operation", activity.DisplayName);
         Assert.Equal("postgresql", activity.GetTagItem("db.system.name"));
         Assert.Equal("select", activity.GetTagItem("db.operation.name"));
@@ -40,7 +41,8 @@ public class RepositoryOperationTests
             operation.SetResult(Option<Failure>.Some(Failure.Conflict));
         }
 
-        var activity = Assert.Single(capture.Activities);
+        var activity = Assert.Single(capture.Activities,
+            activity => activity.DisplayName == "repo.test.failure");
         Assert.Equal("conflict", activity.GetTagItem("csssg.result"));
         Assert.Equal("update", activity.GetTagItem("db.operation.name"));
     }
@@ -48,6 +50,7 @@ public class RepositoryOperationTests
     private sealed class ActivityCapture : IDisposable
     {
         private readonly ActivityListener _listener;
+        private readonly List<Activity> _activities = [];
 
         internal ActivityCapture()
         {
@@ -58,14 +61,21 @@ public class RepositoryOperationTests
                     ActivitySamplingResult.AllDataAndRecorded,
                 ActivityStopped = activity =>
                 {
-                    lock (Activities)
-                        Activities.Add(activity);
+                    lock (_activities)
+                        _activities.Add(activity);
                 }
             };
             ActivitySource.AddActivityListener(_listener);
         }
 
-        internal List<Activity> Activities { get; } = [];
+        internal Activity[] Activities
+        {
+            get
+            {
+                lock (_activities)
+                    return _activities.ToArray();
+            }
+        }
 
         public void Dispose() => _listener.Dispose();
     }
