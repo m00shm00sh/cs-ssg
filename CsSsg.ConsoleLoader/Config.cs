@@ -1,14 +1,13 @@
 ﻿using Microsoft.Extensions.Configuration;
 
-using CsSsg.Src.User;
 using Microsoft.Extensions.Logging;
 using Tommy.Extensions.Configuration;
 
 namespace CsSsg.ConsoleLoader;
 
-internal record struct ParsedConfig(string Server, Request Login, DirCommand[] Dir, FileCommand[] File);
+internal record struct ParsedConfig(string Server, Login Login, DirCommand[] Dir, FileCommand[] File);
 
-internal record struct Login(string Email, string Password);
+internal record struct Login(string ApiKey);
 
 internal record struct DirCommand(string Path, string? NameFilter, Type Type);
 
@@ -30,6 +29,13 @@ internal static class Config
         b.AddEnvironmentVariables();
         var c = b.Build();
         var parsed = c.Get<ParsedConfig>();
+        if (string.IsNullOrWhiteSpace(parsed.Login.ApiKey))
+        {
+            throw new InvalidOperationException(
+                "console-loader.toml: [Login] apikey is required and must be non-empty");
+        }
+
+        parsed = parsed with { Login = new Login(parsed.Login.ApiKey.Trim()) };
         var factory = LoggerFactory.Create(builder =>
         {
             var loggingSection = c.GetSection("Logging");

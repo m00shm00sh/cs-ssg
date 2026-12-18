@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.RateLimiting;
 
 using CsSsg.Src.Auth;
+using CsSsg.Src.Bulk;
 
 namespace CsSsg.Src.Auth;
 
@@ -18,8 +19,8 @@ internal sealed class ApiKeyPermitMiddleware(RequestDelegate next)
             return;
         }
 
-        var permit = context.GetEndpoint()
-            ?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
+        var permit = context.GetEndpoint()?.Metadata.GetMetadata<BulkApiMetadata>()?.ItemBucket
+                     ?? context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
         if (permit is null
             || context.TryGetApiKeyContext() is not { } apiKey
             || !apiKey.TryGetPermit(permit, out _))

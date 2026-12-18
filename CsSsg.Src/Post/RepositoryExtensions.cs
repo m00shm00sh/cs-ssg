@@ -312,10 +312,19 @@ internal static partial class RepositoryExtensions
         /// if an internal error occurs during duplicate handling
         /// </exception>
         public async Task<Either<Failure, InsertResult>> CreateContentAsync(Guid userId, Contents contents,
-            CancellationToken token)
+            CancellationToken token, string? slugOverride = null)
         {
             using var operation = RepositoryOperation.Start("repo.post.create", "insert");
             var toInsert = contents.ToDbRow(userId);
+            if (slugOverride is not null)
+            {
+                if (slugOverride.Length > RepositoryConstants.POST_SLUG_MAXLEN)
+                {
+                    operation.SetResult(Failure.TooLong);
+                    return Failure.TooLong;
+                }
+                toInsert.Slug = slugOverride;
+            }
             var validity = toInsert.CheckValidity();
             if (validity is not null)
             {

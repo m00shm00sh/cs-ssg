@@ -1,213 +1,228 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using KotlinScopeFunctions;
 using Microsoft.Extensions.Logging;
 
-using CsSsg.Src.User;
+using CsSsg.Src.Bulk;
+using CsSsg.Src.Media;
 
 namespace CsSsg.ConsoleLoader.Worker;
 
-internal partial class Client(ILoggerFactory loggerFactory, Request user, string baseAddress)
+internal sealed record BulkItemOutcome(int Index, int Status, BulkError? Error, JsonElement? Data)
 {
-    private static readonly JsonSerializerOptions JSON_OPTIONS = new JsonSerializerOptions
+    public bool Success => Status is >= 200 and < 300;
+
+    public string? ErrorMessage => Error is null ? null : $"{Status}: {Error.Message}";
+}
+
+internal partial class Client
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = true
     };
 
-    private readonly ILogger<Client> _logger = loggerFactory.CreateLogger<Client>();
+    private readonly ILogger<Client> _logger;
 
-    private readonly HttpClient _client = new HttpClient
-    {
-        BaseAddress = new Uri(baseAddress)
-    }.Also(client =>
-    {
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("csssg-consoleloader/0");
-    });
+    private readonly HttpClient _client;
 
-    private readonly SemaphoreSlim _tokenLock = new(1, 1);
-    private string? _jwtBearerToken;
-
-    private async Task _lockedTask(Func<Task> func, CancellationToken token)
+    public Client(ILoggerFactory loggerFactory, string apiKey, string baseAddress)
     {
-        try
+        _logger = loggerFactory.CreateLogger<Client>();
+        _client = new HttpClient
         {
-            await _tokenLock.WaitAsync(token);
-            await func();
+            BaseAddress = new Uri(baseAddress)
+        }.Also(client =>
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("csssg-consoleloader/0");
+            client.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
+        });
+    }
+
+    public Task<IReadOnlyList<BulkItemOutcome>> PostBulkJsonAsync<TInput>(string url,
+        IReadOnlyList<BulkItem<TInput>> items, CancellationToken token)
+    {
+        async Task<BulkResponse> SendAsync(IReadOnlyList<BulkItem<TInput>> batch, CancellationToken ct)
+        {
+            while (true)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                request.Content = JsonContent.Create(new BulkRequest<BulkItem<TInput>>
+                {
+                    Items = batch.ToList()
+                }, mediaType: null, JsonOptions);
+                using var response = await _client.SendAsync(request, ct);
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                {
+                    var delay = _retryAfterDelay(response, fallbackSeconds: 1);
+                    LogRequestRateLimited(url, delay.TotalSeconds);
+                    await Task.Delay(delay, ct);
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    LogRequestFailed(url, response.StatusCode);
+                    throw new HttpRequestException($"could not POST {url}", null, response.StatusCode);
+                }
+
+                return await response.Content.ReadFromJsonAsync<BulkResponse>(JsonOptions, ct)
+                       ?? throw new HttpRequestException($"could not decode bulk response from {url}");
+            }
         }
-        finally
+
+        return _postBulkItemsAsync(url, items, items.Select(item => item).ToList(), SendAsync, token);
+    }
+
+    public async Task<IReadOnlyList<BulkItemOutcome>> PostBulkMediaUpsertAsync(
+        IReadOnlyList<MediaUpload> uploads, CancellationToken token)
+    {
+        const string url = "/api/v1/bulk/media/upsert";
+        var items = uploads.ToList();
+        return await _postBulkItemsAsync(url, uploads, items,
+            SendAsync, token);
+
+        async Task<BulkResponse> SendAsync(IReadOnlyList<MediaUpload> batch, CancellationToken ct)
         {
-            _tokenLock.Release();
+            while (true)
+            {
+                using var form = _buildMediaForm(batch);
+                using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = form
+                };
+                using var response = await _client.SendAsync(request, ct);
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                {
+                    var delay = _retryAfterDelay(response, fallbackSeconds: 1);
+                    LogRequestRateLimited(url, delay.TotalSeconds);
+                    await Task.Delay(delay, ct);
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    LogRequestFailed(url, response.StatusCode);
+                    throw new HttpRequestException($"could not POST {url}", null, response.StatusCode);
+                }
+
+                return await response.Content.ReadFromJsonAsync<BulkResponse>(JsonOptions, ct)
+                       ?? throw new HttpRequestException($"could not decode bulk response from {url}");
+            }
         }
     }
 
-    private static Func<Task> _taskifyAction(Action action)
-        => () =>
+    private async Task<IReadOnlyList<BulkItemOutcome>> _postBulkItemsAsync<TItem>(
+        string url,
+        IReadOnlyList<TItem> originalItems,
+        IReadOnlyList<TItem> initialPending,
+        Func<IReadOnlyList<TItem>, CancellationToken, Task<BulkResponse>> sendAsync,
+        CancellationToken token)
+    {
+        var outcomes = new BulkItemOutcome?[originalItems.Count];
+        var pending = Enumerable.Range(0, initialPending.Count).ToList();
+        while (pending.Count > 0)
         {
-            action();
-            return Task.CompletedTask;
-        };
-
-    private async Task RefreshJwtBearerTokenAsync(CancellationToken token)
-        => await _lockedTask(async () =>
-        {
-            LogLogin_BeginForUser(user.Email);
-            var result = await _client.PostAsJsonAsync("/api/v1/auth/login", user,
-                JSON_OPTIONS, token);
-            if (result.StatusCode == HttpStatusCode.Forbidden)
+            var batch = pending.Select(index => initialPending[index]).ToList();
+            var response = await sendAsync(batch, token);
+            if (response.Results.Count != batch.Count)
             {
-                LogLogin_FailedToLoginUserByEmail(user.Email);
-                throw new HttpRequestException($"could not login user {user.Email}", null, result.StatusCode);
+                throw new HttpRequestException(
+                    $"unexpected bulk response count from {url}: {response.Results.Count} != {batch.Count}");
             }
 
-            var body = await result.Content.ReadFromJsonAsync<LoginResponse>(JSON_OPTIONS, token);
-            LogLogin_Success(body.Uid);
-            _jwtBearerToken = body.Token;
-        }, token);
-
-    private async Task<object?> _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
-        Method method, string url, Func<HttpContent?> contentFactory, CancellationToken token)
-    {
-        await _lockedTask(_taskifyAction(() =>
-        {
-            if (_jwtBearerToken is not null)
-                    _client.DefaultRequestHeaders.Authorization =
-                        new AuthenticationHeaderValue("Bearer", _jwtBearerToken);
-        }), token);
-        LogDoUrlTry1_Begin(method, url, _jwtBearerToken is not null);
-
-        var result = await PerformRequest();
-        object? responseBody = new Unused();
-        
-        switch ((int)result.StatusCode)
-        {
-            case >= 200 and <= 299:
-                await DecodeResponseBody();
-                return responseBody;
-            case (int)HttpStatusCode.Unauthorized:
-                LogDoUrlTry1_FailedAuth();
-                await RefreshJwtBearerTokenAsync(token);
-                break;
-            default: // TODO: handle 1xx, 3xx
-                LogDoUrlTry1_FailedOther(method, url, result.StatusCode);
-                throw new HttpRequestException($"could not {method} {url}", null, result.StatusCode);
-        }
-        
-        await _lockedTask(_taskifyAction(() =>
-        {
-            if (_jwtBearerToken is null)
-                throw new InvalidOperationException("unexpected: the bearer token is null");
-            _client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", _jwtBearerToken);
-        }), token);
-        LogDoUrlTry2_Begin(method, url);
-        result = await PerformRequest();
-        if (!result.IsSuccessStatusCode)
-        {
-            LogDoUrlTry2_Failed(method, url, result.StatusCode);
-            throw new HttpRequestException($"could not {method} {url}", null, result.StatusCode);
-        }
-
-        await DecodeResponseBody();
-        return responseBody;
-
-        Task<HttpResponseMessage> PerformRequest()
-        {
-            var message = _createRequest(url, method);
-            message.Content = contentFactory();
-            return _client.SendAsync(message, token);
-        }
-           
-        async Task DecodeResponseBody()
-        {
-            if (typeof(TResponse) == typeof(Unused))
-                return;
-            responseBody = await result.Content.ReadFromJsonAsync<TResponse>(JSON_OPTIONS, token);
-        }
-    }
-
-    public async Task<TResponse?> PostJsonAsync<TRequest, TResponse>(string url, TRequest body, CancellationToken token)
-        => (TResponse?)await _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
-            Method.Post, url, _jsonContentFactory(body), token);
-
-    public async Task PostJsonNoResponseAsync<TRequest>(string url, TRequest body, CancellationToken token)
-        => await _tryRequestRetryingOnUnauthorizedAsync<Unused>(Method.Post, url, _jsonContentFactory(body), token);
-
-    public async Task PutJsonNoResponseAsync<TRequest>(string url, TRequest body, CancellationToken token)
-        => await _tryRequestRetryingOnUnauthorizedAsync<Unused>(Method.Put, url, _jsonContentFactory(body), token);
-
-    private Func<HttpContent> _jsonContentFactory<TRequest>(TRequest body)
-        => () => JsonContent.Create(body, mediaType: null, JSON_OPTIONS);
-
-    public async Task<TResponse?> PostFileAsync<TResponse>(string url, FileStream file, string filename,
-        CancellationToken token)
-        => (TResponse?)await _tryRequestRetryingOnUnauthorizedAsync<TResponse>(
-            Method.Post, url, _fileContentFactory(file, filename), token);
-
-    public async Task PutFileNoResponseAsync(string url, FileStream file, CancellationToken token)
-        => await _tryRequestRetryingOnUnauthorizedAsync<Unused>(
-            Method.Put, url, _fileContentFactory(file, filename: null), token);
-    
-    private static Func<HttpContent> _fileContentFactory(FileStream file, string? filename)
-        => () =>
-        {
-            // the same stream backs every attempt: the 401 retry and the PUT->POST fallback both rebuild the
-            // content, so rewind it or the retry uploads an empty body
-            if (file.Data.CanSeek)
-                file.Data.Position = 0;
-            var content = new StreamContent(file.Data);
-            if (!string.IsNullOrWhiteSpace(file.File.ContentType))
-                content.Headers.ContentType = new MediaTypeHeaderValue(file.File.ContentType);
-            if (!string.IsNullOrWhiteSpace(filename))
-                content.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+            var next = new List<int>();
+            long retrySeconds = 1;
+            foreach (var result in response.Results)
+            {
+                if (result.Index < 0 || result.Index >= pending.Count)
+                    throw new HttpRequestException($"unexpected bulk result index {result.Index} from {url}");
+                var originalIndex = pending[result.Index];
+                if (result.Status == (int)HttpStatusCode.TooManyRequests
+                    && string.Equals(result.Error?.Code, "rate_limited", StringComparison.Ordinal))
                 {
-                    FileNameStar = filename
-                };
-            return content;
-        };
+                    next.Add(originalIndex);
+                    retrySeconds = Math.Max(retrySeconds, result.RetryAfterSeconds ?? 1);
+                    continue;
+                }
 
-    private readonly record struct Unused;
+                outcomes[originalIndex] = new BulkItemOutcome(originalIndex, result.Status, result.Error,
+                    _asJsonElement(result.Data));
+            }
 
-    private enum Method
-    {
-        Get,
-        Post,
-        Put,
-        Delete
+            if (next.Count > 0)
+            {
+                var delay = TimeSpan.FromSeconds(Math.Max(1, retrySeconds));
+                LogBulkRateLimited(url, next.Count, delay.TotalSeconds);
+                await Task.Delay(delay, token);
+                pending = next;
+            }
+            else
+            {
+                pending = [];
+            }
+        }
+
+        return outcomes.Select(outcome => outcome
+                                       ?? throw new InvalidOperationException(
+                                           $"missing bulk outcome from {url}")).ToList();
     }
 
-    private static HttpRequestMessage _createRequest(string url, Method method)
-        => method switch
+    private static MultipartFormDataContent _buildMediaForm(IReadOnlyList<MediaUpload> uploads)
+    {
+        var form = new MultipartFormDataContent();
+        var manifest = new BulkRequest<BulkMediaManifestItem>
         {
-            Method.Get => new HttpRequestMessage(HttpMethod.Get, url),
-            Method.Post => new HttpRequestMessage(HttpMethod.Post, url),
-            Method.Put => new HttpRequestMessage(HttpMethod.Put, url),
-            Method.Delete => new HttpRequestMessage(HttpMethod.Delete, url),
-            _ => throw new ArgumentOutOfRangeException(nameof(method), method, $"unhandled method {method}")
+            Items = uploads.Select(upload => new BulkMediaManifestItem(upload.Id,
+                new BulkTarget(Slug: upload.Slug))).ToList()
+        };
+        var manifestJson = JsonSerializer.Serialize(manifest, JsonOptions);
+        form.Add(new StringContent(manifestJson, Encoding.UTF8, "application/json"), "manifest");
+        foreach (var upload in uploads)
+        {
+            var stream = File.OpenRead(upload.Path);
+            var content = new StreamContent(stream);
+            content.Headers.ContentType = new MediaTypeHeaderValue(upload.ContentType);
+            form.Add(content, upload.Id, upload.Filename);
+        }
+
+        return form;
+    }
+
+    private static JsonElement? _asJsonElement(object? data)
+        => data switch
+        {
+            null => null,
+            JsonElement element => element,
+            _ => JsonSerializer.SerializeToElement(data, JsonOptions)
         };
 
-    [LoggerMessage(LogLevel.Information, "Trying to login user {user}")]
-    partial void LogLogin_BeginForUser(string user);
+    private static TimeSpan _retryAfterDelay(HttpResponseMessage response, int fallbackSeconds)
+    {
+        var retryAfter = response.Headers.RetryAfter;
+        if (retryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
+            return delta;
+        if (retryAfter?.Date is { } date)
+        {
+            var untilDate = date - DateTimeOffset.UtcNow;
+            if (untilDate > TimeSpan.Zero)
+                return untilDate;
+        }
 
-    [LoggerMessage(LogLevel.Information, "login success: uid={uid}")]
-    partial void LogLogin_Success(Guid uid);
+        return TimeSpan.FromSeconds(Math.Max(1, fallbackSeconds));
+    }
 
-    [LoggerMessage(LogLevel.Error, "failed to login user {email}")]
-    partial void LogLogin_FailedToLoginUserByEmail(string email);
+    [LoggerMessage(LogLevel.Warning,
+        "bulk request {url} rate limited; retrying {count} item(s) after {delaySeconds:F1}s")]
+    partial void LogBulkRateLimited(string url, int count, double delaySeconds);
 
-    [LoggerMessage(LogLevel.Information, "{method} {url} (try 1/2) [has_jwt={hasJwt}]")]
-    partial void LogDoUrlTry1_Begin(Method method, string url, bool hasJwt);
+    [LoggerMessage(LogLevel.Warning, "request {url} returned 429; retrying after {delaySeconds:F1}s")]
+    partial void LogRequestRateLimited(string url, double delaySeconds);
 
-    [LoggerMessage(LogLevel.Information, "failed (1/2) (401)")]
-    partial void LogDoUrlTry1_FailedAuth();
-
-    [LoggerMessage(LogLevel.Error, "{method} {url} failed due to non-401 {rc}")]
-    partial void LogDoUrlTry1_FailedOther(Method method, string url, HttpStatusCode rc);
-
-    [LoggerMessage(LogLevel.Information, "{method} {url} (try 2/2)")]
-    partial void LogDoUrlTry2_Begin(Method method, string url);
-
-    [LoggerMessage(LogLevel.Error, "{method} {url} failed: {statusCode}")]
-    partial void LogDoUrlTry2_Failed(Method method, string url, HttpStatusCode statusCode);
+    [LoggerMessage(LogLevel.Error, "request {url} failed with status {statusCode}")]
+    partial void LogRequestFailed(string url, HttpStatusCode statusCode);
 }

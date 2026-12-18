@@ -27,6 +27,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     private readonly Resolver _resolver = resolver;
     private readonly IFusionCache _cache = cache;
     private readonly AppMetrics _metrics = metrics;
+    private readonly ILoggerFactory _loggerFactory = loggerFactory;
 
     internal void AddMediaRoutes(WebApplication app, string apiPrefix)
     {

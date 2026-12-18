@@ -101,6 +101,8 @@ internal partial class RoutingImpl
             .Produces(StatusCodes.Status204NoContent)
             .AnnotateProducesFailure(noHandler: true)
             .Produces(StatusCodes.Status401Unauthorized);
+
+        AddMediaBulkRoutes(apiGroup);
     }
 
     private async Task<IResult> SubmitMediaEditForNameAsync(string name, HttpContext ctx, HttpRequest req,

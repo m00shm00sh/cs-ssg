@@ -24,10 +24,13 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
     private static readonly Regex CanonicalPermitPattern = new(
         "^[a-z0-9]+(-[a-z0-9]+)*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // API keys are accepted only by the content JSON routes. User, role, admin, login, and key-management
-    // buckets stay JWT-only, so they are not valid key permits.
+    // API keys are accepted by bulk JSON routes (content and administrative). Single-item user, role, admin,
+    // login, and key-management routes stay JWT-only, but bulk user/role routes accept administrative permits.
     private static readonly FrozenSet<string> AllowedPermits = new[]
     {
+        RateLimitBuckets.ViewRoles,
+        RateLimitBuckets.AdminRoleActions,
+        RateLimitBuckets.UserSelfWrites,
         RateLimitBuckets.ViewMedia,
         RateLimitBuckets.ViewMediaHistory,
         RateLimitBuckets.ViewMediaObjects,
@@ -38,8 +41,7 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
         RateLimitBuckets.PostMetadataWrites,
         RateLimitBuckets.MediaWrites,
         RateLimitBuckets.MediaUploads,
-        RateLimitBuckets.CommentWrites,
-        RateLimitBuckets.BulkOperations
+        RateLimitBuckets.CommentWrites
     }.ToFrozenSet(StringComparer.Ordinal);
 
     internal async Task<Either<ApiKeyFailure, CreatedApiKey>> CreateAsync(Guid actorUid, bool actorIsAdmin,

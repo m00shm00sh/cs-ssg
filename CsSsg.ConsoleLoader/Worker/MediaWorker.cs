@@ -1,64 +1,80 @@
-using Microsoft.Extensions.Logging;
+using System.Text.Json;
 using HeyRed.Mime;
 using LanguageExt;
 
 using Entry = CsSsg.Src.Media.Entry;
-using MObject = CsSsg.Src.Media.Object;
 
 namespace CsSsg.ConsoleLoader.Worker;
 
-internal class MediaWorker(ILoggerFactory loggerFactory) : IEntryWorker
+internal class MediaWorker : IEntryWorker
 {
-
-    private sealed record FileData(FileStream Content, string Filename) : IAsyncDisposable
+    private sealed record MediaEntry(string Path, string Filename, string ContentType, string Slug)
+        : IAsyncDisposable
     {
-        public ValueTask DisposeAsync() => Content.DisposeAsync();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
-    
-    public async Task<Either<FileWorker.ErrorResult, IAsyncDisposable>> PrepareEntryFromFileAsync(
+
+    public Task<Either<FileWorker.ErrorResult, IAsyncDisposable>> PrepareEntryFromFileAsync(
         string file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 
-        var stream = File.OpenRead(file);
-        var ownershipTransferred = false;
-        try
-        {
-            var filename = Path.GetFileName(file);
-            var cType = MimeTypesMap.GetMimeType(filename);
+        if (!File.Exists(file))
+            return Task.FromResult<Either<FileWorker.ErrorResult, IAsyncDisposable>>(
+                new FileWorker.ErrorResult($"file not found: {file}"));
 
-            if (cType is null)
-                return new FileWorker.ErrorResult($"could not infer type for {filename}");
+        var filename = Path.GetFileName(file);
+        var cType = MimeTypesMap.GetMimeType(filename);
+        if (cType is null)
+            return Task.FromResult<Either<FileWorker.ErrorResult, IAsyncDisposable>>(
+                new FileWorker.ErrorResult($"could not infer type for {filename}"));
 
-            var metadata = new MObject(cType, ":inline:", stream.Length);
-            IAsyncDisposable entry = new FileData(new FileStream(metadata, stream), filename);
-            ownershipTransferred = true;
-            return Either<FileWorker.ErrorResult, IAsyncDisposable>.Right(entry);
-        }
-        finally
-        {
-            if (!ownershipTransferred)
-                await stream.DisposeAsync();
-        }
+        var slug = Entry.SlugifyFilename(filename);
+        IAsyncDisposable entry = new MediaEntry(file, filename, cType, slug);
+        return Task.FromResult<Either<FileWorker.ErrorResult, IAsyncDisposable>>(
+            Either<FileWorker.ErrorResult, IAsyncDisposable>.Right(entry));
     }
 
-    public Task<FileWorker.FileResult> TryUpdateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
-        => FileWorker.TryRequest(async () =>
+    public async Task<IReadOnlyList<EntryOpResult>> BulkUpsertAsync(IReadOnlyList<IAsyncDisposable> entries,
+        Client client, CancellationToken token)
+    {
+        var uploads = entries.Select((entry, index) =>
         {
-            var data = (FileData)entry;
-            var slugName = Entry.SlugifyFilename(data.Filename);
-            await client.PutFileNoResponseAsync($"/api/v1/media/{slugName}", data.Content, token);
-            return slugName;
-        });
+            var data = (MediaEntry)entry;
+            return new MediaUpload($"media-{index}", data.Slug, data.Path, data.Filename, data.ContentType);
+        }).ToList();
+        var outcomes = await client.PostBulkMediaUpsertAsync(uploads, token);
+        return outcomes.Select((outcome, index) =>
+        {
+            if (!outcome.Success)
+                return EntryOpResult.Fail(outcome.ErrorMessage ?? $"{(int)outcome.Status}: bulk upsert failed");
+            var slug = _extractSlug(outcome.Data) ?? uploads[index].Slug;
+            return EntryOpResult.Ok(slug);
+        }).ToList();
+    }
 
-    public Task<FileWorker.FileResult> TryCreateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
-        => FileWorker.TryRequest(async () =>
+    public async Task<IReadOnlyList<string?>> BulkSetTagsAsync(IReadOnlyList<string> slugs, Client client,
+        CancellationToken token)
+    {
+        // Media forbids the Public visibility enum value, but adding the public tag through Tags makes it public.
+        var command = new Src.Post.IManageCommand.SetTags(new Src.Post.IManageCommand.PostTags
         {
-            var data = (FileData)entry;
-            var result = await client.PostFileAsync<string>("/api/v1/media", data.Content, data.Filename, token);
-            return result!;
+            Visibility = Src.Post.IManageCommand.PostVisibility.Tags,
+            Tags = ["public"]
         });
-    
-    public string TagsLink(string slug)
-        => $"/api/v1/media/{slug}/tags";
+        var items = slugs.Select((slug, index) => new Src.Bulk.BulkItem<Src.Post.IManageCommand.SetTags>(
+            Id: $"tags-{index}",
+            Target: new Src.Bulk.BulkTarget(Slug: slug),
+            Input: command)).ToList();
+        var outcomes = await client.PostBulkJsonAsync("/api/v1/bulk/media/tags", items, token);
+        return outcomes.Select(outcome => outcome.Success
+            ? null
+            : outcome.ErrorMessage ?? $"{(int)outcome.Status}: bulk tag update failed").ToList();
+    }
+
+    private static string? _extractSlug(JsonElement? data)
+        => data is { ValueKind: JsonValueKind.Object } element
+           && element.TryGetProperty("slug", out var slug)
+            ? slug.GetString()
+            : null;
 }

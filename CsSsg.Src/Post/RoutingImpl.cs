@@ -26,6 +26,7 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     private readonly IFusionCache _cache = cache;
     private readonly ILogger<Routing> _logger = loggerFactory.CreateLogger<Routing>();
     private readonly AppMetrics _metrics = metrics;
+    private readonly ILoggerFactory _loggerFactory = loggerFactory;
 
     internal void AddBlogRoutes(WebApplication app, string apiPrefix)
     {
@@ -127,11 +128,11 @@ internal partial class RoutingImpl(Features flags, ILoggerFactory loggerFactory,
     /// <param name="token">async cancellation token</param>
     /// <returns>the result of creating, <see cref="Either"/> <see cref="Failure"/> or inserted slug name</returns>
     public async Task<Either<Failure, string>> DoSubmitBlogEntryCreationAsync(Contents cEntry, Guid uid,
-        AppDbContext repo, CancellationToken token)
+        AppDbContext repo, CancellationToken token, string? slugOverride = null)
     {
         using var operation = ContentOperation.Start(_metrics, "post", "create");
         RoutingLogging.LogSubmitNew_ForTitleWithUidAndPublic(_logger, cEntry.Title, uid);
-        var insertStatus = await repo.CreateContentAsync(uid, cEntry, token);
+        var insertStatus = await repo.CreateContentAsync(uid, cEntry, token, slugOverride);
         ContentRoutingLogging.LogSubmitNew_InsertResultByStatus(_logger, insertStatus);
         var insertedName = default(InsertResult);
         var failCode = default(Failure);

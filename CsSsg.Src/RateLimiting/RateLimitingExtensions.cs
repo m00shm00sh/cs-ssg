@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 
+using CsSsg.Src.Bulk;
 using CsSsg.Src.Observability;
 
 namespace CsSsg.Src.RateLimiting;
@@ -23,6 +24,12 @@ internal static class RateLimitingExtensions
             builder.Services.AddSingleton<ILoginAttemptLimiter, FusionCacheLoginAttemptLimiter>();
             builder.Services.AddSingleton<IRateLimitSubjectResolver, DefaultRateLimitSubjectResolver>();
             builder.Services.AddSingleton<IRateLimitLimitOverrides, ApiKeyRateLimitOverrides>();
+            builder.Services.AddSingleton<IRateLimitGate>(_ => new InMemoryRateLimitGate());
+            builder.Services.AddSingleton(new BulkOperationOptions
+            {
+                MaxBatchSize = builder.Configuration.GetValue("BulkOperations:MaxBatchSize", 250)
+            });
+            builder.Services.AddSingleton<BulkAdmissionService>();
 
             builder.Services.AddRateLimiter(options =>
             {
@@ -69,6 +76,8 @@ internal static class RateLimitingExtensions
     private static PartitionedRateLimiter<HttpContext> CreateGlobalLimiter(RateLimitOptions rateOptions)
         => PartitionedRateLimiter.Create<HttpContext, string>(http =>
         {
+            if (http.GetEndpoint()?.Metadata.GetMetadata<BulkApiMetadata>() is not null)
+                return RateLimitPartition.GetNoLimiter<string>("bulk-api");
             if (!rateOptions.Enabled)
                 return RateLimitPartition.GetNoLimiter<string>("disabled");
 
