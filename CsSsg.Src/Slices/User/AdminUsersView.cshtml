@@ -1,0 +1,87 @@
+@inherits RazorSlice<AdminUsersPage>
+@implements IUsesLayout<_Layout, Layout>
+
+<article>
+    <div class="hcenter">
+        <h1>User administration</h1>
+    </div>
+    <div class="flex-row hcenter">
+        <a href="@Model.HomeLink">Profile</a>
+    </div>
+    <form method="get" action="@Model.AdminUsersEndpoint" class="hcenter">
+        <div>
+            <label for="role-filter">Filter by role (space-separated namespace:tag tokens)</label>
+        </div>
+        <div>
+            <input id="role-filter" type="text" name="role" value="@Model.RoleFilterValue"/>
+            <input type="submit" value="Filter"/>
+        </div>
+    </form>
+    @if (Model.ActiveRoleFilters.Count > 0)
+    {
+        <div class="flex-row hcenter role-filter-chips">
+            <span>Active roles:</span>
+            @foreach (var filter in Model.ActiveRoleFilters)
+            {
+                <a class="role-token role-token--@filter.Namespace" data-role-namespace="@filter.Namespace"
+                   href="@filter.RemoveLink" title="Remove filter">@filter.Token &times;</a>
+            }
+            <a href="@Model.ClearFiltersLink">Clear filters</a>
+        </div>
+    }
+    <div class="flex-row hcenter role-legend">
+        <span>Role kinds:</span>
+        <span class="role-token role-token--search" data-role-namespace="search">search</span>
+        <span class="role-token role-token--view" data-role-namespace="view">view</span>
+        <span class="role-token role-token--edit" data-role-namespace="edit">edit</span>
+        <span class="role-token role-token--edit-comment"
+              data-role-namespace="edit-comment">edit-comment</span>
+        <span class="role-token role-token--special" data-role-namespace="special">special</span>
+    </div>
+    @if (Model.Users.Count == 0)
+    {
+        <div class="hcenter">
+            @(Model.ActiveRoleFilters.Count > 0
+                ? "No users match the current role filter."
+                : "No users found.")
+        </div>
+    }
+    else
+    {
+        <ul id="admin-users" class="admin-user-list">
+            @foreach (var user in Model.Users)
+            {
+                <li class="admin-user-entry">
+                    <section>
+                        <h3>@user.Email</h3>
+                        <div>
+                            Created: @user.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+                        </div>
+                        <div>
+                            Updated: @user.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+                        </div>
+                        <div class="role-tokens">
+                            @await RenderPartialAsync(_RoleTokens.Create(user.Roles))
+                        </div>
+                        <div class="flex-row hcenter">
+                            <a href="@user.DetailsLink">Details</a>
+                            <a href="@user.RolesLink">Roles</a>
+                            <a href="@user.RoleHistoryLink">Role history</a>
+                        </div>
+                    </section>
+                </li>
+            }
+        </ul>
+        @if (Model.NextPageLink is not null)
+        {
+            <div class="hcenter">
+                <a class="next-page" href="@Model.NextPageLink">Next page</a>
+            </div>
+        }
+    }
+</article>
+
+@functions
+{
+    public Layout LayoutModel => new() { Title = "User administration" };
+}

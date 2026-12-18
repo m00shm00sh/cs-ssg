@@ -9,7 +9,7 @@ public record UpdateDetails(AntiforgeryTokenSet Antiforgery,
     string DeleteActionLink,
     bool CanChangeRoles,
     string RoleDestination,
-    string Roles,
+    IReadOnlyList<RoleTokenView> Roles,
     string EditableRoles,
     string RolesLink,
     string RoleHistoryLink)

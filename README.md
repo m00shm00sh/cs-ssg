@@ -11,6 +11,7 @@
 - OpenAPI document for the JSON API (development only): http://127.0.0.1:8888/openapi/v1.json
 - Sign up: http://127.0.0.1:8888/user/signup
 - Log in: http://127.0.0.1:8888/user/login
+- Admin user list (HTML API): see [docs/user-admin.md](docs/user-admin.md)
 
 ## Testing:
 - `dotnet test`

@@ -43,7 +43,10 @@
 
     <div>
         <h2>Roles</h2>
-        <div><a href="@(Model.RolesLink)">@(Model.Roles)</a></div>
+        <div><a href="@(Model.RolesLink)">Manage roles</a></div>
+        <div class="role-tokens">
+            @await RenderPartialAsync(_RoleTokens.Create(Model.Roles))
+        </div>
         <div><a href="@(Model.RoleHistoryLink)">Role history</a></div>
         @if (Model.CanChangeRoles)
         {

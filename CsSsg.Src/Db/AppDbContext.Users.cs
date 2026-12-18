@@ -45,6 +45,8 @@ public partial class AppDbContext
 
             entity.HasIndex(e => e.UserId, "userrole_uid");
 
+            entity.HasIndex(e => new { e.Namespace, e.Tag, e.UserId }, "userrole_ns_tag_uid");
+
             entity.Property(e => e.Id)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("id");

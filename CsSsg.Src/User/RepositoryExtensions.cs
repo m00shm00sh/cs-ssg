@@ -153,6 +153,59 @@ internal static class RepositoryExtensions
         }
 
         /// <summary>
+        /// Lists users that hold all of the requested roles, ordered by email for keyset pagination.
+        /// </summary>
+        /// <param name="requiredRoles">normalized roles that every returned user must have</param>
+        /// <param name="afterEmail">optional exclusive email cursor from the previous page</param>
+        /// <param name="limit">maximum number of users to return</param>
+        /// <param name="token">async cancellation token</param>
+        /// <returns>the current page of users and whether another page exists</returns>
+        public async Task<(IReadOnlyList<UserEntry> Users, bool HasMore)> ListUsersAsync(
+            IReadOnlyCollection<Role> requiredRoles, string? afterEmail, int limit, CancellationToken token)
+        {
+            using var operation = RepositoryOperation.Start("repo.user.admin_list", "select");
+            var query = ctx.Users.AsNoTracking();
+            foreach (var (ns, tag) in requiredRoles)
+            {
+                var roleNamespace = ns;
+                var roleTag = tag;
+                query = query.Where(u => u.Tags.Any(t =>
+                    t.Namespace == roleNamespace && t.Tag == roleTag));
+            }
+            if (afterEmail is not null)
+            {
+                query = query.Where(u => string.Compare(u.Email, afterEmail) > 0);
+            }
+            var rows = await query
+                .OrderBy(u => u.Email)
+                .Take(limit + 1)
+                .Select(u => new
+                {
+                    u.Email,
+                    u.CreatedAt,
+                    u.UpdatedAt,
+                    Roles = u.Tags
+                        .OrderBy(t => t.Namespace)
+                        .ThenBy(t => t.Tag)
+                        .Select(t => new { t.Namespace, t.Tag })
+                        .ToList()
+                })
+                .ToListAsync(token);
+            var hasMore = rows.Count > limit;
+            if (hasMore)
+                rows.RemoveAt(limit);
+            var users = rows.Select(u => new UserEntry
+            {
+                Email = u.Email,
+                CreatedAt = u.CreatedAt,
+                UpdatedAt = u.UpdatedAt,
+                Roles = u.Roles.Select(r => (r.Namespace, r.Tag)).ToList()
+            }).ToList();
+            operation.SetResult("success");
+            return (users, hasMore);
+        }
+
+        /// <summary>
         /// Fetches the role revision history of a user, newest first.
         /// </summary>
         /// <param name="userId">user id whose history will be fetched</param>

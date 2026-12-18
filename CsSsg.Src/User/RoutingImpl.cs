@@ -194,6 +194,11 @@ internal static partial class UserRoutingLogging
     [LoggerMessage(LogLevel.Information, "user details: update failure: uid={uid} reason={failure}")]
     internal static partial void LogUserDetailsUpdateFailure(ILogger logger, Guid uid, Failure failure);
 
+    [LoggerMessage(LogLevel.Information,
+        "user admin list: actor={uid} role_filters={roleFilters} returned={returned} has_more={hasMore}")]
+    internal static partial void LogAdminUserList(ILogger logger, Guid uid, int roleFilters, int returned,
+        bool hasMore);
+
     [LoggerMessage(LogLevel.Information, "user: delete: actor={uid} target={email}")]
     internal static partial void LogUserDelete(ILogger logger, Guid uid, string email);
 

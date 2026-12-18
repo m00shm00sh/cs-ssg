@@ -3,12 +3,9 @@
 
 <article class="hcenter">
     <h1>Roles for @Model.TargetEmail</h1>
-    <ul>
-        @foreach (var role in Model.Roles)
-        {
-            <li>@role</li>
-        }
-    </ul>
+    <div class="role-tokens">
+        @await RenderPartialAsync(_RoleTokens.Create(Model.Roles))
+    </div>
     <div class="flex-row hcenter">
         @if (Model.DetailsLink is not null)
         {

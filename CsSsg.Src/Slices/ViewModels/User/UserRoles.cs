@@ -6,12 +6,12 @@ namespace CsSsg.Src.Slices.ViewModels.User;
 /// The current roles page for a user.
 /// </summary>
 /// <param name="TargetEmail">user whose roles are shown</param>
-/// <param name="Roles">formatted role tokens</param>
+/// <param name="Roles">highlighted role tokens</param>
 /// <param name="RoleHistoryLink">link to the role history page, if the viewer may read it</param>
 /// <param name="DetailsLink">link to the user details page, if the viewer may read it</param>
 public sealed record UserRolesPage(
     string TargetEmail,
-    IReadOnlyCollection<string> Roles,
+    IReadOnlyList<RoleTokenView> Roles,
     string? RoleHistoryLink,
     string? DetailsLink);
 

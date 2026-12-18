@@ -40,6 +40,30 @@ public partial class ApiTests
     }
 
     [Fact]
+    public void TestRoleFilterParser_NormalizesDeduplicatesAndRejectsInvalidTokens()
+    {
+        var parsed = RoleTokens.ParseFilter([
+            "View:Public  edit:Editors",
+            "view:public",
+            "edit-comment:Foo"
+        ]);
+        var roles = parsed.Match(r => r, error => throw new InvalidOperationException(error));
+        Assert.Equal(3, roles.Count);
+        Assert.Contains((RoleNamespace.View, "public"), roles);
+        Assert.Contains((RoleNamespace.Edit, "editors"), roles);
+        Assert.Contains((RoleNamespace.EditComment, "foo"), roles);
+
+        Assert.True(RoleTokens.ParseFilter(["view:"]).IsLeft);
+        Assert.True(RoleTokens.ParseFilter(["bad:tag"]).IsLeft);
+        var tooMany = RoleTokens.ParseFilter([
+            string.Join(' ', Enumerable.Range(0, RoleTokens.MaxFilterRoles + 1).Select(i => $"view:r{i}"))
+        ]);
+        Assert.True(tooMany.IsLeft);
+        Assert.Empty(RoleTokens.ParseFilter(Array.Empty<string>()).Match(r => r,
+            _ => throw new InvalidOperationException("expected empty role filter")));
+    }
+
+    [Fact]
     public async Task TestAdminUsers_RoleTagGrantsAndRevokesPostAccess()
     {
         await using var dbContext = _contextFactory();

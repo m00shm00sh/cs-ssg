@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Security.Claims;
 using LanguageExt;
 using RazorSlices;
@@ -21,10 +22,14 @@ namespace CsSsg.Src.User;
 using static RoutingExtensions;
 using static RepositorySupport;
 using static RoutingConstants;
+using Role = (RoleNamespace, string);
 
 [SuppressMessage("ReSharper", "InconsistentNaming")]
 internal partial class RoutingImpl
 {
+    private const int ADMIN_USERS_DEFAULT_LIMIT = 50;
+    private const int ADMIN_USERS_MAX_LIMIT = 200;
+
     private void AddUserHtmlRoutes(WebApplication app, EnvironmentFeature envGate)
     {
         app.MapGet(LOGIN_ENDPOINT, GetUserLoginPageAsync(envGate.Query(EnvironmentFeature.Dev)))
@@ -42,6 +47,10 @@ internal partial class RoutingImpl
         app.MapGet(USER_PREFIX, GetUserHomePageAsync)
             .UseCookieAuthentication()
             .RequireRateLimiting(RateLimitBuckets.OtherUserActions);
+
+        app.MapGet(ADMIN_USERS_ENDPOINT, GetAdminUsersPageAsync)
+            .UseCookieAuthentication()
+            .RequireRateLimiting(RateLimitBuckets.ViewRoles);
 
         app.MapPost(SIGNOUT_ACTION, SignoutUserActionAsync)
             .UseCookieAuthentication()
@@ -119,7 +128,78 @@ internal partial class RoutingImpl
             new UserHome(
                 CurrentEmail: entry.Email,
                 ToManagePage: UPDATE_ENDPOINT,
-                ToSignoutPage: SIGNOUT_ACTION));
+                ToSignoutPage: SIGNOUT_ACTION,
+                AdminUsersLink: auth.HasAdminUsersPermission() ? ADMIN_USERS_ENDPOINT : null));
+    }
+
+    private async Task<IResult> GetAdminUsersPageAsync(ClaimsPrincipal auth, AppDbContext dbRepo,
+        CancellationToken token, [FromQuery] string[]? role = null, [FromQuery] string? limit = null,
+        [FromQuery] string? after = null)
+    {
+        if (!auth.HasAdminUsersPermission())
+            return TypedResults.Forbid();
+
+        var parsedRoles = RoleTokens.ParseFilter(role);
+        if (parsedRoles.IsLeft)
+            return TypedResults.BadRequest(parsedRoles.Match(_ => string.Empty, error => error));
+        var requiredRoles = parsedRoles.Match(r => r, _ => throw new InvalidOperationException());
+
+        var pageLimit = ADMIN_USERS_DEFAULT_LIMIT;
+        if (limit is not null
+            && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out pageLimit)
+                || pageLimit is < 1 or > ADMIN_USERS_MAX_LIMIT))
+            return TypedResults.BadRequest($"invalid limit (must be between 1 and {ADMIN_USERS_MAX_LIMIT})");
+        if (after is not null && after.Length > RepositoryConstants.USER_EMAIL_MAXLEN)
+            return TypedResults.BadRequest("invalid after");
+
+        var cursor = string.IsNullOrEmpty(after) ? null : after;
+        var (users, hasMore) = await dbRepo.ListUsersAsync(requiredRoles, cursor, pageLimit, token);
+
+        var activeFilters = requiredRoles.Select(roleToken => new AdminRoleFilter(
+            Token: RoleTokens.Format(roleToken),
+            Namespace: RoleTokens.FormatNamespace(roleToken.Item1),
+            RemoveLink: AdminUsersLink(requiredRoles.Where(other => other != roleToken)))).ToList();
+        var userEntries = users.Select(entry =>
+        {
+            var targetQuery = "?user=" + Uri.EscapeDataString(entry.Email);
+            return new AdminUserEntry(
+                Email: entry.Email,
+                CreatedAt: entry.CreatedAt,
+                UpdatedAt: entry.UpdatedAt,
+                Roles: entry.Roles.Select(r =>
+                    RoleTokenView.FromRole(r, AdminUsersLink([r]))).ToList(),
+                DetailsLink: UPDATE_ENDPOINT + targetQuery,
+                RolesLink: DETAILS_ROLES_ENDPOINT + targetQuery,
+                RoleHistoryLink: DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery);
+        }).ToList();
+        var nextPageLink = hasMore && users.Count > 0
+            ? AdminUsersLink(requiredRoles, pageLimit, users[^1].Email)
+            : null;
+
+        UserRoutingLogging.LogAdminUserList(_logger, auth.RequireUid(), requiredRoles.Count,
+            users.Count, hasMore);
+        return TypedResults.RazorSlice<AdminUsersView, AdminUsersPage>(new AdminUsersPage(
+            Users: userEntries,
+            ActiveRoleFilters: activeFilters,
+            RoleFilterValue: string.Join(' ', requiredRoles.Select(RoleTokens.Format)),
+            AdminUsersEndpoint: ADMIN_USERS_ENDPOINT,
+            NextPageLink: nextPageLink,
+            ClearFiltersLink: ADMIN_USERS_ENDPOINT,
+            HomeLink: USER_PREFIX));
+    }
+
+    private static string AdminUsersLink(IEnumerable<Role> roles, int? limit = null, string? after = null)
+    {
+        var query = new List<string>();
+        foreach (var role in roles)
+            query.Add("role=" + Uri.EscapeDataString(RoleTokens.Format(role)));
+        if (limit is not null)
+            query.Add("limit=" + limit.Value.ToString(CultureInfo.InvariantCulture));
+        if (after is not null)
+            query.Add("after=" + Uri.EscapeDataString(after));
+        return query.Count == 0
+            ? ADMIN_USERS_ENDPOINT
+            : $"{ADMIN_USERS_ENDPOINT}?{string.Join('&', query)}";
     }
     
     private async Task<Results<RazorSlice<UpdateDetails>, ForbidHttpResult>>
@@ -143,7 +223,6 @@ internal partial class RoutingImpl
         if (entryResult.Result is ForbidHttpResult _403)
             return _403;
         var entry = ((Ok<UserEntry>)entryResult.Result).Value;
-        var formattedRoles = entry.Roles.Select(RoleTokens.Format).ToList();
         var editableRoles = entry.Roles
             .Where(role => !IsAdminRole(role))
             .Select(RoleTokens.Format)
@@ -157,7 +236,7 @@ internal partial class RoutingImpl
                 DeleteActionLink: DELETE_ACTION,
                 CanChangeRoles: auth.HasAdminUsersPermission(),
                 RoleDestination: ROLES_ACTION,
-                Roles: string.Join(", ", formattedRoles),
+                Roles: entry.Roles.Select(r => RoleTokenView.FromRole(r)).ToList(),
                 EditableRoles: string.Join(' ', editableRoles),
                 RolesLink: DETAILS_ROLES_ENDPOINT + targetQuery,
                 RoleHistoryLink: DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery));
@@ -183,7 +262,7 @@ internal partial class RoutingImpl
         var canReadPrivatePages = user is null || auth.HasAdminUsersPermission();
         return TypedResults.RazorSlice<UserRolesView, UserRolesPage>(new UserRolesPage(
             TargetEmail: targetEmail,
-            Roles: (roles.Value ?? []).Select(role => $"{role.Namespace}:{role.Tag}").ToList(),
+            Roles: (roles.Value ?? []).Select(role => RoleTokenView.FromAssignment(role)).ToList(),
             RoleHistoryLink: canReadPrivatePages ? DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery : null,
             DetailsLink: canReadPrivatePages ? UPDATE_ENDPOINT + targetQuery : null));
     }

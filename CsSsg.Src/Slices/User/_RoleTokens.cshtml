@@ -1,0 +1,17 @@
+@inherits RazorSlice<IReadOnlyList<RoleTokenView>>
+
+<span class="role-tokens">
+    @foreach (var role in Model)
+    {
+        if (role.Link is not null)
+        {
+            <a class="role-token role-token--@role.Namespace" data-role-namespace="@role.Namespace"
+               href="@role.Link">@role.Token</a>
+        }
+        else
+        {
+            <span class="role-token role-token--@role.Namespace"
+                  data-role-namespace="@role.Namespace">@role.Token</span>
+        }
+    }
+</span>
