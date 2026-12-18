@@ -1,0 +1,77 @@
+@inherits RazorSlice<ApiKeysPage>
+@implements IUsesLayout<_Layout, Layout>
+
+<article class="hcenter">
+    <h1>API keys for @Model.TargetEmail</h1>
+    <div>
+        <a href="@Model.BackLink">Back</a>
+    </div>
+
+    <section>
+        <h2>Create API key</h2>
+        <form action="@Model.CreateDestination" method="post">
+            <input type="hidden" name="owner_email" value="@Model.TargetEmail"/>
+            <div>
+                <label for="key-name">Name</label>
+            </div>
+            <div>
+                <input id="key-name" type="text" maxlength="128" name="name" required/>
+            </div>
+            <div>
+                <label for="expires-at">Expires at (optional, ISO-8601 UTC)</label>
+            </div>
+            <div>
+                <input id="expires-at" type="text" name="expires_at" placeholder="2027-01-01T00:00:00Z"/>
+            </div>
+            <h3>Permits</h3>
+            @await RenderPartialAsync(_ApiKeyPermitFields.Create(Model.PermitOptions))
+            <input type="hidden" name="@(Model.Antiforgery.FormFieldName)"
+                   value="@(Model.Antiforgery.RequestToken)"/>
+            <div>
+                <input type="submit" name="createKeyButton" value="Create key"/>
+            </div>
+        </form>
+    </section>
+
+    <section>
+        <h2>Existing keys</h2>
+        @if (Model.Keys.Count == 0)
+        {
+            <div>No API keys yet.</div>
+        }
+        else
+        {
+            <ul id="api-key-list">
+                @foreach (var key in Model.Keys)
+                {
+                    <li class="api-key-row">
+                        <div>
+                            <a href="@key.DetailLink">@key.Name</a>
+                            <span class="api-key-status api-key-status--@key.Status">@key.Status</span>
+                        </div>
+                        <div>Prefix: <code>@key.Prefix</code></div>
+                        <div>Created: @key.CreatedAt</div>
+                        @if (key.ExpiresAt is not null)
+                        {
+                            <div>Expires: @key.ExpiresAt</div>
+                        }
+                        @if (key.LastUsedAt is not null)
+                        {
+                            <div>Last used: @key.LastUsedAt</div>
+                        }
+                        @if (key.RevokedAt is not null)
+                        {
+                            <div>Revoked: @key.RevokedAt</div>
+                        }
+                        <div>Permits: @string.Join(", ", key.Permits)</div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+</article>
+
+@functions
+{
+    public Layout LayoutModel => new() { Title = "API keys" };
+}

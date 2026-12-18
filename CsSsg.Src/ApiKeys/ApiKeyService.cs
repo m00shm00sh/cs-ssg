@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 
 using LanguageExt;
@@ -23,26 +22,6 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
     private const int MaxWindowSeconds = 86_400;
     private static readonly Regex CanonicalPermitPattern = new(
         "^[a-z0-9]+(-[a-z0-9]+)*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    // API keys are accepted by bulk JSON routes (content and administrative). Single-item user, role, admin,
-    // login, and key-management routes stay JWT-only, but bulk user/role routes accept administrative permits.
-    private static readonly FrozenSet<string> AllowedPermits = new[]
-    {
-        RateLimitBuckets.ViewRoles,
-        RateLimitBuckets.AdminRoleActions,
-        RateLimitBuckets.UserSelfWrites,
-        RateLimitBuckets.ViewMedia,
-        RateLimitBuckets.ViewMediaHistory,
-        RateLimitBuckets.ViewMediaObjects,
-        RateLimitBuckets.ViewPosts,
-        RateLimitBuckets.ViewPostHistory,
-        RateLimitBuckets.ViewCommentHistory,
-        RateLimitBuckets.PostContentWrites,
-        RateLimitBuckets.PostMetadataWrites,
-        RateLimitBuckets.MediaWrites,
-        RateLimitBuckets.MediaUploads,
-        RateLimitBuckets.CommentWrites
-    }.ToFrozenSet(StringComparer.Ordinal);
 
     internal async Task<Either<ApiKeyFailure, CreatedApiKey>> CreateAsync(Guid actorUid, bool actorIsAdmin,
         Guid ownerUid, CreateApiKeyRequest request, CancellationToken token)
@@ -232,7 +211,7 @@ internal sealed class ApiKeyService(AppDbContext db, RateLimitOptions rateLimitO
         {
             var permitName = input.Permit.Trim().ToLowerInvariant();
             if (permitName.Length is < 1 or > MaxPermitLength
-                || !AllowedPermits.Contains(permitName)
+                || !ApiKeyPermitCatalog.IsAllowed(permitName)
                 || !seen.Add(permitName))
             {
                 return ApiKeyFailure.Invalid;

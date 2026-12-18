@@ -46,7 +46,12 @@ requires a new permit name.
 
 ## Management API
 
-All management routes require a JWT, not an API key.
+All JSON management routes require a JWT, not an API key.
+
+The cookie-authenticated HTML API exposes the same management operations under `/user/api-keys` and
+`/user/api-keys/{id}` using forms and CSRF protection. Users manage their own keys; holders of
+`special:admin-users` may manage another user's keys with `?user=<email>` or the form's hidden
+`owner_email`. See [docs/api-keys-html.md](api-keys-html.md) for the HTML flow and one-time token handling.
 
 | Route | Purpose |
 |---|---|
@@ -154,7 +159,8 @@ The create response is the only response containing the plaintext token:
 - Deleting a user cascades to that user's keys and permits.
 - Revoked permit bucket names are permanent tombstones; changing or deleting a tombstone is rejected by the
   database, and new grants for revoked names are rejected by trigger and service checks.
-- Keys cannot manage other keys; management routes remain JWT-only.
+- Keys cannot manage other keys; JSON management routes remain JWT-only and HTML management
+  routes require cookie authentication.
 - `api-key-management` limits key management. Under the unified design in
   [docs/rate-limiting.md](rate-limiting.md), bulk operations bill each item to the applicable content bucket
   and `bulk-operations` is retired.
@@ -164,4 +170,3 @@ The create response is the only response containing the plaintext token:
 - Per-key role/scoping beyond the permit allowlist.
 - Durable or distributed rate-limit counters.
 - Background bulk jobs, per-item partial success, and job status tracking.
-- An HTML management UI.

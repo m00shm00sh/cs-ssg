@@ -129,6 +129,7 @@ internal partial class RoutingImpl
                 CurrentEmail: entry.Email,
                 ToManagePage: UPDATE_ENDPOINT,
                 ToSignoutPage: SIGNOUT_ACTION,
+                ToApiKeysPage: API_KEYS_ENDPOINT,
                 AdminUsersLink: auth.HasAdminUsersPermission() ? ADMIN_USERS_ENDPOINT : null));
     }
 
@@ -239,7 +240,8 @@ internal partial class RoutingImpl
                 Roles: entry.Roles.Select(r => RoleTokenView.FromRole(r)).ToList(),
                 EditableRoles: string.Join(' ', editableRoles),
                 RolesLink: DETAILS_ROLES_ENDPOINT + targetQuery,
-                RoleHistoryLink: DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery));
+                RoleHistoryLink: DETAILS_ROLE_HISTORY_ENDPOINT + targetQuery,
+                ApiKeysLink: API_KEYS_ENDPOINT + targetQuery));
     }
 
     private async Task<IResult> GetUserRolesPageAsync(ClaimsPrincipal auth, AppDbContext dbRepo,

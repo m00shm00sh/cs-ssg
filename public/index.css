@@ -224,3 +224,42 @@ a.role-token:hover {
 .admin-user-entry h3 {
   margin-top: 0;
 }
+
+.api-key-row {
+  margin: 12px 0;
+  padding: 8px;
+  border: 1px solid #3c3c42;
+  border-radius: 6px;
+}
+
+.api-key-status {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background-color: #3c3c42;
+  font-size: 0.85em;
+}
+
+.api-key-status--active {
+  color: #a7c957;
+}
+
+.api-key-status--expired {
+  color: #e9c46a;
+}
+
+.api-key-status--revoked {
+  color: #e76f51;
+}
+
+.api-key-permit {
+  margin: 12px 0;
+  padding: 8px;
+  border: 1px solid #3c3c42;
+  border-radius: 6px;
+}
+
+.api-key-details {
+  margin: 12px 0;
+}

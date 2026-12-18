@@ -1,0 +1,27 @@
+@inherits RazorSlice<ApiKeyCreatedPage>
+@implements IUsesLayout<_Layout, Layout>
+
+<article class="hcenter">
+    <h1>API key created</h1>
+    <p>Copy this key now. It will not be shown again.</p>
+    <div>
+        <code id="api-key-token">@Model.Token</code>
+    </div>
+
+    <section>
+        <div>Owner: @Model.TargetEmail</div>
+        <div>Name: @Model.Key.Name</div>
+        <div>Prefix: <code>@Model.Key.Prefix</code></div>
+        <div>Permits: @string.Join(", ", Model.Key.Permits)</div>
+    </section>
+
+    <div class="flex-row hcenter">
+        <a href="@Model.DetailLink">Key details</a>
+        <a href="@Model.ListLink">API keys</a>
+    </div>
+</article>
+
+@functions
+{
+    public Layout LayoutModel => new() { Title = "API key created" };
+}

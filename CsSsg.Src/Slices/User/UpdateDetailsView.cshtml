@@ -69,6 +69,11 @@
         }
     </div>
 
+    <div>
+        <h2>API keys</h2>
+        <div><a href="@(Model.ApiKeysLink)">Manage API keys</a></div>
+    </div>
+
     <form action="@(Model.DeleteActionLink)" method="post">
         <input type="hidden" name="old_email" value="@(Model.CurrentEmail)"/>
         <div class="flex-row hcenter">
