@@ -62,6 +62,7 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
             {
                 foreach (var (file, _) in entries)
                     LogFileResult(file, new ErrorResult($"{(int?)e.StatusCode}: {e.Message}"));
+                LogBatchOutcome(entries.Count, succeeded: 0, failed: entries.Count, tagFailed: 0);
                 return false;
             }
 
@@ -93,6 +94,9 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
             }
 
             var allSucceeded = true;
+            var succeededCount = 0;
+            var failedCount = 0;
+            var tagFailedCount = 0;
             for (var index = 0; index < entries.Count; index++)
             {
                 FileResult result;
@@ -101,15 +105,26 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
                         ? upserts[index].Error ?? "bulk upsert failed"
                         : "missing bulk upsert result");
                 else if (tagErrors.TryGetValue(index, out var tagError))
+                {
                     result = new ErrorResult(tagError);
+                    tagFailedCount++;
+                }
                 else
                     result = new SuccessResult(upserts[index].Slug!);
 
                 LogFileResult(entries[index].File, result);
                 if (result is ErrorResult)
+                {
                     allSucceeded = false;
+                    failedCount++;
+                }
+                else
+                {
+                    succeededCount++;
+                }
             }
 
+            LogBatchOutcome(entries.Count, succeededCount, failedCount, tagFailedCount);
             return allSucceeded;
         }
         finally
@@ -124,4 +139,8 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
 
     [LoggerMessage(LogLevel.Information, "{file}: {result}")]
     partial void LogFileResult(string file, FileResult result);
+
+    [LoggerMessage(LogLevel.Information,
+        "batch complete: total={total}, succeeded={succeeded}, failed={failed}, tagFailed={tagFailed}")]
+    partial void LogBatchOutcome(int total, int succeeded, int failed, int tagFailed);
 }
