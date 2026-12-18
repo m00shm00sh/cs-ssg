@@ -1,0 +1,21 @@
+@inherits RazorSlice<AdminUserEntry>
+
+<li class="admin-user-entry">
+    <section>
+        <h3>@Model.Email</h3>
+        <div>
+            Created: @Model.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+        </div>
+        <div>
+            Updated: @Model.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+        </div>
+        <div class="role-tokens">
+            @await RenderPartialAsync(_RoleTokens.Create(Model.Roles))
+        </div>
+        <div class="flex-row hcenter">
+            <a href="@Model.DetailsLink">Details</a>
+            <a href="@Model.RolesLink">Roles</a>
+            <a href="@Model.RoleHistoryLink">Role history</a>
+        </div>
+    </section>
+</li>

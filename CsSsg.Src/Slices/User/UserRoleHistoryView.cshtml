@@ -27,8 +27,14 @@
                 <td class="revision-number">@revision.Number</td>
                 <td>@revision.Created.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</td>
                 <td>@(revision.AuthorHandle ?? "system")</td>
-                <td>@string.Join(", ", revision.Added)</td>
-                <td>@string.Join(", ", revision.Deleted)</td>
+                <td>
+                    @await RenderPartialAsync(
+                        _RoleTokens.Create(revision.Added.Select(t => RoleTokenView.FromToken(t)).ToList()))
+                </td>
+                <td>
+                    @await RenderPartialAsync(
+                        _RoleTokens.Create(revision.Deleted.Select(t => RoleTokenView.FromToken(t)).ToList()))
+                </td>
             </tr>
         }
         </tbody>

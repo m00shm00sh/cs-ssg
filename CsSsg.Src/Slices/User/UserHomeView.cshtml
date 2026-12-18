@@ -8,6 +8,14 @@
             <input type="submit" value="Update details"/>
         </form>
     </div>
+    @if (Model.AdminUsersLink is not null)
+    {
+        <div>
+            <form action="@Model.AdminUsersLink" method="get">
+                <input type="submit" value="Admin users"/>
+            </form>
+        </div>
+    }
     <div>
         <form action="@Model.ToSignoutPage" method="post">
             <input type="submit" value="Sign out"/>

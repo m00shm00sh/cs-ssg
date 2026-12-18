@@ -147,4 +147,80 @@ img {
   background: #1f1c25;
 }
 
+.role-tokens {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+}
 
+.role-token {
+  display: inline-block;
+  border: 1px solid #8d99ae;
+  border-radius: 999px;
+  background-color: #2e2c35;
+  color: #f0e6d1;
+  padding: 0.05rem 0.55rem;
+  line-height: 1.5;
+  font-size: 0.9em;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+a.role-token:hover {
+  color: #fff;
+  border-color: #fff;
+}
+
+.role-token--search {
+  border-color: #9ec5ff;
+  background-color: #1d2d44;
+}
+
+.role-token--view {
+  border-color: #8fd6a5;
+  background-color: #1d3329;
+}
+
+.role-token--edit {
+  border-color: #f6c177;
+  background-color: #3a2c18;
+}
+
+.role-token--edit-comment {
+  border-color: #e0a3d8;
+  background-color: #352137;
+}
+
+.role-token--special {
+  border-color: #ff8f8f;
+  background-color: #3d1f24;
+}
+
+.role-token--unknown {
+  border-color: #8d99ae;
+  background-color: #2e2c35;
+}
+
+.role-legend, .role-filter-chips {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.admin-user-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.admin-user-entry {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 1px solid #3c3c42;
+  border-radius: 8px;
+}
+
+.admin-user-entry h3 {
+  margin-top: 0;
+}

@@ -106,6 +106,8 @@ public readonly record struct ReplaceUserRoles(IReadOnlyCollection<Role> Roles)
 
 internal static class RoleTokens
 {
+    internal const int MaxFilterRoles = 20;
+
     internal static string Format(Role role)
         => $"{FormatNamespace(role.Item1)}:{role.Item2}";
 
@@ -184,6 +186,31 @@ internal static class RoleTokens
 
     internal static Role Normalize(Role role)
         => (role.Item1, role.Item2.Trim().ToLowerInvariant());
+
+    /// <summary>
+    /// Parses the admin user-list role filter. Values are space-separated lists of exact
+    /// namespace:tag tokens; duplicates are collapsed and all returned roles must be present.
+    /// </summary>
+    internal static Either<string, IReadOnlyList<Role>> ParseFilter(IEnumerable<string>? values)
+    {
+        var roles = new List<Role>();
+        var seen = new System.Collections.Generic.HashSet<Role>();
+        foreach (var value in values ?? [])
+        {
+            foreach (var token in value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!TryParseToken(token, out var role))
+                    return $"invalid role: {token}";
+                var normalized = Normalize(role);
+                if (!seen.Add(normalized))
+                    continue;
+                roles.Add(normalized);
+                if (roles.Count > MaxFilterRoles)
+                    return $"too many role filters (maximum {MaxFilterRoles})";
+            }
+        }
+        return roles;
+    }
 }
 
 /// <summary>
