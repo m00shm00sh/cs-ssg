@@ -1,14 +1,13 @@
-using System.Collections.Frozen;
-using System.Diagnostics;
 using System.Net;
 using Microsoft.Extensions.Logging;
 
-using CsSsg.Src.Post;
-
 namespace CsSsg.ConsoleLoader.Worker;
 
-internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker worker, Client client) {
-    private readonly ILogger<FileWorker> _logger =  loggerFactory.CreateLogger<FileWorker>();
+internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker worker, Client client)
+{
+    internal const int BatchSize = 50;
+
+    private readonly ILogger<FileWorker> _logger = loggerFactory.CreateLogger<FileWorker>();
 
     internal abstract class FileResult
     {
@@ -30,76 +29,93 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
         public override int Offset => "Error: ".Length;
     }
 
-    private static readonly FrozenSet<int> _retryUpdateAsInsertCodes = new List<HttpStatusCode?>
+    public async Task<bool> HandleFilesAsync(IReadOnlyList<(string File, DateTime LastWriteUtc)> files,
+        CancellationToken token)
     {
-        HttpStatusCode.NotFound, HttpStatusCode.Forbidden
-    }.Select(r => (int)r!).ToFrozenSet();
-
-    public async Task<bool> HandleFileAsync(string file, DateTime lastWriteUtc, CancellationToken token)
-    {
-        LogProcessingFile(file, lastWriteUtc);
-        var result = await _doHandleFileAsync(file, lastWriteUtc, token);
-        LogFileResult(file, result);
-        return result switch
-        {
-            SuccessResult => true,
-            ErrorResult => false
-        };
-    }
-
-    private async Task<FileResult> _doHandleFileAsync(string file, DateTime lastWriteUtc, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-
-        var entryResult = await worker.PrepareEntryFromFileAsync(file, token);
-        IAsyncDisposable entry;
-        switch (entryResult.Case)
-        {
-            case ErrorResult e: // L
-                return e;
-            case IAsyncDisposable o: // R
-                entry = o;
-                break;
-            default: // Bottom
-                throw new InvalidOperationException("unexpected Bottom state for entryResult");
-        }
-        await using (_ = entry)
-        {
-            var updateResult = await worker.TryUpdateAsync(entry, client, token);
-            string slug = updateResult.Line()[updateResult.Offset..];
-            if (updateResult is not SuccessResult)
-            {
-                var msg = updateResult.Line()[updateResult.Offset..];
-                if (!int.TryParse(msg[..3], out int httpCode) || !_retryUpdateAsInsertCodes.Contains(httpCode))
-                    return updateResult;
-                var insertResult = await worker.TryCreateAsync(entry, client, token);
-                if (insertResult is ErrorResult)
-                    return insertResult;
-                slug = insertResult.Line()[insertResult.Offset..];
-            }
-
-            var newPerms = new IManageCommand.SetTags(new IManageCommand.PostTags
-            {
-                Visibility = IManageCommand.PostVisibility.Public
-            });
-            await client.PostJsonNoResponseAsync(worker.TagsLink(slug), newPerms, token);
-            return new SuccessResult(slug);
-        }
-    }
-
-    public static async Task<FileResult> TryRequest(Func<Task<string>> requestWorker)
-    {
+        var entries = new List<(string File, IAsyncDisposable Entry)>();
         try
         {
-            var result = await requestWorker();
-            return new SuccessResult(result);
+            foreach (var (file, lastWriteUtc) in files)
+            {
+                LogProcessingFile(file, lastWriteUtc);
+                token.ThrowIfCancellationRequested();
+                var entryResult = await worker.PrepareEntryFromFileAsync(file, token);
+                if (entryResult.Case is ErrorResult prepareError)
+                {
+                    LogFileResult(file, prepareError);
+                    return false;
+                }
+
+                entries.Add((file, (IAsyncDisposable)entryResult.Case));
+            }
+
+            if (entries.Count == 0)
+                return true;
+
+            IReadOnlyList<EntryOpResult> upserts;
+            try
+            {
+                upserts = await worker.BulkUpsertAsync(entries.Select(entry => entry.Entry).ToList(), client,
+                    token);
+            }
+            catch (HttpRequestException e)
+            {
+                foreach (var (file, _) in entries)
+                    LogFileResult(file, new ErrorResult($"{(int?)e.StatusCode}: {e.Message}"));
+                return false;
+            }
+
+            var successfulIndexes = new List<int>();
+            for (var index = 0; index < entries.Count; index++)
+            {
+                if (index < upserts.Count && upserts[index].Success && upserts[index].Slug is not null)
+                    successfulIndexes.Add(index);
+            }
+
+            var tagErrors = new Dictionary<int, string>();
+            if (successfulIndexes.Count > 0)
+            {
+                try
+                {
+                    var slugs = successfulIndexes.Select(index => upserts[index].Slug!).ToList();
+                    var results = await worker.BulkSetTagsAsync(slugs, client, token);
+                    for (var i = 0; i < successfulIndexes.Count && i < results.Count; i++)
+                    {
+                        if (results[i] is { } error)
+                            tagErrors[successfulIndexes[i]] = error;
+                    }
+                }
+                catch (HttpRequestException e)
+                {
+                    foreach (var index in successfulIndexes)
+                        tagErrors[index] = $"{(int?)e.StatusCode}: {e.Message}";
+                }
+            }
+
+            var allSucceeded = true;
+            for (var index = 0; index < entries.Count; index++)
+            {
+                FileResult result;
+                if (index >= upserts.Count || !upserts[index].Success)
+                    result = new ErrorResult(index < upserts.Count
+                        ? upserts[index].Error ?? "bulk upsert failed"
+                        : "missing bulk upsert result");
+                else if (tagErrors.TryGetValue(index, out var tagError))
+                    result = new ErrorResult(tagError);
+                else
+                    result = new SuccessResult(upserts[index].Slug!);
+
+                LogFileResult(entries[index].File, result);
+                if (result is ErrorResult)
+                    allSucceeded = false;
+            }
+
+            return allSucceeded;
         }
-        catch (HttpRequestException e)
+        finally
         {
-            var status = e.StatusCode;
-            return new ErrorResult(status.HasValue
-                ? $"{(int)status}: {e.Message}"
-                : e.Message);
+            foreach (var (_, entry) in entries)
+                await entry.DisposeAsync();
         }
     }
 
@@ -108,5 +124,4 @@ internal partial class FileWorker(ILoggerFactory loggerFactory, IEntryWorker wor
 
     [LoggerMessage(LogLevel.Information, "{file}: {result}")]
     partial void LogFileResult(string file, FileResult result);
-
 }

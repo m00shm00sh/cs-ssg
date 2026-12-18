@@ -1,8 +1,7 @@
 server = "http://localhost:8888"
 
 [Login]
-email = 
-password = 
+apikey = ""
 
 [Logging]
 default = "Debug"

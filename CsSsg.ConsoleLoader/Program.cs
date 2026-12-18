@@ -10,20 +10,20 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 var (config, loggerFactory) = Config.Parse("console-loader.toml");
-var client = new Client(loggerFactory, config.Login, config.Server);
+var client = new Client(loggerFactory, config.Login.ApiKey, config.Server);
 
 var dirHandlers = new Dictionary<Type, Func<DirCommand, Task>>
 {
     [Type.Content] = async dir =>
     {
-        var contentWorker = new PostWorker(loggerFactory);
+        var contentWorker = new PostWorker();
         var fileWorker = new FileWorker(loggerFactory, contentWorker, client);
         var dirWorker = new DirectoryWorker(loggerFactory, dir.NameFilter, fileWorker);
         await dirWorker.DoDirectoryAsync(dir.Path, canceller.Token);
     },
     [Type.Media] = async dir =>
     {
-        var contentWorker = new MediaWorker(loggerFactory);
+        var contentWorker = new MediaWorker();
         var fileWorker = new FileWorker(loggerFactory, contentWorker, client);
         var dirWorker = new DirectoryWorker(loggerFactory, dir.NameFilter, fileWorker);
         await dirWorker.DoDirectoryAsync(dir.Path, canceller.Token);

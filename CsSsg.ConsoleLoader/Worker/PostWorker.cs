@@ -1,13 +1,11 @@
-using Microsoft.Extensions.Logging;
-using LanguageExt;
-
+using System.Text.Json;
 using CsSsg.Src.Post;
 
 namespace CsSsg.ConsoleLoader.Worker;
 
-internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
-
-    public async Task<Either<FileWorker.ErrorResult, IAsyncDisposable>> PrepareEntryFromFileAsync(
+internal class PostWorker : IEntryWorker
+{
+    public async Task<LanguageExt.Either<FileWorker.ErrorResult, IAsyncDisposable>> PrepareEntryFromFileAsync(
         string file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -31,29 +29,54 @@ internal class PostWorker(ILoggerFactory loggerFactory) : IEntryWorker {
             Body: contents
         );
         IAsyncDisposable entry = new PostEntry(request);
-        return Either<FileWorker.ErrorResult, IAsyncDisposable>.Right(entry);
+        return LanguageExt.Either<FileWorker.ErrorResult, IAsyncDisposable>.Right(entry);
     }
 
-    public Task<FileWorker.FileResult> TryUpdateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
-        => FileWorker.TryRequest(async () =>
+    public async Task<IReadOnlyList<EntryOpResult>> BulkUpsertAsync(IReadOnlyList<IAsyncDisposable> entries,
+        Client client, CancellationToken token)
+    {
+        var items = entries.Select((entry, index) =>
         {
             var contents = ((PostEntry)entry).Contents;
-            var slugName = contents.ComputeSlugName();
-            await client.PutJsonNoResponseAsync($"/api/v1/blog/{slugName}", contents, token);
-            return slugName;
-        });
-
-    public Task<FileWorker.FileResult> TryCreateAsync(IAsyncDisposable entry, Client client, CancellationToken token)
-        => FileWorker.TryRequest(async () =>
+            return new Src.Bulk.BulkItem<Contents>(
+                Id: $"post-{index}",
+                Target: new Src.Bulk.BulkTarget(Slug: contents.ComputeSlugName()),
+                Input: contents);
+        }).ToList();
+        var outcomes = await client.PostBulkJsonAsync("/api/v1/bulk/blog/upsert", items, token);
+        return outcomes.Select(outcome =>
         {
-            var contents = ((PostEntry)entry).Contents;
+            if (!outcome.Success)
+                return EntryOpResult.Fail(outcome.ErrorMessage ?? $"{(int)outcome.Status}: bulk upsert failed");
+            var slug = _extractSlug(outcome.Data);
+            return slug is null
+                ? EntryOpResult.Fail("bulk upsert response did not include a slug")
+                : EntryOpResult.Ok(slug);
+        }).ToList();
+    }
 
-            var result = await client.PostJsonAsync<Contents, string>("/api/v1/blog", contents, token);
-            return result!;
+    public async Task<IReadOnlyList<string?>> BulkSetTagsAsync(IReadOnlyList<string> slugs, Client client,
+        CancellationToken token)
+    {
+        var command = new IManageCommand.SetTags(new IManageCommand.PostTags
+        {
+            Visibility = IManageCommand.PostVisibility.Public
         });
+        var items = slugs.Select((slug, index) => new Src.Bulk.BulkItem<IManageCommand.SetTags>(
+            Id: $"tags-{index}",
+            Target: new Src.Bulk.BulkTarget(Slug: slug),
+            Input: command)).ToList();
+        var outcomes = await client.PostBulkJsonAsync("/api/v1/bulk/blog/tags", items, token);
+        return outcomes.Select(outcome => outcome.Success
+            ? null
+            : outcome.ErrorMessage ?? $"{(int)outcome.Status}: bulk tag update failed").ToList();
+    }
 
-    public string TagsLink(string slug)
-        => $"/api/v1/blog/{slug}/tags";
+    private static string? _extractSlug(JsonElement? data)
+        => data is { ValueKind: JsonValueKind.Object } element
+           && element.TryGetProperty("slug", out var slug)
+            ? slug.GetString()
+            : null;
 
     /// <summary>
     /// Wraps post contents so every prepared entry shares the same dispose contract as media entries.

@@ -53,10 +53,13 @@ internal partial class DirectoryWorker(
         
         foreach (var dir in dirs)
             await DoDirectoryAsync(path + "/" + dir, token);
-        foreach (var (file, mtime) in files)
+        for (var i = 0; i < files.Count; i += FileWorker.BatchSize)
         {
-            var absFile = Path.Combine(path, file);
-            var result = await worker.HandleFileAsync(absFile, mtime, token);
+            token.ThrowIfCancellationRequested();
+            var batch = files.Skip(i).Take(FileWorker.BatchSize)
+                .Select(file => (Path.Combine(path, file.Item1), file.Item2))
+                .ToList();
+            var result = await worker.HandleFilesAsync(batch, token);
             if (!result)
                 break;
         }
