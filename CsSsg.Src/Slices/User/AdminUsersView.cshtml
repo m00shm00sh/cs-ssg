@@ -51,25 +51,7 @@
         <ul id="admin-users" class="admin-user-list">
             @foreach (var user in Model.Users)
             {
-                <li class="admin-user-entry">
-                    <section>
-                        <h3>@user.Email</h3>
-                        <div>
-                            Created: @user.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
-                        </div>
-                        <div>
-                            Updated: @user.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
-                        </div>
-                        <div class="role-tokens">
-                            @await RenderPartialAsync(_RoleTokens.Create(user.Roles))
-                        </div>
-                        <div class="flex-row hcenter">
-                            <a href="@user.DetailsLink">Details</a>
-                            <a href="@user.RolesLink">Roles</a>
-                            <a href="@user.RoleHistoryLink">Role history</a>
-                        </div>
-                    </section>
-                </li>
+                @await RenderPartialAsync(_UserEntry.Create(user))
             }
         </ul>
         @if (Model.NextPageLink is not null)
